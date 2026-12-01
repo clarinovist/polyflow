@@ -106,7 +106,7 @@ export function SalesOrderDetailClient({
     const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false);
     const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
     const [invoiceDate, setInvoiceDate] = useState(() =>
-        new Date().toISOString().slice(0, 10),
+        toBusinessDateString(new Date()),
     );
     const [termDays, setTermDays] = useState<number>(
         () => order.customer?.paymentTermDays ?? 30,
@@ -908,9 +908,9 @@ export function SalesOrderDetailClient({
                                                     ?.paymentTermDays ?? 30,
                                             );
                                             setInvoiceDate(
-                                                new Date()
-                                                    .toISOString()
-                                                    .slice(0, 10),
+                                                toBusinessDateString(
+                                                    new Date(),
+                                                ),
                                             );
                                             setUseManualDue(false);
                                             setManualDueDate('');

@@ -501,6 +501,14 @@ describe('SalesOrderDetailClient existing behavior (UI visibility is not authori
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
+    it('defaults the invoice date to the WIB business day, not the UTC day', async () => {
+        // 15 Sep 03:00 WIB — UTC is still 14 Sep.
+        vi.setSystemTime(new Date('2026-09-14T20:00:00.000Z'));
+        renderOrder({ status: 'SHIPPED' });
+        const dialog = await openInvoice();
+        expect(dateInput(dialog).value).toBe('2026-09-15');
+    });
+
     it('sends explicit computed dueDate for a custom term', async () => {
         renderOrder({ status: 'DELIVERED' });
         const dialog = await openInvoice();

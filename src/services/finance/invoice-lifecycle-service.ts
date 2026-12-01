@@ -237,8 +237,11 @@ async function persistNewInvoice(
 }
 
 export async function createInvoice(data: CreateInvoiceValues, userId: string) {
-    const { salesOrderId, invoiceDate, dueDate, termOfPaymentDays, notes } =
-        data;
+    const { salesOrderId, dueDate, termOfPaymentDays, notes } = data;
+    // Manual/API callers may send UTC midnight (e.g. `new Date('2026-11-04')`).
+    // Store the WIB business day like auto-generated drafts, so print/report
+    // formatters never shift the invoice one day.
+    const invoiceDate = normalizeToBusinessDay(data.invoiceDate);
 
     const finalDueDate =
         dueDate || addDays(invoiceDate, termOfPaymentDays || 0);

@@ -311,6 +311,33 @@ describe("invoice-lifecycle-service", () => {
       expect(createCall.data.termOfPaymentDays).toBe(30);
     });
 
+    it("normalizes a UTC-midnight invoice date to the WIB business day", async () => {
+      vi.mocked(prisma.salesOrder.findUnique).mockResolvedValue(
+        mockSalesOrder as any,
+      );
+      vi.mocked(prisma.invoice.findFirst).mockResolvedValue(null);
+      vi.mocked(prisma.invoice.create).mockResolvedValue(mockInvoice as any);
+
+      await createInvoice(
+        {
+          salesOrderId: "so-1",
+          // What the date picker sends for "4 Nov": UTC midnight.
+          invoiceDate: new Date("2026-11-04T00:00:00.000Z"),
+          termOfPaymentDays: 0,
+        },
+        "user-1",
+      );
+
+      const createCall = vi.mocked(prisma.invoice.create).mock.calls[0][0];
+      // Stored as WIB midnight of the same calendar day (3 Nov 17:00Z).
+      expect(createCall.data.invoiceDate).toEqual(
+        new Date("2026-11-03T17:00:00.000Z"),
+      );
+      expect(createCall.data.dueDate).toEqual(
+        new Date("2026-11-03T17:00:00.000Z"),
+      );
+    });
+
     it("should use explicit dueDate when provided", async () => {
       // Arrange
       const explicitDueDate = new Date(2026, 7, 24);

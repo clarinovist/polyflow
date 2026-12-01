@@ -11,6 +11,8 @@
  * See docs/plan/2026-08-07-escp-surat-jalan-dan-cetak-gabungan.md.
  */
 
+import { toBusinessDateString } from '@/lib/utils/timezone';
+
 // ─── ESC/P Control Codes ──────────────────────────────────────────────
 
 const ESC = 0x1b; // Escape
@@ -323,9 +325,16 @@ const MONTHS_ID = [
     'Des',
 ];
 
+/**
+ * Format a stored instant as a WIB business date for the printer.
+ *
+ * Business dates are stored as WIB midnight (e.g. 4 Nov WIB = 3 Nov 17:00Z).
+ * Reading them with server-local getters on a UTC container would print the
+ * previous day, so resolve the calendar day in WIB first.
+ */
 export function formatDate(date: Date): string {
-    const d = date.getDate().toString().padStart(2, '0');
-    const m = MONTHS_ID[date.getMonth()];
-    const y = date.getFullYear();
-    return `${d} ${m} ${y}`;
+    const [year, month, day] = toBusinessDateString(date)
+        .split('-')
+        .map(Number);
+    return `${String(day).padStart(2, '0')} ${MONTHS_ID[month - 1]} ${year}`;
 }
