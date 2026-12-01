@@ -360,10 +360,15 @@ describe('backflushMaterials — STAGED→ISSUED conversion & manual-issue guard
         );
     });
 
-    it('skips backflush when manual issue movement (PROD-ISSUE-) exists', async () => {
+    it.each([
+        ['manual issue', 'PROD-ISSUE-WO-001'],
+        ['consolidated issue', 'PROD-CONSOL-ISSUE-WO-001'],
+        ['legacy ad-hoc usage', 'PROD-ISSUE-WO-001 REQ:c1752f14-3725-4662-8b33-b4404eadc3df'],
+        ['ad-hoc usage', 'PROD-ADHOC-WO-001 REQ:c1752f14-3725-4662-8b33-b4404eadc3df'],
+    ])('skips backflush when a %s movement exists', async (_label, reference) => {
         vi.mocked(tx.stockMovement.findFirst).mockResolvedValueOnce({
             id: 'sm-manual-1',
-            reference: 'PROD-ISSUE-WO-001',
+            reference,
         } as never);
 
         await backflushMaterials({
@@ -381,14 +386,7 @@ describe('backflushMaterials — STAGED→ISSUED conversion & manual-issue guard
         expect(tx.stockMovement.create).not.toHaveBeenCalled();
     });
 
-    it('skips backflush when consolidated issue movement (PROD-CONSOL-) exists', async () => {
-        vi.mocked(tx.stockMovement.findFirst)
-            .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({
-                id: 'sm-consol-1',
-                reference: 'PROD-CONSOL-ISSUE-WO-001',
-            } as never);
-
+    it('never treats additive PROD-ADDITIONAL material as a replacement issue', async () => {
         await backflushMaterials({
             tx,
             order: mockOrder,
@@ -398,10 +396,21 @@ describe('backflushMaterials — STAGED→ISSUED conversion & manual-issue guard
             userId: 'user-1',
         });
 
-        expect(InventoryCoreService.validateAndLockStock).not.toHaveBeenCalled();
-        expect(InventoryCoreService.deductStock).not.toHaveBeenCalled();
-        expect(tx.materialIssue.create).not.toHaveBeenCalled();
-        expect(tx.stockMovement.create).not.toHaveBeenCalled();
+        expect(tx.stockMovement.findFirst).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    productionOrderId: 'po-1',
+                    productVariantId: 'pv-1',
+                    type: 'OUT',
+                    OR: [
+                        { reference: { startsWith: 'PROD-ISSUE-' } },
+                        { reference: { startsWith: 'PROD-CONSOL-' } },
+                        { reference: { startsWith: 'PROD-ADHOC-' } },
+                    ],
+                }),
+            }),
+        );
+        expect(InventoryCoreService.deductStock).toHaveBeenCalled();
     });
 });
 

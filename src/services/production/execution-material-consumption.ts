@@ -47,6 +47,40 @@ function hasFloorEnteredBalRule(attributes: unknown): boolean {
     );
 }
 
+const MANUAL_ISSUE_PREFIX = 'PROD-ISSUE-';
+const CONSOLIDATED_ISSUE_PREFIX = 'PROD-CONSOL-';
+const ADHOC_USAGE_PREFIX = 'PROD-ADHOC-';
+
+/**
+ * Any warehouse-issued consumption for this variant already deducted stock, so
+ * backflush must not deduct it again. Insert-time validation in
+ * `recordAdHocMaterialUsage` keeps the two paths exclusive: ad-hoc usage is
+ * refused while the variant still has staged material for the same order, so a
+ * manual issue can never leave a staged transfer unconsumed
+ * (mixing WO, 2026-11-25 — detail: docs/plan/2026-12-01-backflush-adhoc-guard-wo-261125-002.md).
+ */
+async function hasManualIssue(
+    tx: Prisma.TransactionClient,
+    productionOrderId: string,
+    productVariantId: string,
+): Promise<boolean> {
+    const movement = await tx.stockMovement.findFirst({
+        where: {
+            productionOrderId,
+            productVariantId,
+            type: MovementType.OUT,
+            OR: [
+                { reference: { startsWith: MANUAL_ISSUE_PREFIX } },
+                { reference: { startsWith: CONSOLIDATED_ISSUE_PREFIX } },
+                { reference: { startsWith: ADHOC_USAGE_PREFIX } },
+            ],
+        },
+        select: { id: true },
+    });
+
+    return Boolean(movement);
+}
+
 const INELIGIBLE_PACKING_SCRAP_PRODUCT_TYPES = new Set([
     'PACKAGING',
     'AUXILIARY',
@@ -218,30 +252,16 @@ export async function backflushMaterials(params: {
             item.productVariantId,
         );
 
-        // Check if this material has already been manually issued by the warehouse team (Fase C guard)
-        const manualIssueMovement = await tx.stockMovement.findFirst({
-            where: {
+        // Any manual warehouse issue already deducted this material. The two
+        // paths are kept exclusive at insert time (recordAdHocMaterialUsage),
+        // so skipping here never strands a staged transfer.
+        if (
+            await hasManualIssue(
+                tx,
                 productionOrderId,
-                productVariantId: item.productVariantId,
-                type: MovementType.OUT,
-                reference: {
-                    startsWith: 'PROD-ISSUE-',
-                },
-            },
-        });
-
-        const consolIssueMovement = await tx.stockMovement.findFirst({
-            where: {
-                productionOrderId,
-                productVariantId: item.productVariantId,
-                type: MovementType.OUT,
-                reference: {
-                    startsWith: 'PROD-CONSOL-',
-                },
-            },
-        });
-
-        if (manualIssueMovement || consolIssueMovement) {
+                item.productVariantId,
+            )
+        ) {
             if (order.materialConsumptionMode === 'DIRECT') {
                 throw new BusinessRuleError('SPK pemakaian langsung memiliki issue manual yang bertentangan. Hubungi admin.', { productionOrderId }, 'DIRECT_MATERIAL_CONFLICT');
             }

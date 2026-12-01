@@ -897,7 +897,9 @@ export class ProductionMaterialService {
     /**
      * Record ad-hoc material usage mid-run.
      * Deducts stock from source location directly (no transfer to FG/staging).
-     * Reference uses PROD-ISSUE- prefix so backflush guard skips this variant.
+     * Reference uses PROD-ADHOC- so it is distinguishable from a full warehouse
+     * issue; the backflush guard treats it as manual consumption and refuses to
+     * double-deduct. Refused while the variant still has staged material.
      * Auto-upserts ProductionMaterial for plan visibility.
      */
     static async recordAdHocMaterialUsage(
@@ -909,6 +911,7 @@ export class ProductionMaterialService {
             locationId,
             quantity,
             userId,
+            reason,
             requestId,
         } = data;
 
@@ -952,6 +955,25 @@ export class ProductionMaterialService {
                 );
             }
 
+            // Staged material for the same variant means this WO already routed
+            // it through WIP. A second manual deduction would strand the staged
+            // transfer (backflush skips any manually issued variant) and value
+            // the output at Rp0.
+            if (
+                (await tx.materialIssue.count({
+                    where: {
+                        productionOrderId,
+                        productVariantId,
+                        status: 'STAGED',
+                    },
+                })) > 0
+            ) {
+                throw new ProductionRuleViolationError(
+                    `Bahan ini sudah ditransfer ke WIP untuk ${order.orderNumber}. Catat kekurangan lewat transfer/issue bahan, bukan Catat Pemakaian Bahan, agar backflush hasil tetap mengonsumsi bahan tersebut.`,
+                    { productionOrderId, productVariantId },
+                );
+            }
+
             // 3. Read WAC before deduct (cost may change after deduction)
             const unitCost = await getIssueUnitCost(
                 tx,
@@ -983,7 +1005,7 @@ export class ProductionMaterialService {
                     toLocationId: null,
                     quantity,
                     cost: unitCost,
-                    reference: `PROD-ISSUE-${order.orderNumber}${refSuffix}`,
+                    reference: `PROD-ADHOC-${order.orderNumber}${refSuffix}`,
                     createdById: userId,
                     productionOrderId,
                 },
@@ -1034,6 +1056,36 @@ export class ProductionMaterialService {
                         productVariantId,
                         quantity: totalIssuedNonVoided,
                     },
+                });
+            }
+
+            // The reason used to be dropped silently, leaving no trace of why
+            // material left the warehouse outside the plan.
+            if (userId) {
+                const [variant, location] = await Promise.all([
+                    tx.productVariant.findUnique({
+                        where: { id: productVariantId },
+                        select: { name: true, primaryUnit: true },
+                    }),
+                    tx.location.findUnique({
+                        where: { id: locationId },
+                        select: { name: true },
+                    }),
+                ]);
+                await logActivity({
+                    userId,
+                    action: 'RECORD_ADHOC_MATERIAL_USAGE',
+                    entityType: 'ProductionOrder',
+                    entityId: productionOrderId,
+                    details: `Pemakaian bahan ad-hoc ${order.orderNumber}: ${variant?.name ?? productVariantId} ${quantity} ${variant?.primaryUnit ?? ''} dari ${location?.name ?? locationId}${reason ? `. Alasan: ${reason}` : ''}`,
+                    changes: {
+                        productVariantId,
+                        quantity,
+                        locationId,
+                        materialIssueId: issueId,
+                        requestId: requestId ?? null,
+                    },
+                    tx,
                 });
             }
         });

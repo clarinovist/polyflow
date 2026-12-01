@@ -88,7 +88,7 @@ async function inspect(tx: Tx, orderId: string) {
                     )) ||
                 (m.type === 'OUT' && (!m.fromLocationId || m.toLocationId)) ||
                 (m.type === 'IN' && (!m.toLocationId || m.fromLocationId)) ||
-                /^(VOID:|CORRECTION:|PROD-ISSUE-|PROD-CONSOL-)/.test(
+                /^(VOID:|CORRECTION:|PROD-ISSUE-|PROD-CONSOL-|PROD-ADHOC-)/.test(
                     m.reference ?? '',
                 ),
         )

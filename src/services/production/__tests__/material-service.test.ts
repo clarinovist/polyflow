@@ -6,7 +6,13 @@ import { InventoryCoreService } from "@/services/inventory/core-service";
 // Mock prisma
 vi.mock("@/lib/core/prisma", () => ({
   prisma: {
-    auditLog: { findUnique: vi.fn().mockResolvedValue(null) },
+    auditLog: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
+    productVariant: {
+      findUnique: vi.fn().mockResolvedValue({ name: "Pelembab", primaryUnit: "KG" }),
+    },
+    location: {
+      findUnique: vi.fn().mockResolvedValue({ name: "Raw Material Warehouse" }),
+    },
     productionOrder: {
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
@@ -22,6 +28,7 @@ vi.mock("@/lib/core/prisma", () => ({
       findMany: vi.fn(),
       findFirst: vi.fn(),
       findUnique: vi.fn(),
+      count: vi.fn().mockResolvedValue(0),
       create: vi.fn(),
       delete: vi.fn(),
     },
@@ -781,7 +788,7 @@ describe("ProductionMaterialService", () => {
       materialIssues: [],
     };
 
-    it("should deduct inventory and create MaterialIssue + StockMovement with PROD-ISSUE- prefix", async () => {
+    it("should deduct inventory and create MaterialIssue + StockMovement with PROD-ADHOC- prefix", async () => {
       vi.mocked(prisma.stockMovement.findFirst).mockResolvedValue(null);
       vi.mocked(prisma.productionOrder.findUniqueOrThrow).mockResolvedValue(
         mockOrderInProgress as any,
@@ -822,15 +829,73 @@ describe("ProductionMaterialService", () => {
           }),
         }),
       );
-      // StockMovement reference must start with PROD-ISSUE-
+      // Reference must use the additive PROD-ADHOC- prefix so backflush keeps
+      // consuming the planned quantity.
       expect(prisma.stockMovement.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            reference: expect.stringMatching(/^PROD-ISSUE-WO-001/),
+            reference: expect.stringMatching(/^PROD-ADHOC-WO-001/),
             productionOrderId: "po-1",
           }),
         }),
       );
+    });
+
+    it("records the reason and actor in the audit log", async () => {
+      vi.mocked(prisma.stockMovement.findFirst).mockResolvedValue(null);
+      vi.mocked(prisma.productionOrder.findUniqueOrThrow).mockResolvedValue(
+        mockOrderInProgress as any,
+      );
+      vi.mocked(prisma.materialIssue.findMany).mockResolvedValue([]);
+      vi.mocked(prisma.materialIssue.create).mockResolvedValue({
+        id: "issue-adhoc-2",
+      } as any);
+      vi.mocked(prisma.stockMovement.create).mockResolvedValue({} as any);
+      vi.mocked(prisma.inventory.findUnique).mockResolvedValue({
+        averageCost: decimal(15),
+      } as any);
+      vi.mocked(prisma.auditLog.create).mockClear();
+
+      await ProductionMaterialService.recordAdHocMaterialUsage({
+        productionOrderId: "po-1",
+        productVariantId: "pv-pelembab",
+        locationId: "loc-rm",
+        quantity: 4.5,
+        userId: "user-1",
+        reason: "pelembab tambahan saat produksi",
+      });
+
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: "user-1",
+          action: "RECORD_ADHOC_MATERIAL_USAGE",
+          entityType: "ProductionOrder",
+          entityId: "po-1",
+          details: expect.stringContaining(
+            "Alasan: pelembab tambahan saat produksi",
+          ),
+        }),
+      });
+    });
+
+    it("refuses ad-hoc usage while the variant still has staged material", async () => {
+      vi.mocked(prisma.stockMovement.findFirst).mockResolvedValue(null);
+      vi.mocked(prisma.productionOrder.findUniqueOrThrow).mockResolvedValue(
+        mockOrderInProgress as any,
+      );
+      vi.mocked(prisma.materialIssue.count).mockResolvedValueOnce(1);
+
+      await expect(
+        ProductionMaterialService.recordAdHocMaterialUsage({
+          productionOrderId: "po-1",
+          productVariantId: "pv-pelembab",
+          locationId: "loc-rm",
+          quantity: 4.5,
+          userId: "user-1",
+        }),
+      ).rejects.toThrow(/sudah ditransfer ke WIP/i);
+      expect(InventoryCoreService.deductStock).not.toHaveBeenCalled();
+      expect(prisma.stockMovement.create).not.toHaveBeenCalled();
     });
 
     it("should reject COMPLETED order", async () => {
