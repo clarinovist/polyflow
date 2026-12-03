@@ -44,13 +44,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         priority: 95,
     },
     {
-        featureKey: 'dashboard.maklon',
-        moduleKey: 'dashboard',
-        label: 'Penerimaan & Retur Maklon',
-        pattern: /^\/dashboard\/maklon(?:\/.*)?$/,
-        priority: 95,
-    },
-    {
         featureKey: 'dashboard.settings',
         moduleKey: 'dashboard',
         label: 'Pengaturan Dashboard',
@@ -79,13 +72,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         label: 'Daftar Sales Order',
         pattern: /^\/sales\/orders$/,
         priority: 90,
-    },
-    {
-        featureKey: 'sales.quotations.detail',
-        moduleKey: 'sales',
-        label: 'Detail Penawaran Sales',
-        pattern: /^\/sales\/quotations\/[^/]+$/,
-        priority: 100,
     },
     {
         featureKey: 'sales.quotations.list',
@@ -620,13 +606,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         priority: 90,
     },
     {
-        featureKey: 'sales.mobile_legacy',
-        moduleKey: 'sales',
-        label: 'Mobile Sales (Legacy Redirect)',
-        pattern: /^\/sales\/mobile(?:\/.*)?$/,
-        priority: 85,
-    },
-    {
         featureKey: 'warehouse.mobile_portal',
         moduleKey: 'warehouse',
         label: 'Portal Mobile Gudang',
@@ -934,20 +913,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         moduleKey: 'sales',
         label: 'Ubah Sales Order',
         pattern: /^\/sales\/orders\/[^/]+\/edit$/,
-        priority: 100,
-    },
-    {
-        featureKey: 'sales.quotations.edit',
-        moduleKey: 'sales',
-        label: 'Ubah Quotation',
-        pattern: /^\/sales\/quotations\/[^/]+\/edit$/,
-        priority: 100,
-    },
-    {
-        featureKey: 'sales.deliveries.print',
-        moduleKey: 'sales',
-        label: 'Cetak Surat Jalan',
-        pattern: /^\/sales\/deliveries\/[^/]+\/print$/,
         priority: 100,
     },
 

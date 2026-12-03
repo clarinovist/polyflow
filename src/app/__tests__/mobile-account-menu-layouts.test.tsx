@@ -7,7 +7,6 @@ import PurchasingMobileLayout from '../purchasing/mobile/layout';
 import ProductionMobileLayout from '../production/mobile/layout';
 import FieldSalesLayout from '../field/sales/layout';
 import MarketingMobileLayout from '../field/marketing/layout';
-import SalesMobileLayout from '../sales/mobile/layout';
 import WarehouseMobileLayout from '../warehouse/mobile/layout';
 import MobileSelectorPage from '../mobile/page';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
@@ -50,9 +49,6 @@ vi.mock('@/components/field/FieldBottomNav', () => ({
 }));
 vi.mock('@/components/field/FieldMobileFrame', () => ({
     FieldMobileFrame: () => null,
-}));
-vi.mock('@/components/sales/mobile/BottomNav', () => ({
-    BottomNav: () => null,
 }));
 vi.mock('@/components/warehouse/mobile/WarehouseBottomNav', () => ({
     WarehouseBottomNav: () => null,
@@ -110,13 +106,6 @@ describe('mobile account menu integration', () => {
         ['marketing-supervisor', MarketingMobileLayout],
     ])('%s passes the authenticated tenant identity to the server-only menu', async (_portal, Layout) => {
         const tree = await Layout({ children: <p>Portal content</p> });
-        expect(findAccountMenu(tree)?.user).toBe(user);
-    });
-
-    it('keeps the legacy sales alias wired to the same account menu', async () => {
-        const tree = await SalesMobileLayout({
-            children: <p>Portal content</p>,
-        });
         expect(findAccountMenu(tree)?.user).toBe(user);
     });
 

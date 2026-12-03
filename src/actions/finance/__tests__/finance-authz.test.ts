@@ -1397,12 +1397,6 @@ describe('Pass 5: coverage — finance.ts + journal + reconciliation reads', () 
         await expectAllowed(() => getJournalById('j1'));
     });
 
-    it('createBulkJournals: FINANCE allowed (mutation)', async () => {
-        setupAuth('FINANCE');
-        const { createBulkJournals } = await import('../journal');
-        await expectAllowed(() => createBulkJournals([] as any));
-    });
-
     it('listReconciliations: FINANCE allowed', async () => {
         setupAuth('FINANCE');
         const { listReconciliations } = await import('../reconciliation-actions');

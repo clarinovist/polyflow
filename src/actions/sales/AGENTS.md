@@ -34,10 +34,12 @@ status helpers in `src/lib/sales/order-phase.ts`.
 | `visits.ts`                             | Sales visit tracking                                           |
 | `shipping-reports.ts`                   | Shipping reports                                               |
 
-> **Note:** `/sales/mobile/**` is retired — all page.tsx files redirect to
-> `/field/sales/**`. File-nya belum dihapus (menunggu satu siklus rilis
-> tanpa keluhan). `MOBILE_ALLOWLIST_PREFIXES` dan
-> `shouldSoftLandToSalesMobile` tetap dipertahankan sampai Gap 3 selesai.
+> **Note:** `/sales/mobile/**` is retired — page.tsx-nya sudah dihapus
+> (2026-12-03, 0 kunjungan dalam 3 bulan); URL lama dialihkan oleh
+> `redirects()` di `next.config.ts` ke `/field/sales/**`. Alias permission
+> `/sales/mobile`, `MOBILE_ALLOWLIST_PREFIXES`, dan
+> `shouldSoftLandToSalesMobile` tetap dipertahankan (key bisa tersimpan di
+> role tenant) sampai Gap 3 selesai.
 
 ## Patterns
 

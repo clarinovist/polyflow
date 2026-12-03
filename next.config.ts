@@ -28,6 +28,29 @@ const nextConfig: NextConfig = {
                 destination: '/field/sales/:path*',
                 permanent: false,
             },
+            // Legacy maklon di bawah /dashboard → modul /maklon (query ikut).
+            {
+                source: '/dashboard/maklon/:path*',
+                destination: '/maklon/:path*',
+                permanent: true,
+            },
+            // Penawaran sudah dilebur ke Sales Order. /sales/quotations (list)
+            // tetap page.tsx karena juga dipakai sebagai key permission.
+            {
+                source: '/sales/quotations/create',
+                destination: '/sales/orders/create?intent=quotation',
+                permanent: true,
+            },
+            {
+                source: '/sales/quotations/:id/edit',
+                destination: '/sales/orders/:id/edit',
+                permanent: true,
+            },
+            {
+                source: '/sales/quotations/:id',
+                destination: '/sales/orders/:id',
+                permanent: true,
+            },
         ];
     },
 };

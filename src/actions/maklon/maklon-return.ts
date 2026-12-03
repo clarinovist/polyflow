@@ -35,7 +35,6 @@ export const createMaklonReturnAction = withTenant(
             });
 
             revalidatePath('/maklon/returns');
-            revalidatePath('/dashboard/maklon/returns');
             revalidatePath('/warehouse/maklon/returns');
             revalidatePath('/dashboard/inventory');
             return { success: true, data: serializeData(ret) };
