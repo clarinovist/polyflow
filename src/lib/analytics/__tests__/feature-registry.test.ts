@@ -152,6 +152,37 @@ describe('Feature Registry', () => {
         expect(resolveFeatureFromPath('/distribution')?.featureKey).toBe('distribution.overview');
     });
 
+    it('resolves previously unregistered tenant pages', () => {
+        const cases: Array<[string, string, string]> = [
+            ['/field/marketing', 'field.marketing', 'field'],
+            ['/field/marketing/reviews', 'field.marketing', 'field'],
+            ['/finance/inventory-reconciliation', 'finance.inventory-reconciliation', 'finance'],
+            ['/finance/production-cost-recovery', 'finance.production-cost-recovery', 'finance'],
+            ['/finance/reimbursements', 'finance.reimbursements', 'finance'],
+            ['/findings', 'findings.inbox', 'findings'],
+            ['/mobile/account', 'mobile.account', 'mobile'],
+            ['/owner/hpp', 'owner.hpp', 'owner'],
+            ['/production/maintenance', 'production.maintenance.list', 'production'],
+            ['/production/maintenance/mt-1', 'production.maintenance.detail', 'production'],
+            ['/production/maintenance/stock', 'production.maintenance.stock', 'production'],
+            ['/production/material-orders', 'production.material-orders.list', 'production'],
+            ['/production/material-orders/mo-1', 'production.material-orders.detail', 'production'],
+            ['/production/packaging', 'production.packaging', 'production'],
+            ['/sales/claims', 'sales.claims', 'sales'],
+            ['/warehouse/internal-usage', 'warehouse.internal-usage.list', 'warehouse'],
+            ['/warehouse/internal-usage/create', 'warehouse.internal-usage.create', 'warehouse'],
+            ['/warehouse/internal-usage/iu-1', 'warehouse.internal-usage.detail', 'warehouse'],
+        ];
+        for (const [path, featureKey, moduleKey] of cases) {
+            expect(resolveFeatureFromPath(path), path).toMatchObject({ featureKey, moduleKey });
+        }
+    });
+
+    it('keeps mobile maintenance and material-order routes on their mobile keys', () => {
+        expect(resolveFeatureFromPath('/production/mobile/maintenance/mt-1')?.featureKey).not.toMatch(/^production\.maintenance\./);
+        expect(resolveFeatureFromPath('/production/mobile/material-orders')?.featureKey).not.toMatch(/^production\.material-orders\./);
+    });
+
     it('has no duplicate feature keys in the registry', () => {
         const features = getAllRegisteredFeatures();
         const keys = features.map((f) => f.featureKey);
