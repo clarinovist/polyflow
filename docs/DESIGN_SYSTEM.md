@@ -81,6 +81,30 @@ PolyFlow uses a **neutral-first** color palette based on Zinc tones, with semant
 --info: #3b82f6; /* Blue - Info states */
 ```
 
+### Brand Colors (Fenghuang)
+
+Logo PolyFlow sejak 3 Des 2026 adalah **Fenghuang**: phoenix emas dan teal yang membentuk huruf P
+(`src/components/auth/polyflow-logo.tsx`, `public/polyflow-icon.svg`, ikon PWA `public/icon-192.png` / `icon-512.png`).
+Warna merek terpisah dari warna status.
+
+| Token                         | OKLCH Value            | Usage                                                              |
+| ----------------------------- | ---------------------- | ------------------------------------------------------------------ |
+| `--brand-gold`                | `oklch(0.72 0.11 82)`  | Logo di latar terang                                               |
+| `--brand-gold-light`          | `oklch(0.8 0.11 85)`   | Logo di latar gelap; penanda menu aktif di sidebar navy            |
+| `--brand-teal`                | `oklch(0.42 0.08 225)` | Logo di latar terang; aksen merek (tombol utama di mockup)         |
+| `--brand-teal-light`          | `oklch(0.66 0.1 225)`  | Logo di latar gelap                                                |
+| `--brand-navy`                | `oklch(0.27 0.08 265)` | Ubin ikon aplikasi (PWA), sidebar merek di mockup                  |
+| `--logo-gold` / `--logo-teal` | ikut tema              | Dipakai `PolyFlowLogo variant="dark"`: versi terang/gelap otomatis |
+
+Aturan:
+
+- Status tetap dari `--kiosk-go/warn/stop/info`. Jangan memakai emas untuk peringatan atau teal untuk badge info:
+  emas (hue 82) dekat kuning peringatan (hue 65), teal (hue 225) dekat biru info (hue 245).
+- Emas tidak dipakai di area isi (tabel, kartu, badge); hanya logo dan aksen merek.
+- Di latar gelap pakai `variant="light"` (warna terang); jangan memutar, mencerminkan, atau memberi bayangan pada logo.
+- Penerapan tema penuh (sidebar navy, tombol teal) baru diusulkan di mockup Ruang Kerja PolyFlow
+  (lihat `docs/mockup-handoff-2026-12.md`); belum diterapkan ke aplikasi.
+
 ### Usage Guidelines
 
 ```tsx

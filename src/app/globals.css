@@ -68,6 +68,15 @@
     --color-brand-border: var(--brand-border);
     --color-brand-border-heavy: var(--brand-border-heavy);
 
+    /* Warna merek Fenghuang: hanya logo dan aksen merek, bukan status */
+    --color-brand-gold: var(--brand-gold);
+    --color-brand-gold-light: var(--brand-gold-light);
+    --color-brand-teal: var(--brand-teal);
+    --color-brand-teal-light: var(--brand-teal-light);
+    --color-brand-navy: var(--brand-navy);
+    --color-logo-gold: var(--logo-gold);
+    --color-logo-teal: var(--logo-teal);
+
     --shadow-brand: 0 10px 30px -5px oklch(0 0 0 / 0.3);
     --blur-brand: 16px;
     --background-image-brand-gradient: linear-gradient(
@@ -131,6 +140,16 @@
     --kiosk-stop-soft: oklch(0.95 0.035 27);
     --kiosk-info: oklch(0.55 0.12 245);
     --kiosk-info-soft: oklch(0.94 0.035 245);
+
+    /* Merek Fenghuang (logo.html, 3 Des 2026). Emas hanya logo/aksen merek; teal untuk aksen merek.
+       Jangan dipakai sebagai warna status (pakai --kiosk-*). */
+    --brand-gold: oklch(0.72 0.11 82);
+    --brand-gold-light: oklch(0.8 0.11 85);
+    --brand-teal: oklch(0.42 0.08 225);
+    --brand-teal-light: oklch(0.66 0.1 225);
+    --brand-navy: oklch(0.27 0.08 265);
+    --logo-gold: var(--brand-gold);
+    --logo-teal: var(--brand-teal);
 }
 
 .dark {
@@ -186,6 +205,9 @@
     --kiosk-stop-soft: oklch(0.31 0.07 27);
     --kiosk-info: oklch(0.72 0.12 245);
     --kiosk-info-soft: oklch(0.3 0.05 245);
+
+    --logo-gold: var(--brand-gold-light);
+    --logo-teal: var(--brand-teal-light);
 }
 
 @layer base {
