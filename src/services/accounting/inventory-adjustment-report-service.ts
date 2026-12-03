@@ -2,16 +2,11 @@ import { prisma } from '@/lib/core/prisma';
 import { toBusinessDateString, wibRangeBounds } from '@/lib/utils/timezone';
 import type { Prisma } from '@prisma/client';
 
-const ADJUSTMENT_ACCOUNT_CODES = new Set([
-    '7-103',
-    '81100',
-    '8-203',
-    '91100',
-]);
+const ADJUSTMENT_ACCOUNT_CODES = new Set(['7-103', '81100', '8-203', '91100']);
 
 type InventoryAdjustmentDirection = 'GAIN' | 'LOSS';
 
-interface InventoryAdjustmentReportEvent {
+export interface InventoryAdjustmentReportEvent {
     journalId: string;
     journalNumber: string;
     movementId: string;
@@ -188,8 +183,7 @@ export async function getInventoryAdjustmentReportDetails(
                 ? opnameByNumber.get(movement.reference)
                 : null;
             const opnameItem = opname?.items.find(
-                (item) =>
-                    item.productVariantId === movement.productVariantId,
+                (item) => item.productVariantId === movement.productVariantId,
             );
 
             return [

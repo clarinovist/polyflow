@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle,
     ArrowDown,
+    Download,
     ArrowUp,
     ExternalLink,
     Info,
@@ -20,7 +21,18 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { NativeSelect } from '@/components/ui/native-select';
+import { downloadCsv } from '@/lib/utils/csv-export';
+import { toBusinessDateString } from '@/lib/utils/timezone';
 import { formatQuantity, formatRupiah } from '@/lib/utils/utils';
+import {
+    INVENTORY_ADJUSTMENT_CSV_HEADERS,
+    INVENTORY_ADJUSTMENT_SORT_OPTIONS,
+    type InventoryAdjustmentSortKey,
+    inventoryAdjustmentCsvFilename,
+    inventoryAdjustmentCsvRows,
+    sortInventoryAdjustmentEvents,
+} from './inventory-adjustment-table';
 import type { InventoryAdjustmentReportDetails } from '@/services/accounting/inventory-adjustment-report-service';
 
 interface InventoryAdjustmentDetailsDialogProps {
@@ -57,6 +69,30 @@ export function InventoryAdjustmentDetailsDialog({
         useState<InventoryAdjustmentReportDetails | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [sortKey, setSortKey] =
+        useState<InventoryAdjustmentSortKey>('date-desc');
+
+    const sortedEvents = useMemo(
+        () =>
+            details
+                ? sortInventoryAdjustmentEvents(details.events, sortKey)
+                : [],
+        [details, sortKey],
+    );
+
+    const handleDownload = () => {
+        if (!details) return;
+        downloadCsv(
+            inventoryAdjustmentCsvFilename(
+                details.accountCode,
+                details.direction,
+                toBusinessDateString(startDate),
+                toBusinessDateString(endDate),
+            ),
+            [...INVENTORY_ADJUSTMENT_CSV_HEADERS],
+            inventoryAdjustmentCsvRows(sortedEvents),
+        );
+    };
 
     useEffect(() => {
         if (!open || !account) return;
@@ -164,7 +200,42 @@ export function InventoryAdjustmentDetailsDialog({
                                 </div>
                             ) : (
                                 <div className="space-y-3">
-                                    {details.events.map((event) => (
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                                            Urutkan
+                                            <NativeSelect
+                                                aria-label="Urutkan kejadian stok"
+                                                className="w-auto"
+                                                value={sortKey}
+                                                onChange={(e) =>
+                                                    setSortKey(
+                                                        e.target
+                                                            .value as InventoryAdjustmentSortKey,
+                                                    )
+                                                }
+                                            >
+                                                {INVENTORY_ADJUSTMENT_SORT_OPTIONS.map(
+                                                    (option) => (
+                                                        <option
+                                                            key={option.value}
+                                                            value={option.value}
+                                                        >
+                                                            {option.label}
+                                                        </option>
+                                                    ),
+                                                )}
+                                            </NativeSelect>
+                                        </label>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={handleDownload}
+                                        >
+                                            <Download className="h-4 w-4" />
+                                            Unduh CSV
+                                        </Button>
+                                    </div>
+                                    {sortedEvents.map((event) => (
                                         <article
                                             key={event.journalId}
                                             className="rounded-lg border p-4 shadow-xs"
@@ -208,7 +279,8 @@ export function InventoryAdjustmentDetailsDialog({
                                             </div>
 
                                             {event.systemQuantity !== null &&
-                                                event.countedQuantity !== null && (
+                                                event.countedQuantity !==
+                                                    null && (
                                                     <div className="mt-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
                                                         Stok sistem{' '}
                                                         <span className="font-mono font-medium">
