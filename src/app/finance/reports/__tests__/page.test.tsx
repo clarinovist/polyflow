@@ -7,12 +7,13 @@ describe('finance reports catalog', () => {
     it('keeps report destinations as single named links, without nested buttons', () => {
         render(<ReportsPage />);
         const reports = screen.getAllByRole('link', { name: /^Lihat Laporan:/ });
-        expect(reports).toHaveLength(9);
+        expect(reports).toHaveLength(10);
         expect(reports.map((link) => link.getAttribute('href'))).toEqual([
             '/finance/reports/balance-sheet', '/finance/reports/income-statement',
             '/finance/reports/trial-balance', '/finance/reports/general-ledger',
             '/finance/reports/cash-flow', '/finance/reports/hpp',
             '/finance/reports/tax', '/finance/reports/maklon', '/finance/budgeting/variance',
+            '/finance/rekap-hutang',
         ]);
         for (const link of reports) {
             expect(link.querySelector('button')).toBeNull();

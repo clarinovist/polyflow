@@ -28,6 +28,7 @@ import { PortalNavGroup } from '@/components/layout/portal-nav-item';
 import { AdminBackButton } from '@/components/layout/admin-back-button';
 import { salesSidebarLabels } from '@/lib/labels';
 import { filterNavGroups } from '@/lib/auth/permission-match';
+import { collapsePageGroups } from '@/lib/navigation/page-groups';
 import { hasAnyRole } from '@/lib/auth/roles';
 import { CLAIM_REVIEW_ROLES } from '@/lib/sales/expense-claim-review';
 import { TenantSwitcher } from '@/components/layout/tenant-switcher';
@@ -227,9 +228,11 @@ export function SalesSidebar({
     workspaces = [],
     centralLoginHint = false,
 }: SalesSidebarProps) {
-    const filteredGroups = hideClaimReviewForOthers(
-        filterNavGroups(salesLinks, permissions),
-        user,
+    const filteredGroups = collapsePageGroups(
+        hideClaimReviewForOthers(
+            filterNavGroups(salesLinks, permissions),
+            user,
+        ),
     );
     return (
         <PortalSidebarBase

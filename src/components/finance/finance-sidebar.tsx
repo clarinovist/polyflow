@@ -22,6 +22,7 @@ import { PortalNavGroup } from '@/components/layout/portal-nav-item';
 import { AdminBackButton } from '@/components/layout/admin-back-button';
 import { financeSidebarLabels } from '@/lib/labels';
 import { filterNavGroups } from '@/lib/auth/permission-match';
+import { collapsePageGroups } from '@/lib/navigation/page-groups';
 import { TenantSwitcher } from '@/components/layout/tenant-switcher';
 import type { CentralWorkspaceOption } from '@/lib/auth/central-workspaces';
 
@@ -253,7 +254,9 @@ export function FinanceSidebar({
     workspaces = [],
     centralLoginHint = false,
 }: FinanceSidebarProps) {
-    const filteredGroups = filterNavGroups(financeLinks, permissions);
+    const filteredGroups = collapsePageGroups(
+        filterNavGroups(financeLinks, permissions),
+    );
     return (
         <PortalSidebarBase
             user={user}

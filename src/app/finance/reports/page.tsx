@@ -105,6 +105,16 @@ const reports = [
         bg: 'bg-purple-500/10 dark:bg-purple-400/10',
         badge: 'Anggaran',
     },
+    {
+        title: 'Rekap Hutang & Piutang',
+        description:
+            'Rekap hutang dagang, piutang dagang, dan piutang karyawan per pihak dalam satu tempat.',
+        href: '/finance/rekap-hutang',
+        icon: Wallet,
+        color: 'text-rose-600 dark:text-rose-400',
+        bg: 'bg-rose-600/10 dark:bg-rose-400/10',
+        badge: 'Rekap',
+    },
 ];
 
 export default function ReportsPage() {
@@ -116,12 +126,13 @@ export default function ReportsPage() {
                 </h1>
                 <p className="text-sm text-muted-foreground">
                     Pusat laporan: neraca, laba rugi, arus kas, buku besar, HPP,
-                    pajak, maklon, anggaran. Semua baca GL POSTED. Gunakan papan
-                    keuangan untuk antrean kerja harian (piutang/hutang/jurnal).
+                    pajak, maklon, anggaran, rekap hutang/piutang. Semua baca GL
+                    POSTED. Gunakan papan keuangan untuk antrean kerja harian
+                    (piutang/hutang/jurnal).
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                     <Badge variant="outline" className="text-[11px]">
-                        8 laporan + 1 anggaran
+                        9 laporan + 1 anggaran
                     </Badge>
                     <Badge variant="outline" className="text-[11px]">
                         <Wallet className="h-3 w-3 mr-1 inline" /> GL = periode

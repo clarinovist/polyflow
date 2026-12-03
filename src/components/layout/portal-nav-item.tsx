@@ -14,6 +14,8 @@ interface NavItemProps {
     accentColor?: 'primary' | 'emerald' | 'blue' | 'purple' | 'amber' | 'rose';
     exact?: boolean;
     children?: NavItemProps[];
+    /** Page group entry: also active on these hrefs (see page-groups.ts). */
+    matchHrefs?: string[];
 }
 
 interface NavGroupProps {
@@ -49,14 +51,26 @@ function isNavItemActive(
     );
 }
 
+function isItemActive(
+    item: Pick<NavItemProps, 'href' | 'exact' | 'matchHrefs'>,
+    pathname: string,
+    searchParams: URLSearchParams,
+) {
+    if (isNavItemActive(item.href, pathname, searchParams, item.exact)) {
+        return true;
+    }
+    return (item.matchHrefs ?? []).some((matchHref) =>
+        isNavItemActive(matchHref, pathname, searchParams),
+    );
+}
+
 function isSubtreeActive(
     items: NavItemProps[],
     pathname: string,
     searchParams: URLSearchParams,
 ): boolean {
     return items.some((item) => {
-        if (isNavItemActive(item.href, pathname, searchParams, item.exact))
-            return true;
+        if (isItemActive(item, pathname, searchParams)) return true;
         if (item.children)
             return isSubtreeActive(item.children, pathname, searchParams);
         return false;
@@ -104,10 +118,15 @@ function PortalNavItem({
     accentColor = 'primary',
     exact,
     children,
+    matchHrefs,
 }: NavItemProps) {
     const pathname = usePathname();
     const searchParams = useSearchParams();
-    const isActive = isNavItemActive(href, pathname, searchParams, exact);
+    const isActive = isItemActive(
+        { href, exact, matchHrefs },
+        pathname,
+        searchParams,
+    );
     const hasChildren = children && children.length > 0;
     const childIsActive =
         hasChildren && isSubtreeActive(children!, pathname, searchParams);

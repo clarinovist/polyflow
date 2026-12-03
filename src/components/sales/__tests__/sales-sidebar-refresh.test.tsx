@@ -22,4 +22,21 @@ describe('sales navigation refresh', () => {
         expect(active[0].getAttribute('href')).toBe(path.includes('delivery-schedules') ? '/sales/delivery-schedules' : '/sales/orders');
         expect(screen.getByRole('navigation').getAttribute('data-assistant')).toBe('sales');
     });
+
+    it('shows rarely used reports as one grouped entry that stays active on every member', () => {
+        state.path = '/sales/reports/commission';
+        render(<SalesSidebar user={{}} permissions="ALL" />);
+        const grouped = screen.getByRole('link', { name: 'Laporan Sales' });
+        expect(grouped.getAttribute('href')).toBe('/sales/reports/sales-performance');
+        expect(grouped.className).toContain('border-blue-100');
+        expect(screen.queryByRole('link', { name: 'Laporan Margin' })).toBeNull();
+        expect(screen.getByRole('link', { name: 'Pengaturan Sales' }).getAttribute('href')).toBe('/sales/routes');
+    });
+
+    it('keeps the original entry when only one report is granted', () => {
+        state.path = '/sales/reports/margin';
+        render(<SalesSidebar user={{}} permissions={['/sales/reports/margin']} />);
+        expect(screen.getByRole('link', { name: 'Laporan Margin' }).getAttribute('href')).toBe('/sales/reports/margin');
+        expect(screen.queryByRole('link', { name: 'Laporan Sales' })).toBeNull();
+    });
 });

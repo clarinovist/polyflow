@@ -14,6 +14,9 @@ import { PathBreadCrumb } from '@/components/layout/path-breadcrumb';
 import { SidebarSpacer } from '@/components/layout/sidebar-spacer';
 import { SkipToMainContent } from '@/components/layout/skip-to-main-content';
 import { getMyPermissions } from '@/actions/admin/permissions';
+import { PageGroupTabs } from '@/components/navigation/PageGroupTabs';
+import { filterPageGroups } from '@/lib/navigation/page-groups';
+import { canSeeHppPriceSimulatorShortcut } from '@/lib/auth/hpp-price-simulator-visibility';
 import { headers } from 'next/headers';
 import { getMainPrisma } from '@/lib/core/prisma';
 import { getCentralWorkspaceOptions } from '@/lib/auth/central-workspaces';
@@ -99,8 +102,11 @@ export default async function ProductionLayout({
 
     // The mobile material-review surface has a bounded workspace exception for
     // factory managers. Its own layout still enforces the fresh portal policy.
-    const materialReview = isMaterialOrderMobileReviewPath(pathname) &&
-        [userForPolicy.role, ...(userForPolicy.roles ?? [])].includes('FACTORY_MANAGER');
+    const materialReview =
+        isMaterialOrderMobileReviewPath(pathname) &&
+        [userForPolicy.role, ...(userForPolicy.roles ?? [])].includes(
+            'FACTORY_MANAGER',
+        );
     // Defense in depth: deny deep paths not covered by any granted resource
     if (
         permissions !== 'ALL' &&
@@ -156,6 +162,17 @@ export default async function ProductionLayout({
                     className="flex-1 bg-muted/20 p-6 min-w-0"
                 >
                     <PathBreadCrumb />
+                    <PageGroupTabs
+                        groups={filterPageGroups('production', permissions, {
+                            // Same rule as the sidebar shortcut: no price access → no tab.
+                            exclude: canSeeHppPriceSimulatorShortcut(
+                                permissions,
+                                user.roles ?? (user.role ? [user.role] : []),
+                            )
+                                ? []
+                                : ['/production/costing/simulator'],
+                        })}
+                    />
                     {children}
                 </main>
             </SidebarSpacer>

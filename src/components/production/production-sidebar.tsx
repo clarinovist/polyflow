@@ -20,6 +20,7 @@ import { PortalNavGroup } from '@/components/layout/portal-nav-item';
 import { AdminBackButton } from '@/components/layout/admin-back-button';
 import { productionSidebarLabels } from '@/lib/labels';
 import { filterNavGroups } from '@/lib/auth/permission-match';
+import { collapsePageGroups } from '@/lib/navigation/page-groups';
 import { TenantSwitcher } from '@/components/layout/tenant-switcher';
 import type { CentralWorkspaceOption } from '@/lib/auth/central-workspaces';
 import { canSeeHppPriceSimulatorShortcut } from '@/lib/auth/hpp-price-simulator-visibility';
@@ -262,9 +263,11 @@ export function ProductionSidebar({
     workspaces = [],
     centralLoginHint = false,
 }: ProductionSidebarProps) {
-    const filteredGroups = getProductionNavGroups(
-        permissions,
-        user.roles ?? (user.role ? [user.role] : []),
+    const filteredGroups = collapsePageGroups(
+        getProductionNavGroups(
+            permissions,
+            user.roles ?? (user.role ? [user.role] : []),
+        ),
     );
     return (
         <PortalSidebarBase

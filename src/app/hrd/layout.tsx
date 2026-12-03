@@ -12,6 +12,8 @@ import { PathBreadCrumb } from '@/components/layout/path-breadcrumb';
 import { SidebarSpacer } from '@/components/layout/sidebar-spacer';
 import { SkipToMainContent } from '@/components/layout/skip-to-main-content';
 import { getMyPermissions } from '@/actions/admin/permissions';
+import { PageGroupTabs } from '@/components/navigation/PageGroupTabs';
+import { filterPageGroups } from '@/lib/navigation/page-groups';
 import { headers } from 'next/headers';
 import { getMainPrisma } from '@/lib/core/prisma';
 import { getCentralWorkspaceOptions } from '@/lib/auth/central-workspaces';
@@ -114,6 +116,9 @@ export default async function HrdLayout({
                 <main id="main-content" tabIndex={-1} className="min-h-screen">
                     <div className="p-4 md:p-6 lg:p-8">
                         <PathBreadCrumb />
+                        <PageGroupTabs
+                            groups={filterPageGroups('hrd', permissions)}
+                        />
                         {children}
                     </div>
                 </main>
