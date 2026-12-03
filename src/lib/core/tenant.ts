@@ -121,6 +121,7 @@ const resolveTenantBySubdomain = cache(async function resolveTenantBySubdomain(
     // apart from a same-tenant nested withTenant call (benign, see
     // docs/plan/2026-08-14-tenant-context-leak-investigation.md §4.5/§9).
     const leakedTenantIdAtEntry = tenantIdContext.getStore() ?? null;
+    const activeTenantDbAtEntry = tenantContext.getStore();
     for (let attempt = 1; attempt <= 3; attempt++) {
         try {
             // CRITICAL: Always use mainPrisma for tenant lookup.
@@ -128,14 +129,7 @@ const resolveTenantBySubdomain = cache(async function resolveTenantBySubdomain(
             // is leaked from a previous request — but the Tenant table only
             // exists in the main database. Using the proxy here causes
             // "Tenant not found" errors when context leaks.
-            const { getMainPrisma, tenantContext } =
-                await import('@/lib/core/prisma');
-            const activeTenantDb = tenantContext.getStore();
-            if (activeTenantDb && attempt === 1) {
-                console.warn(
-                    `[resolveTenantContext] LEAKED context detected for subdomain="${subdomain}" — bypassing with mainPrisma`,
-                );
-            }
+            const { getMainPrisma } = await import('@/lib/core/prisma');
             const mainPrisma = getMainPrisma();
             const tenant = await mainPrisma.tenant.findUnique({
                 where: { subdomain },
@@ -148,12 +142,12 @@ const resolveTenantBySubdomain = cache(async function resolveTenantBySubdomain(
             // Tenant not found — might be stale cache, retry once
             if (attempt < 3) {
                 console.warn(
-                    `[resolveTenantContext] Tenant "${subdomain}" not found on attempt ${attempt}, retrying... (activeTenantContext=${!!activeTenantDb}, tenantResult=${JSON.stringify(tenant)})`,
+                    `[resolveTenantContext] Tenant "${subdomain}" not found on attempt ${attempt}, retrying... (activeTenantContext=${!!activeTenantDbAtEntry}, tenantResult=${JSON.stringify(tenant)})`,
                 );
                 await new Promise((r) => setTimeout(r, 100 * attempt));
             } else {
                 console.error(
-                    `[resolveTenantContext] FINAL attempt failed: tenant=${JSON.stringify(tenant)}, activeTenantContext=${!!activeTenantDb}`,
+                    `[resolveTenantContext] FINAL attempt failed: tenant=${JSON.stringify(tenant)}, activeTenantContext=${!!activeTenantDbAtEntry}`,
                 );
             }
         } catch (error) {
@@ -178,6 +172,12 @@ const resolveTenantBySubdomain = cache(async function resolveTenantBySubdomain(
         resolvedTenantId &&
         leakedTenantIdAtEntry !== resolvedTenantId
     ) {
+        // Same-tenant nested resolution is benign (see comment above); only
+        // a mismatched tenant ID is a real leak worth waking someone up for.
+        console.warn(
+            `[resolveTenantContext] LEAKED cross-tenant context for subdomain="${subdomain}" ` +
+                `(leakedFrom=${leakedTenantIdAtEntry}, resolved=${resolvedTenantId}) — tenant lookup used mainPrisma`,
+        );
         alertCrossTenantContextLeak({
             subdomain,
             leakedFromTenantId: leakedTenantIdAtEntry,

@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { extractSubdomain, resolveTenantContext } from './tenant';
 
-const { mockPrisma, mockGetTenantDb, mockGetMainPrisma } = vi.hoisted(() => {
+const {
+    mockPrisma,
+    mockGetTenantDb,
+    mockGetMainPrisma,
+    mockTenantContext,
+    mockTenantIdContext,
+    mockAlertCrossTenantLeak,
+} = vi.hoisted(() => {
     const mockPrismaInstance = {
         tenant: {
             findUnique: vi.fn(),
@@ -12,6 +19,15 @@ const { mockPrisma, mockGetTenantDb, mockGetMainPrisma } = vi.hoisted(() => {
         mockPrisma: mockPrismaInstance,
         mockGetTenantDb: vi.fn((url) => ({ isMockTenantDb: true, url } as never)),
         mockGetMainPrisma: vi.fn(() => mockPrismaInstance),
+        mockTenantContext: {
+            run: vi.fn((_db, cb) => cb()),
+            getStore: vi.fn(),
+        },
+        mockTenantIdContext: {
+            run: vi.fn((_id, cb) => cb()),
+            getStore: vi.fn(),
+        },
+        mockAlertCrossTenantLeak: vi.fn(),
     };
 });
 
@@ -19,21 +35,23 @@ vi.mock('@/lib/core/prisma', () => ({
     prisma: mockPrisma,
     getMainPrisma: mockGetMainPrisma,
     getTenantDb: mockGetTenantDb,
-    tenantContext: {
-        run: vi.fn((_db, cb) => cb()),
-        getStore: vi.fn(),
-    },
-    tenantIdContext: {
-        run: vi.fn((_id, cb) => cb()),
-        getStore: vi.fn(),
-    }
+    tenantContext: mockTenantContext,
+    tenantIdContext: mockTenantIdContext,
+}));
+
+vi.mock('@/lib/core/tenant-context-leak-alert', () => ({
+    alertCrossTenantContextLeak: mockAlertCrossTenantLeak,
 }));
 
 const ORIGINAL_ROOT_DOMAIN = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
 
 afterEach(() => {
     process.env.NEXT_PUBLIC_ROOT_DOMAIN = ORIGINAL_ROOT_DOMAIN;
+    mockTenantContext.getStore.mockReset();
+    mockTenantIdContext.getStore.mockReset();
+    mockAlertCrossTenantLeak.mockReset();
     vi.clearAllMocks();
+    vi.restoreAllMocks();
 });
 
 describe('extractSubdomain', () => {
@@ -124,6 +142,53 @@ describe('resolveTenantContext', () => {
             tenantId: 'tenant-123',
             tenantDb: { isMockTenantDb: true, url: 'postgresql://user:***@localhost:5432/tenant_db' },
             activeModules: [],
+        });
+    });
+
+    it('does not warn for a same-tenant nested resolution', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mockTenantContext.getStore.mockReturnValue({ isMockTenantDb: true } as never);
+        mockTenantIdContext.getStore.mockReturnValue('tenant-123');
+        mockPrisma.tenant.findUnique.mockResolvedValue({
+            id: 'tenant-123',
+            subdomain: 'same-tenant',
+            dbUrl: 'postgresql://localhost/same-tenant',
+        });
+
+        const result = await resolveTenantContext({
+            get: (key: string) =>
+                key === 'x-tenant-subdomain' ? 'same-tenant' : null,
+        });
+
+        expect(result).toMatchObject({ type: 'RESOLVED', tenantId: 'tenant-123' });
+        expect(warn).not.toHaveBeenCalled();
+        expect(mockAlertCrossTenantLeak).not.toHaveBeenCalled();
+    });
+
+    it('warns and alerts when the active context belongs to another tenant', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        mockTenantContext.getStore.mockReturnValue({ isMockTenantDb: true } as never);
+        mockTenantIdContext.getStore.mockReturnValue('other-tenant');
+        mockPrisma.tenant.findUnique.mockResolvedValue({
+            id: 'tenant-456',
+            subdomain: 'cross-tenant',
+            dbUrl: 'postgresql://localhost/cross-tenant',
+        });
+
+        await resolveTenantContext({
+            get: (key: string) =>
+                key === 'x-tenant-subdomain' ? 'cross-tenant' : null,
+        });
+
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining(
+                'LEAKED cross-tenant context for subdomain="cross-tenant"',
+            ),
+        );
+        expect(mockAlertCrossTenantLeak).toHaveBeenCalledWith({
+            subdomain: 'cross-tenant',
+            leakedFromTenantId: 'other-tenant',
+            resolvedTenantId: 'tenant-456',
         });
     });
 });
