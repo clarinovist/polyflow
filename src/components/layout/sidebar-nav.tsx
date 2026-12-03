@@ -22,11 +22,6 @@ import {
     PanelLeftOpen,
     MessageCircleHeart,
     IdCard,
-    BookOpen,
-    AlertTriangle,
-    MessageCircle,
-    ChevronDown,
-    ChevronRight,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -34,7 +29,7 @@ import { cn } from '@/lib/utils/utils';
 import { signOut } from 'next-auth/react';
 import PolyFlowLogo from '@/components/auth/polyflow-logo';
 import { useTheme } from '@/components/layout/theme-provider';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { mainNavLabels } from '@/lib/labels';
 import { useSidebarCollapse } from '@/components/layout/sidebar-collapse-context';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -131,17 +126,6 @@ const sidebarLinkGroups: SidebarLinkGroup[] = [
         ],
     },
 ];
-const HELP_CHILDREN: Array<{ href: string; label: string; icon: LucideIcon }> =
-    [
-        { href: '/support', label: 'Cara pakai', icon: BookOpen },
-        {
-            href: '/support/troubleshooting',
-            label: 'Troubleshooting',
-            icon: AlertTriangle,
-        },
-        { href: '/support/cs', label: 'Tanya Virtual CS', icon: MessageCircle },
-    ];
-
 function isSupportActive(pathname: string) {
     return pathname.startsWith('/support');
 }
@@ -162,17 +146,12 @@ export function SidebarNav({
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const { isCollapsed, toggle: toggleCollapse } = useSidebarCollapse();
     const effectiveCollapsed = isCollapsed && !isMobileOpen;
-    const [helpOpen, setHelpOpen] = useState(() => isSupportActive(pathname));
 
     const [prevPathname, setPrevPathname] = useState(pathname);
     if (pathname !== prevPathname) {
         setPrevPathname(pathname);
         if (isMobileOpen) setIsMobileOpen(false);
     }
-
-    useEffect(() => {
-        if (isSupportActive(pathname)) setHelpOpen(true);
-    }, [pathname]);
 
     const cycleTheme = () => {
         if (theme === 'light') setTheme('dark');
@@ -407,66 +386,19 @@ export function SidebarNav({
                                 </Link>
                             </div>
                         ) : (
-                            <div className="pt-4 space-y-1">
-                                <button
-                                    onClick={() => setHelpOpen((o) => !o)}
+                            <div className="pt-4">
+                                <Link
+                                    href="/support"
                                     className={cn(
-                                        'flex w-full items-center justify-between rounded-lg px-3 py-2 transition-colors font-medium text-sm',
+                                        'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors font-medium text-sm',
                                         helpActive
                                             ? 'bg-sidebar-accent/60 text-sidebar-accent-foreground'
                                             : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
                                     )}
                                 >
-                                    <span className="flex items-center gap-3">
-                                        <MessageCircleHeart className="h-4 w-4 text-muted-foreground" />
-                                        {mainNavLabels.help}
-                                    </span>
-                                    {helpOpen ? (
-                                        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-                                    ) : (
-                                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
-                                    )}
-                                </button>
-
-                                {helpOpen && (
-                                    <div className="ml-3 space-y-0.5 border-l border-sidebar-border pl-2">
-                                        {HELP_CHILDREN.map((child) => {
-                                            const rootActive =
-                                                pathname === '/support' ||
-                                                (!!pathname.match(
-                                                    /^\/support\/[^/]+$/,
-                                                ) &&
-                                                    !pathname.startsWith(
-                                                        '/support/troubleshooting',
-                                                    ) &&
-                                                    !pathname.startsWith(
-                                                        '/support/cs',
-                                                    ));
-                                            const active =
-                                                child.href === '/support'
-                                                    ? rootActive
-                                                    : pathname === child.href ||
-                                                      pathname.startsWith(
-                                                          child.href + '/',
-                                                      );
-                                            return (
-                                                <Link
-                                                    key={child.href}
-                                                    href={child.href}
-                                                    className={cn(
-                                                        'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors',
-                                                        active
-                                                            ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                                                            : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/40',
-                                                    )}
-                                                >
-                                                    <child.icon className="h-3.5 w-3.5 shrink-0" />
-                                                    <span>{child.label}</span>
-                                                </Link>
-                                            );
-                                        })}
-                                    </div>
-                                )}
+                                    <MessageCircleHeart className="h-4 w-4 text-muted-foreground" />
+                                    {mainNavLabels.help}
+                                </Link>
                             </div>
                         )}
                     </nav>
