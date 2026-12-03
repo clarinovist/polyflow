@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CheckSquare, Home, TrendingUp, Users, Wrench } from 'lucide-react';
+import { CheckSquare, Home, Users, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
 
 type Portal = 'finance' | 'hrd' | 'production' | 'purchasing';
@@ -18,11 +18,6 @@ const portalConfig = {
                 label: 'Faktur/Jurnal',
                 icon: CheckSquare,
             },
-            {
-                href: '/finance/mobile/insights',
-                label: 'Insight',
-                icon: TrendingUp,
-            },
         ],
     },
     hrd: {
@@ -31,11 +26,10 @@ const portalConfig = {
         items: [
             { href: '/hrd/mobile', label: 'Hari Ini', icon: Home },
             { href: '/hrd/mobile/attendance', label: 'Absensi', icon: Users },
-            { href: '/hrd/mobile/tasks', label: 'Cuti & Izin', icon: CheckSquare },
             {
-                href: '/hrd/mobile/insights',
-                label: 'Insight',
-                icon: TrendingUp,
+                href: '/hrd/mobile/tasks',
+                label: 'Cuti & Izin',
+                icon: CheckSquare,
             },
         ],
     },
@@ -55,11 +49,6 @@ const portalConfig = {
                 icon: Users,
             },
             {
-                href: '/production/mobile/insights',
-                label: 'Insight',
-                icon: TrendingUp,
-            },
-            {
                 href: '/production/mobile/maintenance',
                 label: 'Maintenance',
                 icon: Wrench,
@@ -75,11 +64,6 @@ const portalConfig = {
                 href: '/purchasing/mobile/tasks',
                 label: 'Tugas',
                 icon: CheckSquare,
-            },
-            {
-                href: '/purchasing/mobile/insights',
-                label: 'Insight',
-                icon: TrendingUp,
             },
         ],
     },
@@ -117,8 +101,13 @@ export function MobilePortalBottomNav({
                           ].some((prefix) => pathname.startsWith(prefix))
                         : portal === 'finance' &&
                           pathname.startsWith('/finance/mobile/invoices/'));
+                // Insight tidak lagi punya tab; tautannya ada di "Hari Ini".
+                const insightOnHome =
+                    item.href === `/${portal}/mobile` &&
+                    pathname === `/${portal}/mobile/insights`;
                 const active =
                     pathname === item.href ||
+                    insightOnHome ||
                     (item.href !== `/${portal}/mobile` &&
                         pathname.startsWith(`${item.href}/`)) ||
                     taskDetail;
@@ -134,7 +123,10 @@ export function MobilePortalBottomNav({
                                 : 'text-muted-foreground hover:text-foreground',
                         )}
                     >
-                        <item.icon aria-hidden="true" className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90" />
+                        <item.icon
+                            aria-hidden="true"
+                            className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                        />
                         <span className="max-w-full truncate">
                             {item.label}
                         </span>

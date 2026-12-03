@@ -1,4 +1,5 @@
 import React from 'react';
+import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import { getHrdMobileHealth } from '@/actions/hrd/mobile-dashboard';
 import { DashboardSectionState } from '@/components/dashboard/DashboardMetricPrimitives';
 import {
@@ -52,6 +53,7 @@ export default async function HrdMobilePage() {
             />
             <HrdFollowUpCard followUp={health.employmentFollowUp} />
             <PayrollReadinessSection readiness={health.payrollReadiness} />
+            <MobileInsightsLink href="/hrd/mobile/insights" />
         </div>
     );
 }

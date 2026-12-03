@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import { MobileReadError } from '@/components/mobile/MobileReadError';
 import { getFinanceMobileOverview } from '@/actions/finance/mobile-dashboard';
 import {
@@ -117,6 +118,7 @@ export default async function FinanceMobilePage() {
                     nominal personal.
                 </p>
             </section>
+            <MobileInsightsLink href="/finance/mobile/insights" />
         </div>
     );
 }

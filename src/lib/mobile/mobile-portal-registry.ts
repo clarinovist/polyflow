@@ -258,11 +258,6 @@ export const MOBILE_PORTAL_REGISTRY = [
                 label: 'Maintenance',
                 path: '/production/mobile/maintenance',
             },
-            {
-                id: 'insights',
-                label: 'Insight',
-                path: '/production/mobile/insights',
-            },
         ],
         icon: 'ClipboardCheck',
     },
@@ -288,11 +283,6 @@ export const MOBILE_PORTAL_REGISTRY = [
         navigation: [
             { id: 'home', label: 'Hari Ini', path: '/purchasing/mobile' },
             { id: 'tasks', label: 'Tugas', path: '/purchasing/mobile/tasks' },
-            {
-                id: 'insights',
-                label: 'Insight',
-                path: '/purchasing/mobile/insights',
-            },
         ],
         icon: 'ShoppingCart',
     },
@@ -318,11 +308,6 @@ export const MOBILE_PORTAL_REGISTRY = [
         navigation: [
             { id: 'home', label: 'Hari Ini', path: '/finance/mobile' },
             { id: 'tasks', label: 'Tugas', path: '/finance/mobile/tasks' },
-            {
-                id: 'insights',
-                label: 'Insight',
-                path: '/finance/mobile/insights',
-            },
         ],
         icon: 'Wallet',
     },
@@ -353,7 +338,6 @@ export const MOBILE_PORTAL_REGISTRY = [
                 path: '/hrd/mobile/attendance',
             },
             { id: 'leave', label: 'Cuti & Izin', path: '/hrd/mobile/tasks' },
-            { id: 'insights', label: 'Insight', path: '/hrd/mobile/insights' },
         ],
         icon: 'Users',
     },
@@ -375,10 +359,26 @@ export const MOBILE_PORTAL_REGISTRY = [
             },
         ],
         dataDependencies: [
-            { moduleKey: 'PRODUCTION', permissionRoots: ['/production'], match: 'ANY' },
-            { moduleKey: 'INVENTORY', permissionRoots: ['/warehouse/inventory'], match: 'ANY' },
-            { moduleKey: 'PURCHASING', permissionRoots: ['/purchasing'], match: 'ANY' },
-            { moduleKey: 'FINANCE', permissionRoots: ['/finance'], match: 'ANY' },
+            {
+                moduleKey: 'PRODUCTION',
+                permissionRoots: ['/production'],
+                match: 'ANY',
+            },
+            {
+                moduleKey: 'INVENTORY',
+                permissionRoots: ['/warehouse/inventory'],
+                match: 'ANY',
+            },
+            {
+                moduleKey: 'PURCHASING',
+                permissionRoots: ['/purchasing'],
+                match: 'ANY',
+            },
+            {
+                moduleKey: 'FINANCE',
+                permissionRoots: ['/finance'],
+                match: 'ANY',
+            },
             { moduleKey: 'HRD', permissionRoots: ['/hrd'], match: 'ANY' },
         ],
         rolloutKey: 'mobile.portal.admin.enabled',

@@ -146,7 +146,7 @@ describe('mobile portal bottom navigation safety', () => {
         );
     });
 
-    it('keeps Production Insight and Maintenance discoverable', async () => {
+    it('keeps Production Maintenance in the bottom nav; Insight lives on "Hari Ini"', async () => {
         pathname = '/production/mobile';
         render(
             await ProductionMobileLayout({
@@ -158,11 +158,10 @@ describe('mobile portal bottom navigation safety', () => {
             name: 'Navigasi produksi mobile',
         });
         expect(
-            screen.getByRole('link', { name: 'Insight' }).closest('nav'),
-        ).toBe(nav);
-        expect(
             screen.getByRole('link', { name: 'Maintenance' }).closest('nav'),
         ).toBe(nav);
+        // Dipindah ke kartu MobileInsightsLink di halaman Hari Ini (konsolidasi 2026-12-03).
+        expect(screen.queryByRole('link', { name: 'Insight' })).toBeNull();
     });
 
     it.each([

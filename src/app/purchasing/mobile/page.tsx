@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import { getPurchasingMobileOverview } from '@/actions/purchasing/mobile-dashboard';
 import {
     MobileDataFreshness,
@@ -140,6 +141,7 @@ export default async function PurchasingMobilePage() {
                     {overview.queue.total ?? '—'} exception.
                 </p>
             </section>
+            <MobileInsightsLink href="/purchasing/mobile/insights" />
         </div>
     );
 }

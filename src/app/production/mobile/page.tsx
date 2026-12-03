@@ -1,4 +1,5 @@
 import React from 'react';
+import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import Link from 'next/link';
 import { Wrench } from 'lucide-react';
 import { MobileReadError } from '@/components/mobile/MobileReadError';
@@ -168,7 +169,12 @@ export default async function ProductionMobilePage() {
 
     return (
         <div className="space-y-6">
-            <Link href="/production/mobile/material-orders" className="flex min-h-11 items-center justify-between rounded-xl border bg-card p-4 text-sm font-semibold">Permintaan Bahan <span aria-hidden="true">→</span></Link>
+            <Link
+                href="/production/mobile/material-orders"
+                className="flex min-h-11 items-center justify-between rounded-xl border bg-card p-4 text-sm font-semibold"
+            >
+                Permintaan Bahan <span aria-hidden="true">→</span>
+            </Link>
             {overview.links.maintenance && (
                 <Link
                     href={overview.links.maintenance}
@@ -346,6 +352,7 @@ export default async function ProductionMobilePage() {
             ) : executiveRes && !executiveRes.success ? (
                 <SectionUnavailable label="Ringkasan eksekutif Kepala Pabrik" />
             ) : null}
+            <MobileInsightsLink href="/production/mobile/insights" />
         </div>
     );
 }
