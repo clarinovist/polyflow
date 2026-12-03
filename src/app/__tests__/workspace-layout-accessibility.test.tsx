@@ -19,6 +19,7 @@ vi.mock('next/navigation', () => ({
     redirect: (destination: string) => {
         throw new Error(`Unexpected redirect to ${destination}`);
     },
+    usePathname: () => '/',
 }));
 let requestedPath = '/dashboard';
 vi.mock('next/headers', () => ({
