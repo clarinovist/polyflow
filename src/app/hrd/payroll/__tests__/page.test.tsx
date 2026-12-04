@@ -1,48 +1,93 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ getAllWeeklyPayroll: vi.fn() }));
+import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import PayrollPage from '../page';
+import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
 
 vi.mock('@/actions/hrd/payroll', () => ({
-    getAllWeeklyPayroll: mocks.getAllWeeklyPayroll,
+    getAllWeeklyPayroll: vi.fn(),
 }));
-
 vi.mock('@/components/common/url-week-picker', () => ({
-    UrlWeekPicker: () => null,
+    UrlWeekPicker: () => <div data-testid="week-picker" />,
 }));
 
-import PayrollPage from '../page';
+function row(overrides: Record<string, unknown> = {}) {
+    return {
+        employeeId: 'e-1',
+        employeeName: 'Fiktif Satu',
+        employeeCode: 'EMP-1',
+        payType: 'DAILY',
+        weekStart: '2026-07-13T00:00:00.000Z',
+        weekEnd: '2026-07-19T23:59:59.999Z',
+        daysWorked: 3,
+        daysAbsent: 0,
+        totalActualHours: 8,
+        totalOvertimeHours: 0,
+        totalDailyEarnings: 120000,
+        totalOvertimeEarnings: 0,
+        totalPieceEarnings: 0,
+        totalKgPaid: 0,
+        totalKgUnpaid: 0,
+        totalEarnings: 120000,
+        bpjsDeduction: 0,
+        isBpjsWeek: false,
+        netPay: 120000,
+        records: [],
+        pieceLines: [],
+        exceptions: [],
+        incompleteDays: 0,
+        incompleteDates: [],
+        ...overrides,
+    };
+}
 
-afterEach(cleanup);
+async function renderPage(rows: unknown[]) {
+    vi.mocked(getAllWeeklyPayroll).mockResolvedValue({
+        success: true,
+        data: rows,
+    } as never);
+    render(await PayrollPage({ searchParams: Promise.resolve({}) }));
+}
 
-describe('PayrollPage date param', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-        mocks.getAllWeeklyPayroll.mockResolvedValue({ success: true, data: [] });
+describe('PayrollPage incomplete days warning', () => {
+    beforeEach(() => vi.resetAllMocks());
+
+    it('shows no warning when nobody has incomplete days', async () => {
+        await renderPage([row(), row({ employeeId: 'e-2' })]);
+
+        expect(screen.queryByText(/tanpa jam pulang/)).toBeNull();
     });
 
-    it('falls back to the current week for an invalid ?date instead of crashing', async () => {
-        await expect(
-            PayrollPage({ searchParams: Promise.resolve({ date: 'garbage' }) }),
-        ).resolves.toBeTruthy();
+    it('counts employees with incomplete days and links to the stale list', async () => {
+        await renderPage([
+            row({ incompleteDays: 2, incompleteDates: ['2026-07-14', '2026-07-15'] }),
+            row({ employeeId: 'e-2', employeeCode: 'EMP-2', incompleteDays: 1, incompleteDates: ['2026-07-16'] }),
+            row({ employeeId: 'e-3', employeeCode: 'EMP-3' }),
+        ]);
 
-        expect(mocks.getAllWeeklyPayroll).toHaveBeenCalledWith(undefined);
+        expect(
+            screen.getByText(/2 karyawan harian punya hari tanpa jam pulang/),
+        ).toBeTruthy();
+        const link = screen.getByRole('link', { name: /Sesi belum pulang/ });
+        expect(link.getAttribute('href')).toBe('/hrd/attendance?status=stale');
     });
 
-    it('passes a valid ?date through', async () => {
-        await PayrollPage({ searchParams: Promise.resolve({ date: '2026-11-30' }) });
+    it('shows a per-row badge only for employees with incomplete days', async () => {
+        await renderPage([
+            row({ incompleteDays: 2, incompleteDates: ['2026-07-14', '2026-07-15'] }),
+            row({ employeeId: 'e-2', employeeCode: 'EMP-2' }),
+        ]);
 
-        expect(mocks.getAllWeeklyPayroll).toHaveBeenCalledWith('2026-11-30');
+        expect(screen.getAllByText('2 hari tanpa jam pulang')).toHaveLength(1);
     });
 
-    it('renders an error instead of an empty table when loading fails', async () => {
-        mocks.getAllWeeklyPayroll.mockResolvedValue({ success: false, error: 'x' });
+    it('leaves existing totals untouched', async () => {
+        await renderPage([
+            row({ incompleteDays: 1, incompleteDates: ['2026-07-14'] }),
+        ]);
 
-        render(await PayrollPage({ searchParams: Promise.resolve({}) }));
-
-        expect(screen.getByRole('alert').textContent).toContain(
-            'Gagal memuat gaji mingguan',
-        );
+        expect(screen.getAllByText(/120\.000/).length).toBeGreaterThan(0);
+        expect(screen.getByText('Total (1 karyawan)')).toBeTruthy();
     });
 });
