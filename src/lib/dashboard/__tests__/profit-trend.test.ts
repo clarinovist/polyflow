@@ -38,8 +38,13 @@ describe('buildProfitTrendData', () => {
         expect(buildProfitTrendData(zeroRevenue, gross)?.[0]?.grossMargin).toBeNull();
     });
 
-    it('refuses fewer than four points or mismatched months', () => {
-        expect(buildProfitTrendData(revenue.slice(0, 3), gross.slice(0, 3))).toBeNull();
+    it('follows the completed gross-profit months and drops the running month', () => {
+        const withRunningMonth = [...revenue, { month: '2026-10', revenue: 10 }];
+        const result = buildProfitTrendData(withRunningMonth, gross);
+        expect(result?.map((p) => p.month)).toEqual(months);
+    });
+
+    it('refuses fewer than four points or a month without revenue', () => {
         expect(buildProfitTrendData(revenue, gross.slice(0, 3))).toBeNull();
         const shifted = gross.map((p, i) => (i === 2 ? { ...p, month: '2026-12' } : p));
         expect(buildProfitTrendData(revenue, shifted)).toBeNull();

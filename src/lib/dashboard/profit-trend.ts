@@ -17,25 +17,25 @@ export function grossMarginPercent(
 }
 
 /**
- * Joins monthly revenue and gross profit into one chart series. Returns null
- * when the two series do not cover the same months or are too short to show
- * a trend, so the chart never pairs a month with another month's numbers.
+ * Builds the chart series on the gross-profit months (completed months only)
+ * and looks up revenue for the same month. Returns null when the series is
+ * too short or a month has no revenue point, so the chart never pairs a
+ * month with another month's numbers.
  */
 export function buildProfitTrendData(
     revenue: readonly RevenuePoint[],
     grossProfit: readonly GrossProfitPoint[],
 ): ProfitTrendPoint[] | null {
-    const isAligned =
-        revenue.length >= MIN_TREND_POINTS &&
-        revenue.length === grossProfit.length &&
-        revenue.every((point, index) => point.month === grossProfit[index]?.month);
-    if (!isAligned) return null;
-    return revenue.map((point, index) => {
-        const profit = grossProfit[index]!.grossProfit;
+    if (grossProfit.length < MIN_TREND_POINTS) return null;
+    const revenueByMonth = new Map(revenue.map((point) => [point.month, point.revenue]));
+    if (!grossProfit.every((point) => revenueByMonth.has(point.month))) return null;
+    return grossProfit.map((point) => {
+        const monthRevenue = revenueByMonth.get(point.month)!;
         return {
-            ...point,
-            grossProfit: profit,
-            grossMargin: grossMarginPercent(point.revenue, profit),
+            month: point.month,
+            revenue: monthRevenue,
+            grossProfit: point.grossProfit,
+            grossMargin: grossMarginPercent(monthRevenue, point.grossProfit),
         };
     });
 }

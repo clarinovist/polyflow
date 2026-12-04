@@ -24,6 +24,7 @@ export type ExecutiveFinanceMetrics = {
     overduePayablesCount: number;
     invoicesDueThisWeek: number;
     revenueTrendChart: Array<{ month: string; revenue: number }>;
+    /** Completed months of the year only (current month excluded). */
     grossProfitTrendChart: Array<{ month: string; grossProfit: number }>;
 };
 
@@ -143,10 +144,14 @@ export async function getExecutiveFinanceMetrics(
             month: label,
             revenue: report.totalRevenue,
         })),
-        grossProfitTrendChart: monthlyIncome.map(({ month: label, report }) => ({
-            month: label,
-            // Same definition as the income statement: revenue minus COGS.
-            grossProfit: report.totalRevenue - report.totalCOGS,
-        })),
+        // Completed months only: a half-finished current month would read as
+        // a sudden drop in the trend.
+        grossProfitTrendChart: monthlyIncome
+            .slice(0, -1)
+            .map(({ month: label, report }) => ({
+                month: label,
+                // Same definition as the income statement: revenue minus COGS.
+                grossProfit: report.totalRevenue - report.totalCOGS,
+            })),
     };
 }

@@ -94,7 +94,6 @@ describe('getExecutiveFinanceMetrics', () => {
             { month: '2026-02', grossProfit: 160 },
             { month: '2026-03', grossProfit: 240 },
             { month: '2026-04', grossProfit: 320 },
-            { month: '2026-05', grossProfit: 650 },
         ]);
         expect(mocks.balanceSheet).toHaveBeenCalledWith(now);
         expect(mocks.invoiceAggregate).toHaveBeenCalledWith({
