@@ -35,7 +35,7 @@ export default async function MarketingMobileLayout({
                     actions={
                         <MobileAccountMenuServer
                             user={session.user}
-                            accentColor="bg-teal-700"
+                            accentColor="bg-brand-teal"
                         />
                     }
                 />

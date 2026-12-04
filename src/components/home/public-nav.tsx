@@ -19,7 +19,7 @@ export default function PublicNav() {
 
     return (
         <header
-            className={`fixed top-0 z-50 w-full transition-all duration-500 ${scrolled ? 'border-b border-zinc-200 bg-white/80 shadow-lg shadow-black/20 backdrop-blur-xl dark:border-white/5 dark:bg-zinc-950/90' : 'bg-transparent'}`}
+            className={`fixed top-0 z-50 w-full transition-all duration-500 ${scrolled ? 'border-b border-zinc-200 bg-white/80 shadow-lg shadow-black/20 backdrop-blur-xl dark:border-white/5 dark:bg-brand-navy-deep/90' : 'bg-transparent'}`}
         >
             <div className="container mx-auto flex h-20 items-center justify-between px-6">
                 <Link
@@ -34,13 +34,13 @@ export default function PublicNav() {
                         <Link
                             key={link.href}
                             href={link.href}
-                            className="relative text-sm font-medium text-zinc-600 transition-colors duration-300 after:absolute after:bottom-[-4px] after:left-0 after:h-[2px] after:w-0 after:bg-zinc-900 after:transition-all after:duration-300 hover:text-zinc-900 hover:after:w-full dark:text-zinc-400 dark:after:bg-white dark:hover:text-white"
+                            className="relative text-sm font-medium text-zinc-600 transition-colors duration-300 after:absolute after:bottom-[-4px] after:left-0 after:h-[2px] after:w-0 after:bg-brand-navy-raised after:transition-all after:duration-300 hover:text-zinc-900 hover:after:w-full dark:text-zinc-400 dark:after:bg-white dark:hover:text-white"
                         >
                             {link.label}
                         </Link>
                     ))}
                     <Button
-                        className="h-9 rounded-full bg-zinc-900 px-6 text-sm font-semibold text-white shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 hover:bg-zinc-800 hover:shadow-[0_0_25px_rgba(255,255,255,0.15)] dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                        className="h-9 rounded-full bg-brand-navy-raised px-6 text-sm font-semibold text-white shadow-[0_0_15px_rgba(255,255,255,0.1)] transition-all duration-300 hover:bg-brand-navy hover:shadow-[0_0_25px_rgba(255,255,255,0.15)] dark:bg-brand-gold dark:text-brand-navy-deep dark:hover:bg-brand-gold-light"
                         asChild
                     >
                         <Link href={homeLinks.contactSales}>
@@ -69,7 +69,7 @@ export default function PublicNav() {
             {mobileOpen && (
                 <div
                     id="register-mobile-menu"
-                    className="animate-in space-y-4 border-t border-zinc-200 bg-white px-6 py-6 backdrop-blur-xl duration-300 slide-in-from-top dark:border-white/5 dark:bg-zinc-950/95 md:hidden"
+                    className="animate-in space-y-4 border-t border-zinc-200 bg-white px-6 py-6 backdrop-blur-xl duration-300 slide-in-from-top dark:border-white/5 dark:bg-brand-navy-deep/95 md:hidden"
                 >
                     {links.map((link) => (
                         <Link
@@ -82,7 +82,7 @@ export default function PublicNav() {
                         </Link>
                     ))}
                     <Button
-                        className="min-h-11 w-full rounded-full bg-zinc-900 font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                        className="min-h-11 w-full rounded-full bg-brand-navy-raised font-semibold text-white hover:bg-brand-navy dark:bg-brand-gold dark:text-brand-navy-deep dark:hover:bg-brand-gold-light"
                         asChild
                     >
                         <Link

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
     return (
-        <div className="bg-zinc-950 min-h-screen text-foreground">
+        <div className="bg-brand-navy-deep min-h-screen text-foreground">
             <PublicNavEnhanced />
 
             <main className="container mx-auto max-w-4xl px-6 pb-16 pt-28">

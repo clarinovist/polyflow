@@ -33,7 +33,7 @@ export default async function HrdMobileLayout({
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}
-                            accentColor="bg-violet-600"
+                            accentColor="bg-brand-teal"
                         />
                     }
                 />

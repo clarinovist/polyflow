@@ -39,7 +39,7 @@ export default async function MobileAccountPage() {
                     icon={
                         <UserRound
                             aria-hidden="true"
-                            className="h-5 w-5 text-blue-600 dark:text-blue-400"
+                            className="h-5 w-5 text-brand-teal dark:text-brand-teal-light"
                         />
                     }
                     actions={

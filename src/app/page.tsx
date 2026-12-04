@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function Home() {
     return (
-        <div className="bg-zinc-950 min-h-screen text-foreground selection:bg-white/10 selection:text-white">
+        <div className="bg-brand-navy-deep min-h-screen text-foreground selection:bg-white/10 selection:text-white">
             <PublicNavEnhanced />
 
             <main>

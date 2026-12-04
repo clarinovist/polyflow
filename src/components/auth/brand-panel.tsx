@@ -10,7 +10,7 @@ export default function BrandPanel({
     subdomain?: string | null;
 }) {
     return (
-        <div className="hidden lg:flex lg:w-1/2 bg-zinc-950 relative overflow-hidden flex-col justify-between p-10">
+        <div className="hidden lg:flex lg:w-1/2 bg-brand-navy-deep relative overflow-hidden flex-col justify-between p-10">
             <BrandDecoration />
 
             {/* Content */}
@@ -37,7 +37,7 @@ export default function BrandPanel({
                 </p>
 
                 {/* Feature Card */}
-                <div className="mt-10 bg-zinc-900/80 backdrop-blur-sm border border-zinc-800 rounded-2xl p-6">
+                <div className="mt-10 bg-brand-navy-raised/80 backdrop-blur-sm border border-white/10 rounded-2xl p-6">
                     <h3 className="text-white font-semibold text-lg mb-2">
                         {L.streamlineTitle}
                     </h3>
@@ -47,16 +47,16 @@ export default function BrandPanel({
                         </p>
                         {/* Avatar Stack */}
                         <div className="flex -space-x-2">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-400 to-blue-600 border-2 border-zinc-900 flex items-center justify-center text-white text-xs font-medium">
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-brand-teal-light to-brand-teal border-2 border-brand-navy-raised flex items-center justify-center text-white text-xs font-medium">
                                 JD
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 border-2 border-zinc-900 flex items-center justify-center text-white text-xs font-medium">
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-brand-gold-light to-brand-gold border-2 border-brand-navy-raised flex items-center justify-center text-white text-xs font-medium">
                                 AK
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 border-2 border-zinc-900 flex items-center justify-center text-white text-xs font-medium">
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-orange-400 to-orange-600 border-2 border-brand-navy-raised flex items-center justify-center text-white text-xs font-medium">
                                 MR
                             </div>
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 border-2 border-zinc-900 flex items-center justify-center text-white text-xs font-medium">
+                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 border-2 border-brand-navy-raised flex items-center justify-center text-white text-xs font-medium">
                                 +5
                             </div>
                         </div>

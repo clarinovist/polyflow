@@ -74,6 +74,8 @@
     --color-brand-teal: var(--brand-teal);
     --color-brand-teal-light: var(--brand-teal-light);
     --color-brand-navy: var(--brand-navy);
+    --color-brand-navy-deep: var(--brand-navy-deep);
+    --color-brand-navy-raised: var(--brand-navy-raised);
     --color-logo-gold: var(--logo-gold);
     --color-logo-teal: var(--logo-teal);
 
@@ -150,6 +152,9 @@
     --brand-teal: oklch(0.42 0.08 225);
     --brand-teal-light: oklch(0.66 0.1 225);
     --brand-navy: oklch(0.27 0.08 265);
+    /* Latar halaman publik/mobile gelap dan kartu di atasnya */
+    --brand-navy-deep: oklch(0.18 0.05 262);
+    --brand-navy-raised: oklch(0.23 0.06 262);
     --logo-gold: var(--brand-gold);
     --logo-teal: var(--brand-teal);
 }

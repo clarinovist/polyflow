@@ -33,6 +33,7 @@ interface PortalSidebarBaseProps {
         avatarUrl?: string | null;
     };
     portalName: string;
+    /** @deprecated Tidak lagi dipakai: semua portal memakai warna merek yang sama. */
     accentColor?: 'primary' | 'emerald' | 'blue' | 'purple' | 'amber' | 'rose';
     children: ReactNode;
     /** Opt-in mobile slot; desktop slots live in the workspace content headers. */
@@ -43,7 +44,6 @@ interface PortalSidebarBaseProps {
 export function PortalSidebarBase({
     user,
     portalName,
-    accentColor = 'primary',
     children,
     assistantSlots = false,
     assistantSlotPrefix = 'finance',
@@ -76,15 +76,7 @@ export function PortalSidebarBase({
               ? Moon
               : Sun;
 
-    const avatarColorClass =
-        {
-            primary: 'bg-primary',
-            emerald: 'bg-emerald-600',
-            blue: 'bg-blue-600',
-            purple: 'bg-purple-600',
-            amber: 'bg-amber-600',
-            rose: 'bg-rose-600',
-        }[accentColor] || 'bg-primary';
+    const avatarColorClass = 'bg-primary';
 
     return (
         <>

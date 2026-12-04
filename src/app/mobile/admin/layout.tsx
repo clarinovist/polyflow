@@ -24,12 +24,10 @@ export default async function AdminMobileLayout({
                     icon={
                         <ShieldCheck
                             aria-hidden="true"
-                            className="h-5 w-5 text-sky-700 dark:text-sky-300"
+                            className="h-5 w-5 text-brand-teal dark:text-brand-teal-light"
                         />
                     }
-                    actions={
-                        <MobileAccountMenuServer user={session?.user} />
-                    }
+                    actions={<MobileAccountMenuServer user={session?.user} />}
                 />
             }
             bottomNavigation={<AdminMobileBottomNav />}

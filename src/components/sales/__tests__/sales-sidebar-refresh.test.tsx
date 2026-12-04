@@ -16,8 +16,8 @@ describe('sales navigation refresh', () => {
         expect(screen.queryByRole('link', { name: 'Penawaran' })).toBeNull();
         expect(screen.getByRole('link', { name: 'Pipeline Penawaran' })).toBeTruthy();
         const dashboard = screen.getByRole('link', { name: 'Papan Sales' });
-        expect(dashboard.className).not.toContain('border-blue-100');
-        const active = screen.getAllByRole('link').filter((link) => link.className.includes('border-blue-100'));
+        expect(dashboard.className).not.toContain('nav-active-marker');
+        const active = screen.getAllByRole('link').filter((link) => link.className.includes('nav-active-marker'));
         expect(active).toHaveLength(1);
         expect(active[0].getAttribute('href')).toBe(path.includes('delivery-schedules') ? '/sales/delivery-schedules' : '/sales/orders');
         expect(screen.getByRole('navigation').getAttribute('data-assistant')).toBe('sales');
@@ -28,7 +28,7 @@ describe('sales navigation refresh', () => {
         render(<SalesSidebar user={{}} permissions="ALL" />);
         const grouped = screen.getByRole('link', { name: 'Laporan Sales' });
         expect(grouped.getAttribute('href')).toBe('/sales/reports/sales-performance');
-        expect(grouped.className).toContain('border-blue-100');
+        expect(grouped.className).toContain('nav-active-marker');
         expect(screen.queryByRole('link', { name: 'Laporan Margin' })).toBeNull();
         expect(screen.getByRole('link', { name: 'Pengaturan Sales' }).getAttribute('href')).toBe('/sales/routes');
     });

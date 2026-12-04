@@ -22,7 +22,7 @@ const footerLinks = {
 
 export default function PublicFooterEnhanced() {
     return (
-        <footer className="relative border-t border-white/5 bg-zinc-950">
+        <footer className="relative border-t border-white/5 bg-brand-navy-deep">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(120,119,198,0.05),transparent_60%)]" />
             <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(255,255,255,0.03)_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.03]" />
 
@@ -42,7 +42,7 @@ export default function PublicFooterEnhanced() {
                             {L.description}
                         </p>
                         <Button
-                            className="min-h-11 rounded-full bg-white px-6 font-semibold text-zinc-950 hover:bg-zinc-100"
+                            className="min-h-11 rounded-full bg-brand-gold text-brand-navy-deep hover:bg-brand-gold-light px-6 font-semibold"
                             asChild
                         >
                             <a href={homeLinks.contactSales}>

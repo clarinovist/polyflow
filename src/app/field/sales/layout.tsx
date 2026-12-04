@@ -49,7 +49,7 @@ export default async function SalesFieldLayout({
                     actions={
                         <MobileAccountMenuServer
                             user={session.user}
-                            accentColor="bg-emerald-600"
+                            accentColor="bg-brand-teal"
                         />
                     }
                     className="border-border bg-background/95 dark:border-border dark:bg-background/95"

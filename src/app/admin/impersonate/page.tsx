@@ -122,7 +122,7 @@ export default async function ImpersonationView({
                             type="submit"
                             variant="default"
                             size="sm"
-                            className="bg-black text-white hover:bg-zinc-800 gap-2"
+                            className="gap-2"
                         >
                             <LogOut className="h-4 w-4" /> Exit Impersonation
                         </Button>

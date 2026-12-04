@@ -77,39 +77,15 @@ function isSubtreeActive(
     });
 }
 
-const accentClasses = {
-    primary: {
-        bg: 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground',
-        icon: 'text-sidebar-accent-foreground',
-    },
-    emerald: {
-        bg: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-800/50',
-        icon: 'text-emerald-600 dark:text-emerald-400',
-    },
-    blue: {
-        bg: 'bg-blue-50 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400 border border-blue-100 dark:border-blue-800/50',
-        icon: 'text-blue-600 dark:text-blue-400',
-    },
-    purple: {
-        bg: 'bg-purple-50 text-purple-700 dark:bg-purple-900/20 dark:text-purple-400 border border-purple-100 dark:border-purple-800/50',
-        icon: 'text-purple-600 dark:text-purple-400',
-    },
-    amber: {
-        bg: 'bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-400 border border-amber-100 dark:border-amber-800/50',
-        icon: 'text-amber-600 dark:text-amber-400',
-    },
-    rose: {
-        bg: 'bg-rose-50 text-rose-700 dark:bg-rose-900/20 dark:text-rose-400 border border-rose-100 dark:border-rose-800/50',
-        icon: 'text-rose-600 dark:text-rose-400',
-    },
-};
-
-function getAccent(accentColor: string) {
-    return (
-        accentClasses[accentColor as keyof typeof accentClasses] ||
-        accentClasses.primary
-    );
-}
+/**
+ * Gaya menu aktif seragam untuk semua portal (sidebar navy, garis emas).
+ * `accentColor` per portal dipertahankan di props demi kompatibilitas, tetapi
+ * tidak lagi mewarnai menu aktif: pastel per portal tidak terbaca di latar navy.
+ */
+const ACTIVE_ACCENT = {
+    bg: 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground',
+    icon: 'text-sidebar-accent-foreground',
+} as const;
 
 function PortalNavItem({
     href,
@@ -133,9 +109,8 @@ function PortalNavItem({
     const [isOpen, setIsOpen] = useState(childIsActive ?? false);
     const { isCollapsed } = useSidebarCollapse();
 
-    const accent = getAccent(accentColor);
-    const activeClasses = accent.bg;
-    const iconActiveClasses = accent.icon;
+    const activeClasses = ACTIVE_ACCENT.bg;
+    const iconActiveClasses = ACTIVE_ACCENT.icon;
 
     // Collapsed mode: icon-only with tooltip
     if (isCollapsed) {

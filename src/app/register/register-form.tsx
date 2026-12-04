@@ -69,7 +69,7 @@ export default function RegisterForm() {
                     required
                     value={companyName}
                     onChange={handleCompanyChange}
-                    className="h-11 border-zinc-200 bg-white text-base text-zinc-900 placeholder:text-zinc-400 focus:border-primary/50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-600"
+                    className="h-11 border-zinc-200 bg-white text-base text-zinc-900 placeholder:text-zinc-400 focus:border-primary/50 dark:border-white/10 dark:bg-brand-navy-deep dark:text-white dark:placeholder:text-zinc-600"
                     placeholder="Acme Plastics Ltd."
                 />
             </div>
@@ -87,7 +87,7 @@ export default function RegisterForm() {
                     required
                     value={adminEmail}
                     onChange={(e) => setAdminEmail(e.target.value)}
-                    className="h-11 border-zinc-200 bg-white text-base text-zinc-900 placeholder:text-zinc-400 focus:border-primary/50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:placeholder:text-zinc-600"
+                    className="h-11 border-zinc-200 bg-white text-base text-zinc-900 placeholder:text-zinc-400 focus:border-primary/50 dark:border-white/10 dark:bg-brand-navy-deep dark:text-white dark:placeholder:text-zinc-600"
                     placeholder="admin@acmeplastics.com"
                 />
             </div>
@@ -99,7 +99,7 @@ export default function RegisterForm() {
                 >
                     URL Workspace
                 </Label>
-                <div className="flex min-w-0 items-center overflow-hidden rounded-md border border-zinc-200 bg-white transition-all focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/20 dark:border-zinc-700 dark:bg-zinc-950">
+                <div className="flex min-w-0 items-center overflow-hidden rounded-md border border-zinc-200 bg-white transition-all focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/20 dark:border-white/10 dark:bg-brand-navy-deep">
                     <span className="pl-3 text-zinc-500 dark:text-zinc-400 text-sm whitespace-nowrap hidden sm:inline">
                         https://
                     </span>
@@ -117,7 +117,7 @@ export default function RegisterForm() {
                         className="h-11 min-w-0 border-0 bg-transparent px-2 text-right text-base text-zinc-900 focus-visible:ring-0 dark:text-white sm:px-1 sm:text-left"
                         placeholder="acme"
                     />
-                    <span className="flex h-11 shrink-0 items-center whitespace-nowrap rounded-r-md border-l border-zinc-200 bg-zinc-50 pr-3 text-sm text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
+                    <span className="flex h-11 shrink-0 items-center whitespace-nowrap rounded-r-md border-l border-zinc-200 bg-zinc-50 pr-3 text-sm text-zinc-500 dark:border-white/10 dark:bg-brand-navy-raised dark:text-zinc-400">
                         .polyflow.uk
                     </span>
                 </div>
@@ -129,7 +129,7 @@ export default function RegisterForm() {
 
             <Button
                 type="submit"
-                className="w-full h-12 mt-4 text-base font-semibold bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 hover:bg-zinc-200 dark:hover:bg-zinc-700"
+                className="w-full h-12 mt-4 text-base font-semibold bg-brand-gold text-brand-navy-deep hover:bg-brand-gold-light"
                 disabled={
                     isLoading || !companyName || !adminEmail || !subdomain
                 }
@@ -151,8 +151,8 @@ export default function RegisterForm() {
             </Button>
 
             <p className="text-center text-xs text-zinc-500 dark:text-zinc-400 mt-6">
-                Dengan membuat workspace, Anda menyetujui Ketentuan Layanan
-                dan Kebijakan Privasi kami.
+                Dengan membuat workspace, Anda menyetujui Ketentuan Layanan dan
+                Kebijakan Privasi kami.
             </p>
         </form>
     );

@@ -33,7 +33,7 @@ export default async function PurchasingMobileLayout({
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}
-                            accentColor="bg-blue-600"
+                            accentColor="bg-brand-teal"
                         />
                     }
                 />

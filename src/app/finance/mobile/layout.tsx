@@ -33,7 +33,7 @@ export default async function FinanceMobileLayout({
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}
-                            accentColor="bg-emerald-600"
+                            accentColor="bg-brand-teal"
                         />
                     }
                 />

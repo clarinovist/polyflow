@@ -31,7 +31,7 @@ export default function PublicNavEnhanced() {
             }}
             className={`fixed top-0 w-full z-50 transition-all duration-500 ${
                 scrolled
-                    ? 'bg-white/80 dark:bg-zinc-950/90 backdrop-blur-xl border-b border-zinc-200 dark:border-white/5 shadow-lg shadow-black/20'
+                    ? 'bg-white/80 dark:bg-brand-navy-deep/90 backdrop-blur-xl border-b border-zinc-200 dark:border-white/5 shadow-lg shadow-black/20'
                     : 'bg-transparent'
             }`}
         >
@@ -62,7 +62,7 @@ export default function PublicNavEnhanced() {
                         >
                             <Link
                                 href={link.href}
-                                className="text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors duration-300 relative after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-[2px] after:bg-zinc-900 dark:after:bg-white hover:after:w-full after:transition-all after:duration-300"
+                                className="text-sm font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors duration-300 relative after:absolute after:bottom-[-4px] after:left-0 after:w-0 after:h-[2px] after:bg-brand-navy-raised dark:after:bg-white hover:after:w-full after:transition-all after:duration-300"
                             >
                                 {link.label}
                             </Link>
@@ -86,7 +86,7 @@ export default function PublicNavEnhanced() {
                             }}
                         >
                             <Button
-                                className="bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 text-sm h-9 px-6 rounded-full font-semibold shadow-[0_0_15px_rgba(255,255,255,0.1)] hover:shadow-[0_0_25px_rgba(255,255,255,0.15)] transition-all duration-300"
+                                className="bg-brand-navy-raised text-white hover:bg-brand-navy dark:bg-brand-gold dark:text-brand-navy-deep dark:hover:bg-brand-gold-light text-sm h-9 px-6 rounded-full font-semibold shadow-[0_0_15px_rgba(255,255,255,0.1)] hover:shadow-[0_0_25px_rgba(255,255,255,0.15)] transition-all duration-300"
                                 asChild
                             >
                                 <Link href={homeLinks.contactSales}>
@@ -152,7 +152,7 @@ export default function PublicNavEnhanced() {
                         animate={{ opacity: 1, height: 'auto' }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.3, ease: 'easeInOut' }}
-                        className="md:hidden bg-white dark:bg-zinc-950/95 backdrop-blur-xl border-t border-zinc-200 dark:border-white/5 overflow-hidden"
+                        className="md:hidden bg-white dark:bg-brand-navy-deep/95 backdrop-blur-xl border-t border-zinc-200 dark:border-white/5 overflow-hidden"
                     >
                         <div className="px-6 py-6 space-y-4">
                             {navLinks.map((link, index) => (
@@ -186,7 +186,7 @@ export default function PublicNavEnhanced() {
                                 }}
                             >
                                 <Button
-                                    className="min-h-11 w-full rounded-full bg-zinc-900 font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                                    className="min-h-11 w-full rounded-full bg-brand-navy-raised font-semibold text-white hover:bg-brand-navy dark:bg-brand-gold dark:text-brand-navy-deep dark:hover:bg-brand-gold-light"
                                     asChild
                                 >
                                     <Link

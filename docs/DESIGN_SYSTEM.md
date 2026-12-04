@@ -95,6 +95,8 @@ Warna merek terpisah dari warna status.
 | `--brand-teal`                | `oklch(0.42 0.08 225)` | Logo di latar terang; aksen merek (tombol utama di mockup)         |
 | `--brand-teal-light`          | `oklch(0.66 0.1 225)`  | Logo di latar gelap                                                |
 | `--brand-navy`                | `oklch(0.27 0.08 265)` | Ubin ikon aplikasi (PWA), sidebar merek di mockup                  |
+| `--brand-navy-deep`           | `oklch(0.18 0.05 262)` | Latar halaman publik, auth, hub `/mobile`                          |
+| `--brand-navy-raised`         | `oklch(0.23 0.06 262)` | Kartu/header di atas `--brand-navy-deep`                           |
 | `--logo-gold` / `--logo-teal` | ikut tema              | Dipakai `PolyFlowLogo variant="dark"`: versi terang/gelap otomatis |
 
 Aturan:
@@ -108,6 +110,9 @@ Aturan:
   (`--foreground`, `--muted-foreground`, `--primary`, `--border`, `--logo-teal`) agar terbaca di latar navy;
   menu aktif memakai `.nav-active-marker` (garis emas kiri). Kontras (WCAG): teal vs putih 7,9:1; teks sidebar
   vs navy 15,5:1; muted vs navy 8,7:1; emas vs putih hanya 2,4:1, jadi emas tidak dipakai untuk teks di latar terang.
+- Halaman publik/auth/`/mobile` memakai `bg-brand-navy-deep`/`-raised`; aksen teal, CTA utama emas dengan teks navy
+  (`bg-brand-gold text-brand-navy-deep`). Warna per portal (`accentColor`) tidak lagi mewarnai menu: semua portal
+  memakai gaya aktif yang sama. Warna status (info biru, prioritas) tetap memakai warna status, bukan teal.
 
 ### Usage Guidelines
 

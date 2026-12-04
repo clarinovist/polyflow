@@ -10,7 +10,7 @@ type Portal = 'finance' | 'hrd' | 'production' | 'purchasing';
 const portalConfig = {
     finance: {
         label: 'Navigasi finance mobile',
-        activeClass: 'text-emerald-600 dark:text-emerald-400',
+        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/finance/mobile', label: 'Hari Ini', icon: Home },
             {
@@ -22,7 +22,7 @@ const portalConfig = {
     },
     hrd: {
         label: 'Navigasi HRD mobile',
-        activeClass: 'text-violet-600 dark:text-violet-400',
+        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/hrd/mobile', label: 'Hari Ini', icon: Home },
             { href: '/hrd/mobile/attendance', label: 'Absensi', icon: Users },
@@ -35,7 +35,7 @@ const portalConfig = {
     },
     production: {
         label: 'Navigasi produksi mobile',
-        activeClass: 'text-indigo-600 dark:text-indigo-400',
+        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/production/mobile', label: 'Hari Ini', icon: Home },
             {
@@ -57,7 +57,7 @@ const portalConfig = {
     },
     purchasing: {
         label: 'Navigasi purchasing mobile',
-        activeClass: 'text-blue-600 dark:text-blue-400',
+        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/purchasing/mobile', label: 'Hari Ini', icon: Home },
             {

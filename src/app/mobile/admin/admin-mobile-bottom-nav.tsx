@@ -37,12 +37,17 @@ export function AdminMobileBottomNav() {
                         className={cn(
                             'group flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium',
                             active
-                                ? 'text-sky-700 dark:text-sky-300'
+                                ? 'text-brand-teal dark:text-brand-teal-light'
                                 : 'text-muted-foreground hover:text-foreground',
                         )}
                     >
-                        <Icon aria-hidden="true" className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90" />
-                        <span className="max-w-full truncate">{item.label}</span>
+                        <Icon
+                            aria-hidden="true"
+                            className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                        />
+                        <span className="max-w-full truncate">
+                            {item.label}
+                        </span>
                     </Link>
                 );
             })}

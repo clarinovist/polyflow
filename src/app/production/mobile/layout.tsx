@@ -59,7 +59,7 @@ export default async function ProductionMobileLayout({
                             )}
                             <MobileAccountMenuServer
                                 user={session?.user}
-                                accentColor="bg-indigo-600"
+                                accentColor="bg-brand-teal"
                             />
                         </>
                     }

@@ -24,7 +24,7 @@ function AnimatedGradientText({
 }) {
     return (
         <span
-            className={`bg-gradient-to-r from-white via-blue-200 to-purple-200 bg-clip-text text-transparent ${
+            className={`bg-gradient-to-r from-white via-brand-teal-light to-brand-gold-light bg-clip-text text-transparent ${
                 animated ? 'bg-[length:200%_auto] animate-gradient' : ''
             } ${className ?? ''}`}
         >
@@ -37,10 +37,10 @@ function AnimatedGradientText({
 function PipelinePanel({ animated }: { animated: boolean }) {
     const { title, steps } = heroPipeline;
     return (
-        <div className="relative w-full min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/40 p-4 backdrop-blur-sm sm:p-6 md:p-7">
+        <div className="relative w-full min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-brand-navy-raised/40 p-4 backdrop-blur-sm sm:p-6 md:p-7">
             {/* Glow behind panel */}
-            <div className="absolute -top-20 -right-20 w-48 h-48 bg-blue-500/15 rounded-full blur-[80px] pointer-events-none" />
-            <div className="absolute -bottom-16 -left-16 w-40 h-40 bg-purple-500/10 rounded-full blur-[70px] pointer-events-none" />
+            <div className="absolute -top-20 -right-20 w-48 h-48 bg-brand-teal/15 rounded-full blur-[80px] pointer-events-none" />
+            <div className="absolute -bottom-16 -left-16 w-40 h-40 bg-brand-gold/10 rounded-full blur-[70px] pointer-events-none" />
 
             <div className="relative z-10">
                 <p className="mb-5 text-xs font-semibold uppercase tracking-widest text-zinc-400">
@@ -48,7 +48,7 @@ function PipelinePanel({ animated }: { animated: boolean }) {
                 </p>
                 <div className="relative">
                     {/* Vertical connecting line */}
-                    <div className="absolute left-[19px] top-2 bottom-2 w-px bg-gradient-to-b from-blue-500/40 via-purple-500/30 to-transparent" />
+                    <div className="absolute left-[19px] top-2 bottom-2 w-px bg-gradient-to-b from-brand-teal/40 via-brand-gold/30 to-transparent" />
                     <div className="space-y-3">
                         {steps.map((step, i) => (
                             <motion.div
@@ -62,7 +62,7 @@ function PipelinePanel({ animated }: { animated: boolean }) {
                                 className="relative flex min-w-0 items-center gap-3 sm:gap-4"
                             >
                                 {/* Node circle */}
-                                <div className="relative z-10 flex w-10 h-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-zinc-950 text-xs font-bold text-blue-400">
+                                <div className="relative z-10 flex w-10 h-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-brand-navy-deep text-xs font-bold text-brand-teal-light">
                                     {step.num}
                                 </div>
                                 <div className="min-w-0">
@@ -137,13 +137,13 @@ export default function HeroSectionEnhanced() {
     return (
         <section className="relative flex flex-col items-center justify-center overflow-hidden px-4 pt-28 pb-16 text-center sm:px-6 lg:pt-36 lg:pb-24">
             {/* Multi-layer background */}
-            <div className="absolute inset-0 bg-zinc-950" />
-            <div className="absolute inset-0 bg-gradient-to-b from-purple-500/10 to-transparent" />
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-500/5 to-transparent" />
+            <div className="absolute inset-0 bg-brand-navy-deep" />
+            <div className="absolute inset-0 bg-gradient-to-b from-brand-gold/10 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-brand-teal/5 to-transparent" />
 
             {/* Floating orbs — static under reduced motion */}
             <motion.div
-                className="absolute top-20 left-1/4 w-80 h-80 bg-blue-500/15 rounded-full blur-[100px] pointer-events-none"
+                className="absolute top-20 left-1/4 w-80 h-80 bg-brand-teal/15 rounded-full blur-[100px] pointer-events-none"
                 animate={
                     prefersReducedMotion
                         ? undefined
@@ -156,7 +156,7 @@ export default function HeroSectionEnhanced() {
                 }}
             />
             <motion.div
-                className="absolute bottom-20 right-1/4 w-[28rem] h-[28rem] bg-purple-500/10 rounded-full blur-[120px] pointer-events-none"
+                className="absolute bottom-20 right-1/4 w-[28rem] h-[28rem] bg-brand-gold/10 rounded-full blur-[120px] pointer-events-none"
                 animate={
                     prefersReducedMotion
                         ? undefined
@@ -216,7 +216,7 @@ export default function HeroSectionEnhanced() {
                                 }}
                             />
                         )}
-                        <Sparkles className="relative z-10 h-4 w-4 shrink-0 text-blue-400" />
+                        <Sparkles className="relative z-10 h-4 w-4 shrink-0 text-brand-teal-light" />
                         <span className="relative z-10 min-w-0 break-words text-sm font-medium text-zinc-300">
                             {L.badge}
                         </span>
@@ -248,7 +248,7 @@ export default function HeroSectionEnhanced() {
                         className="mb-8 flex w-full flex-col items-center gap-4 sm:w-auto sm:flex-row"
                     >
                         <Button
-                            className="h-14 w-full max-w-full rounded-full bg-white px-6 text-base font-semibold text-zinc-950 shadow-[0_0_30px_rgba(255,255,255,0.15)] transition-all duration-300 hover:scale-105 hover:bg-zinc-100 hover:shadow-[0_0_50px_rgba(255,255,255,0.2)] sm:w-auto sm:px-10"
+                            className="h-14 w-full max-w-full rounded-full bg-brand-gold text-brand-navy-deep hover:bg-brand-gold-light px-6 text-base font-semibold shadow-[0_0_30px_oklch(0.72_0.11_82/0.2)] transition-all duration-300 hover:scale-105 hover:shadow-[0_0_50px_oklch(0.72_0.11_82/0.3)] sm:w-auto sm:px-10"
                             asChild
                         >
                             <a href={homeLinks.contactSales}>

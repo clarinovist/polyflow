@@ -55,29 +55,22 @@ export default async function MobileSelectorPage({
     const denialMessage = reason ? DENIAL_COPY[reason] : undefined;
     const explicitlyChoosingPortal = resolvedSearchParams?.choose === '1';
 
-    if (
-        portals.length === 1 &&
-        !denialMessage &&
-        !explicitlyChoosingPortal
-    ) {
+    if (portals.length === 1 && !denialMessage && !explicitlyChoosingPortal) {
         redirect(portals[0].path);
     }
 
     return (
-        <div className="min-h-dvh bg-slate-950 text-slate-50 flex flex-col font-sans">
-            <header className="sticky top-0 z-40 h-14 border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 flex items-center justify-between shadow-sm">
+        <div className="min-h-dvh bg-brand-navy-deep text-slate-50 flex flex-col font-sans">
+            <header className="sticky top-0 z-40 h-14 border-b border-white/10 bg-brand-navy-raised/80 backdrop-blur px-4 flex items-center justify-between shadow-sm">
                 <div className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-lg bg-blue-600/20 text-blue-400 flex items-center justify-center border border-blue-500/30">
+                    <div className="h-8 w-8 rounded-lg bg-brand-teal/20 text-brand-teal-light flex items-center justify-center border border-brand-teal/30">
                         <Layers className="h-4 w-4" />
                     </div>
                     <span className="font-bold text-sm tracking-wide text-slate-100">
                         PolyFlow Mobile
                     </span>
                 </div>
-                <MobileAccountMenuServer
-                    user={session.user}
-                    hidePortalLink
-                />
+                <MobileAccountMenuServer user={session.user} hidePortalLink />
             </header>
 
             <main className="flex-1 max-w-md w-full mx-auto p-5 flex flex-col justify-center gap-6">
@@ -106,7 +99,7 @@ export default async function MobileSelectorPage({
                     {portals.length === 0 && (
                         <p
                             role="status"
-                            className="rounded-xl border border-slate-700 p-4 text-sm"
+                            className="rounded-xl border border-white/10 p-4 text-sm"
                         >
                             Belum ada portal mobile yang sesuai dengan izin dan
                             modul aktif Anda. Gunakan desktop atau hubungi admin
@@ -124,15 +117,15 @@ export default async function MobileSelectorPage({
                             <Link
                                 key={portal.id}
                                 href={portal.path}
-                                className="group block p-4 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-blue-500/50 active:scale-[0.98] transition-all shadow-md hover:shadow-blue-500/10"
+                                className="group block p-4 rounded-xl bg-brand-navy-raised/90 border border-white/10 hover:border-brand-teal/50 active:scale-[0.98] transition-all shadow-md hover:shadow-brand-teal/10"
                             >
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="flex items-center gap-3.5">
-                                        <div className="h-12 w-12 rounded-xl bg-blue-500/10 text-blue-400 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center shrink-0 border border-blue-500/20">
+                                        <div className="h-12 w-12 rounded-xl bg-brand-teal/10 text-brand-teal-light group-hover:bg-brand-teal group-hover:text-white transition-colors flex items-center justify-center shrink-0 border border-brand-teal/20">
                                             <IconComponent className="h-6 w-6" />
                                         </div>
                                         <div className="space-y-0.5 min-w-0">
-                                            <h2 className="font-semibold text-base text-slate-100 group-hover:text-blue-400 transition-colors">
+                                            <h2 className="font-semibold text-base text-slate-100 group-hover:text-brand-teal-light transition-colors">
                                                 {portal.title}
                                             </h2>
                                             <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
@@ -145,7 +138,7 @@ export default async function MobileSelectorPage({
                                             )}
                                         </div>
                                     </div>
-                                    <ChevronRight className="h-5 w-5 text-slate-500 group-hover:text-blue-400 group-hover:translate-x-0.5 transition-all shrink-0" />
+                                    <ChevronRight className="h-5 w-5 text-slate-500 group-hover:text-brand-teal-light group-hover:translate-x-0.5 transition-all shrink-0" />
                                 </div>
                             </Link>
                         );

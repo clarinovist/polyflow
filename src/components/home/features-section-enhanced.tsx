@@ -48,30 +48,30 @@ const features = [
         title: L.items.finance.title,
         description: L.items.finance.description,
         icon: Receipt,
-        gradient: 'from-cyan-500/20 to-cyan-500/5',
-        iconColor: 'text-cyan-400',
-        borderColor: 'hover:border-cyan-500/20',
-        glowColor: 'group-hover:shadow-cyan-500/10',
+        gradient: 'from-brand-teal/20 to-brand-teal/5',
+        iconColor: 'text-brand-teal-light',
+        borderColor: 'hover:border-brand-teal/20',
+        glowColor: 'group-hover:shadow-brand-teal/10',
         bentoClass: '',
     },
     {
         title: L.items.analytics.title,
         description: L.items.analytics.description,
         icon: BarChart3,
-        gradient: 'from-purple-500/20 to-purple-500/5',
-        iconColor: 'text-purple-400',
-        borderColor: 'hover:border-purple-500/20',
-        glowColor: 'group-hover:shadow-purple-500/10',
+        gradient: 'from-brand-gold/20 to-brand-gold/5',
+        iconColor: 'text-brand-gold-light',
+        borderColor: 'hover:border-brand-gold/20',
+        glowColor: 'group-hover:shadow-brand-gold/10',
         bentoClass: '',
     },
     {
         title: L.items.logistics.title,
         description: L.items.logistics.description,
         icon: Truck,
-        gradient: 'from-blue-500/20 to-blue-500/5',
-        iconColor: 'text-blue-400',
-        borderColor: 'hover:border-blue-500/20',
-        glowColor: 'group-hover:shadow-blue-500/10',
+        gradient: 'from-brand-teal/20 to-brand-teal/5',
+        iconColor: 'text-brand-teal-light',
+        borderColor: 'hover:border-brand-teal/20',
+        glowColor: 'group-hover:shadow-brand-teal/10',
         bentoClass: '',
     },
 ];
@@ -103,7 +103,7 @@ export default function FeaturesSectionEnhanced() {
             className="py-24 scroll-mt-24 relative overflow-hidden"
         >
             {/* Section background */}
-            <div className="absolute inset-0 bg-zinc-50 dark:bg-zinc-950" />
+            <div className="absolute inset-0 bg-zinc-50 dark:bg-brand-navy-deep" />
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(120,119,198,0.1),transparent_60%)] dark:bg-[radial-gradient(ellipse_at_bottom,rgba(120,119,198,0.1),transparent_60%)]" />
             <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(0,0,0,0.05)_1px,transparent_1px)] dark:bg-[radial-gradient(circle,rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.06]" />
             <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-zinc-300/50 dark:via-white/10 to-transparent" />
@@ -173,7 +173,7 @@ export default function FeaturesSectionEnhanced() {
                                 className={feature.bentoClass}
                             >
                                 <div
-                                    className={`group relative p-7 rounded-2xl border border-zinc-200 dark:border-white/5 bg-white dark:bg-zinc-900/20 ${feature.borderColor} ${feature.glowColor} hover:bg-zinc-100 dark:hover:bg-zinc-900/40 transition-all duration-500 cursor-default h-full shadow-lg hover:shadow-xl ${
+                                    className={`group relative p-7 rounded-2xl border border-zinc-200 dark:border-white/5 bg-white dark:bg-brand-navy-raised/20 ${feature.borderColor} ${feature.glowColor} hover:bg-zinc-100 dark:hover:bg-brand-navy-raised/40 transition-all duration-500 cursor-default h-full shadow-lg hover:shadow-xl ${
                                         isAnchor
                                             ? 'flex flex-col justify-between min-h-[280px]'
                                             : ''
@@ -196,7 +196,7 @@ export default function FeaturesSectionEnhanced() {
                                                 stiffness: 300,
                                                 damping: 20,
                                             }}
-                                            className={`w-11 h-11 rounded-xl bg-zinc-100 dark:bg-zinc-800/80 group-hover:bg-zinc-200 dark:group-hover:bg-zinc-800 flex items-center justify-center mb-5 transition-colors duration-300 ${
+                                            className={`w-11 h-11 rounded-xl bg-zinc-100 dark:bg-brand-navy/80 group-hover:bg-zinc-200 dark:group-hover:bg-brand-navy flex items-center justify-center mb-5 transition-colors duration-300 ${
                                                 isAnchor
                                                     ? 'lg:w-14 lg:h-14'
                                                     : ''

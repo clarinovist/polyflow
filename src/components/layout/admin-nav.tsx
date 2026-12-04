@@ -114,7 +114,7 @@ export function AdminNav({ user }: AdminNavProps) {
             >
                 <div className="flex h-full flex-col">
                     {/* Logo Area */}
-                    <div className="flex h-20 items-center border-b border-border px-6 justify-between bg-zinc-950">
+                    <div className="flex h-20 items-center border-b border-border px-6 justify-between bg-brand-navy-deep">
                         <div className="flex items-center gap-3">
                             <Shield className="h-8 w-8 text-red-500" />
                             <div>

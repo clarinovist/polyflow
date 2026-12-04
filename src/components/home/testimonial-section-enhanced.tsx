@@ -10,9 +10,9 @@ const reasons = [
         title: L.items.traceableMaterials.title,
         description: L.items.traceableMaterials.description,
         icon: Boxes,
-        gradient: 'from-blue-500/20 to-blue-500/5',
-        iconColor: 'text-blue-400',
-        borderColor: 'hover:border-blue-500/20',
+        gradient: 'from-brand-teal/20 to-brand-teal/5',
+        iconColor: 'text-brand-teal-light',
+        borderColor: 'hover:border-brand-teal/20',
     },
     {
         title: L.items.orderVisibility.title,
@@ -26,9 +26,9 @@ const reasons = [
         title: L.items.operationalUnits.title,
         description: L.items.operationalUnits.description,
         icon: Ruler,
-        gradient: 'from-purple-500/20 to-purple-500/5',
-        iconColor: 'text-purple-400',
-        borderColor: 'hover:border-purple-500/20',
+        gradient: 'from-brand-gold/20 to-brand-gold/5',
+        iconColor: 'text-brand-gold-light',
+        borderColor: 'hover:border-brand-gold/20',
     },
     {
         title: L.items.provenWorkflows.title,
@@ -67,13 +67,13 @@ export default function TestimonialSectionEnhanced() {
             className="py-24 scroll-mt-24 relative overflow-hidden"
         >
             {/* Background */}
-            <div className="absolute inset-0 bg-zinc-950" />
+            <div className="absolute inset-0 bg-brand-navy-deep" />
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(120,119,198,0.1),transparent_50%)]" />
             <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.06]" />
 
             {/* Static glow orbs — no animation under reduced motion */}
             <motion.div
-                className="absolute top-1/4 left-1/4 w-64 h-64 bg-blue-500/10 rounded-full blur-[100px] pointer-events-none"
+                className="absolute top-1/4 left-1/4 w-64 h-64 bg-brand-teal/10 rounded-full blur-[100px] pointer-events-none"
                 animate={
                     animated
                         ? { scale: [1, 1.2, 1], opacity: [0.1, 0.15, 0.1] }
@@ -86,7 +86,7 @@ export default function TestimonialSectionEnhanced() {
                 }}
             />
             <motion.div
-                className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-purple-500/10 rounded-full blur-[100px] pointer-events-none"
+                className="absolute bottom-1/4 right-1/4 w-64 h-64 bg-brand-gold/10 rounded-full blur-[100px] pointer-events-none"
                 animate={
                     animated
                         ? { scale: [1, 1.2, 1], opacity: [0.1, 0.15, 0.1] }
@@ -157,7 +157,7 @@ export default function TestimonialSectionEnhanced() {
                     {reasons.map((reason, index) => (
                         <motion.div key={index} variants={itemVariants}>
                             <div
-                                className={`group relative p-7 rounded-2xl border border-white/5 bg-zinc-900/20 ${reason.borderColor} hover:bg-zinc-900/40 transition-all duration-500 cursor-default h-full shadow-lg hover:shadow-xl overflow-hidden`}
+                                className={`group relative p-7 rounded-2xl border border-white/5 bg-brand-navy-raised/20 ${reason.borderColor} hover:bg-brand-navy-raised/40 transition-all duration-500 cursor-default h-full shadow-lg hover:shadow-xl overflow-hidden`}
                             >
                                 {/* Gradient glow */}
                                 <div
@@ -176,7 +176,7 @@ export default function TestimonialSectionEnhanced() {
                                             stiffness: 300,
                                             damping: 20,
                                         }}
-                                        className="w-12 h-12 shrink-0 rounded-xl bg-zinc-800/80 group-hover:bg-zinc-800 flex items-center justify-center transition-colors duration-300"
+                                        className="w-12 h-12 shrink-0 rounded-xl bg-brand-navy/80 group-hover:bg-brand-navy flex items-center justify-center transition-colors duration-300"
                                     >
                                         <reason.icon
                                             className={`h-6 w-6 ${reason.iconColor}`}

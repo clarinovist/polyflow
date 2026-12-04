@@ -16,7 +16,7 @@ function RippleEffect({ animated }: { animated: boolean }) {
             whileHover={{ opacity: 1 }}
         >
             <motion.div
-                className="absolute inset-0 bg-gradient-to-r from-blue-500/10 via-purple-500/10 to-pink-500/10"
+                className="absolute inset-0 bg-gradient-to-r from-brand-teal/10 via-brand-gold/10 to-brand-gold/10"
                 animate={
                     animated
                         ? {
@@ -38,10 +38,10 @@ function RippleEffect({ animated }: { animated: boolean }) {
 // Floating shapes component
 function FloatingShapes({ animated }: { animated: boolean }) {
     const shapes = [
-        { x: 10, y: 20, size: 60, delay: 0, color: 'bg-blue-500/10' },
-        { x: 80, y: 30, size: 40, delay: 1, color: 'bg-purple-500/10' },
-        { x: 20, y: 70, size: 50, delay: 2, color: 'bg-pink-500/10' },
-        { x: 70, y: 80, size: 30, delay: 3, color: 'bg-indigo-500/10' },
+        { x: 10, y: 20, size: 60, delay: 0, color: 'bg-brand-teal/10' },
+        { x: 80, y: 30, size: 40, delay: 1, color: 'bg-brand-gold/10' },
+        { x: 20, y: 70, size: 50, delay: 2, color: 'bg-brand-gold/10' },
+        { x: 70, y: 80, size: 30, delay: 3, color: 'bg-brand-teal/10' },
     ];
 
     return (
@@ -107,14 +107,14 @@ export default function CtaSectionEnhanced() {
             id="contact"
             className="py-24 scroll-mt-24 relative overflow-hidden"
         >
-            <div className="absolute inset-0 bg-zinc-950" />
+            <div className="absolute inset-0 bg-brand-navy-deep" />
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,rgba(255,255,255,0.06),transparent_60%)]" />
             <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:24px_24px] opacity-[0.04]" />
             <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-white/10 to-transparent" />
 
             {/* Animated gradient background */}
             <motion.div
-                className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[30rem] h-[30rem] bg-gradient-to-r from-blue-500/20 via-purple-500/20 to-pink-500/20 rounded-full blur-[130px] pointer-events-none"
+                className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[30rem] h-[30rem] bg-gradient-to-r from-brand-teal/20 via-brand-gold/20 to-brand-gold/20 rounded-full blur-[130px] pointer-events-none"
                 animate={
                     animated
                         ? { scale: [1, 1.1, 1], opacity: [0.06, 0.1, 0.06] }
@@ -149,13 +149,13 @@ export default function CtaSectionEnhanced() {
                         onMouseLeave={handleMouseLeave}
                         className="relative"
                     >
-                        <div className="bg-zinc-900/40 border border-white/10 rounded-3xl p-10 md:p-16 backdrop-blur-sm relative overflow-hidden">
+                        <div className="bg-brand-navy-raised/40 border border-white/10 rounded-3xl p-10 md:p-16 backdrop-blur-sm relative overflow-hidden">
                             {/* Ripple effect */}
                             <RippleEffect animated={animated} />
 
                             {/* Decorative gradient corners */}
                             <motion.div
-                                className="absolute top-0 left-0 w-40 h-40 bg-gradient-to-br from-blue-500/20 to-transparent rounded-3xl pointer-events-none"
+                                className="absolute top-0 left-0 w-40 h-40 bg-gradient-to-br from-brand-teal/20 to-transparent rounded-3xl pointer-events-none"
                                 animate={
                                     animated
                                         ? { opacity: [0.1, 0.2, 0.1] }
@@ -168,7 +168,7 @@ export default function CtaSectionEnhanced() {
                                 }}
                             />
                             <motion.div
-                                className="absolute bottom-0 right-0 w-40 h-40 bg-gradient-to-tl from-purple-500/20 to-transparent rounded-3xl pointer-events-none"
+                                className="absolute bottom-0 right-0 w-40 h-40 bg-gradient-to-tl from-brand-gold/10 to-transparent rounded-3xl pointer-events-none"
                                 animate={
                                     animated
                                         ? { opacity: [0.1, 0.2, 0.1] }
@@ -184,7 +184,7 @@ export default function CtaSectionEnhanced() {
 
                             {/* Animated border glow */}
                             <div className="absolute inset-0 rounded-3xl opacity-0 hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-                                <div className="absolute inset-[-1px] rounded-3xl bg-gradient-to-r from-blue-500/30 via-purple-500/30 to-pink-500/30 opacity-50 blur-sm" />
+                                <div className="absolute inset-[-1px] rounded-3xl bg-gradient-to-r from-brand-teal/30 via-brand-gold/30 to-brand-gold/30 opacity-50 blur-sm" />
                             </div>
 
                             <div className="relative z-10">
@@ -195,7 +195,7 @@ export default function CtaSectionEnhanced() {
                                     transition={{ delay: 0.2, duration: 0.5 }}
                                     className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/10 bg-white/5 backdrop-blur-sm mb-6"
                                 >
-                                    <Sparkles className="w-4 h-4 text-blue-400" />
+                                    <Sparkles className="w-4 h-4 text-brand-teal-light" />
                                     <span className="text-sm font-medium text-zinc-300">
                                         {L.badge}
                                     </span>
@@ -249,7 +249,7 @@ export default function CtaSectionEnhanced() {
                                         }}
                                     >
                                         <Button
-                                            className="h-14 px-10 bg-white hover:bg-zinc-100 text-zinc-950 text-lg font-semibold rounded-full shadow-[0_0_30px_rgba(255,255,255,0.1)] hover:shadow-[0_0_50px_rgba(255,255,255,0.2)] transition-all duration-300"
+                                            className="h-14 px-10 bg-brand-gold text-brand-navy-deep hover:bg-brand-gold-light text-lg font-semibold rounded-full shadow-[0_0_30px_oklch(0.72_0.11_82/0.2)] hover:shadow-[0_0_50px_oklch(0.72_0.11_82/0.3)] transition-all duration-300"
                                             asChild
                                         >
                                             <a href={homeLinks.contactSales}>

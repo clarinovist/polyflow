@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function RegisterPage() {
     return (
-        <div className="bg-zinc-950 min-h-screen flex flex-col text-foreground selection:bg-white/10 selection:text-white pb-20">
+        <div className="bg-brand-navy-deep min-h-screen flex flex-col text-foreground selection:bg-white/10 selection:text-white pb-20">
             <PublicNav />
 
             <main className="flex flex-1 flex-col items-center justify-center px-4 pt-32 sm:px-6">
@@ -25,7 +25,7 @@ export default function RegisterPage() {
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-white/10 bg-zinc-900 p-5 shadow-2xl sm:p-8">
+                    <div className="rounded-2xl border border-white/10 bg-brand-navy-raised p-5 shadow-2xl sm:p-8">
                         <RegisterForm />
                     </div>
                 </div>
