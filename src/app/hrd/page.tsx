@@ -1,5 +1,7 @@
 import { getHrdShiftBoard } from '@/actions/hrd/dashboard-kpis';
 import { HrdShiftBoardComponent } from '@/components/hrd/HrdShiftBoard';
+import { HrdAttendanceOverview } from '@/components/hrd/dashboard/HrdAttendanceOverview';
+import { hasHrdFinanceAccess } from '@/lib/auth/hrd-access';
 import { logger } from '@/lib/config/logger';
 
 export const dynamic = 'force-dynamic';
@@ -21,8 +23,24 @@ async function loadBoard(): Promise<BoardResult | null> {
     }
 }
 
+/** Attendance charts are for HRD/Finance/Admin; a failed check hides them. */
+async function canSeeAttendanceOverview(): Promise<boolean> {
+    try {
+        return await hasHrdFinanceAccess();
+    } catch (error) {
+        logger.error('Cek akses grafik kehadiran gagal', {
+            module: LOG_MODULE,
+            error,
+        });
+        return false;
+    }
+}
+
 export default async function HrdDashboardPage() {
-    const boardRes = await loadBoard();
+    const [boardRes, showOverview] = await Promise.all([
+        loadBoard(),
+        canSeeAttendanceOverview(),
+    ]);
     if (boardRes && !boardRes.success) {
         logger.error('Dashboard HRD ditolak atau gagal', {
             module: LOG_MODULE,
@@ -31,8 +49,11 @@ export default async function HrdDashboardPage() {
     }
 
     return (
-        <HrdShiftBoardComponent
-            data={boardRes?.success && boardRes.data ? boardRes.data : null}
-        />
+        <div className="min-w-0 space-y-6">
+            <HrdShiftBoardComponent
+                data={boardRes?.success && boardRes.data ? boardRes.data : null}
+            />
+            {showOverview && <HrdAttendanceOverview />}
+        </div>
     );
 }
