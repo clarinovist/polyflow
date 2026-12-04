@@ -2,10 +2,11 @@ import { auth } from '@/auth';
 import { getExecutiveStats } from '@/actions/dashboard/dashboard';
 import { getMyPermissions } from '@/actions/admin/permissions';
 import DashboardClient from './DashboardClient';
+import { HrdAttendanceOverview } from '@/components/hrd/dashboard/HrdAttendanceOverview';
 import { serializeData } from '@/lib/utils/utils';
 import { getTenantActiveModules } from '@/lib/auth/access-policy';
 import { getDashboardPresentation } from '@/lib/dashboard/role-dashboard-config';
-import { getUserRoles } from '@/lib/auth/roles';
+import { getUserRoles, hasRole } from '@/lib/auth/roles';
 import { canSeeHppPriceSimulatorShortcut } from '@/lib/auth/hpp-price-simulator-visibility';
 
 export default async function DashboardPage() {
@@ -32,8 +33,13 @@ export default async function DashboardPage() {
               getUserRoles(session.user),
           )
         : false;
+    // Kepala pabrik melihat ringkasan kehadiran tim (baca-saja, owner 2026-12-04).
+    // Admin/Finance/HRD sudah melihatnya di /hrd.
+    const showAttendanceOverview = session?.user
+        ? hasRole(session.user, 'FACTORY_MANAGER')
+        : false;
 
-    return (
+    const dashboard = (
         <DashboardClient
             stats={serializeData(
                 stats.success && stats.data ? stats.data : null,
@@ -45,5 +51,14 @@ export default async function DashboardPage() {
             activeModules={getTenantActiveModules()}
             presentation={getDashboardPresentation(new Date())}
         />
+    );
+
+    if (!showAttendanceOverview) return dashboard;
+
+    return (
+        <div className="space-y-6">
+            {dashboard}
+            <HrdAttendanceOverview showRecapLink={false} />
+        </div>
     );
 }

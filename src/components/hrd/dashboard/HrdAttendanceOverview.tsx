@@ -56,7 +56,7 @@ function useAttendanceOverview(days: OverviewRangeDays) {
 }
 
 /** HRD dashboard: team attendance against headcount and per-employee rate. */
-export function HrdAttendanceOverview() {
+export function HrdAttendanceOverview({ showRecapLink = true }: { showRecapLink?: boolean } = {}) {
     const [days, setDays] = useState<OverviewRangeDays>(DEFAULT_OVERVIEW_RANGE_DAYS);
     const { data, error, isLoading, retry } = useAttendanceOverview(days);
 
@@ -120,7 +120,7 @@ export function HrdAttendanceOverview() {
                             <h3 id="hrd-rate-heading" className="text-sm font-semibold">
                                 Persentase masuk per karyawan (terendah dulu)
                             </h3>
-                            <EmployeeAttendanceRateTable rows={data.employees} />
+                            <EmployeeAttendanceRateTable rows={data.employees} showRecapLink={showRecapLink} />
                         </section>
                         <p className="text-[11px] text-muted-foreground">
                             Pembagi mengikuti tren Absensi: hari Senin–Sabtu sejak tanggal masuk, hanya

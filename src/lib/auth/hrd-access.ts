@@ -39,6 +39,28 @@ export async function requireHrdFinance() {
     return session;
 }
 
+/**
+ * Read-only attendance overview (team trend + per-employee attendance rate):
+ * ADMIN, FINANCE, HRD, and Kepala Pabrik (FACTORY_MANAGER, owner decision
+ * 2026-12-04). Grants no payroll, loan, BPJS, or HRD write access.
+ */
+export async function requireAttendanceOverviewAccess() {
+    const session = await requireAuth();
+    if (
+        !hasAnyRole(session.user, [
+            'ADMIN',
+            'FINANCE',
+            'HRD',
+            'FACTORY_MANAGER',
+        ])
+    ) {
+        throw new BusinessRuleError(
+            'Unauthorized: Ringkasan kehadiran hanya untuk admin, finance, HRD, atau kepala pabrik.',
+        );
+    }
+    return session;
+}
+
 /** Non-throwing variant of requireHrdFinance — for redaction/filtering, not hard blocks. */
 export async function hasHrdFinanceAccess(): Promise<boolean> {
     const session = await auth();

@@ -19,6 +19,8 @@ const COLLAPSED_ROWS = 10;
 
 interface Props {
     rows: EmployeeAttendanceRate[];
+    /** Hide the link to /hrd/attendance for roles without HRD page access. */
+    showRecapLink?: boolean;
 }
 
 function matches(row: EmployeeAttendanceRate, query: string): boolean {
@@ -39,7 +41,7 @@ function RateCell({ rate }: { rate: number | null }) {
 }
 
 /** Per-employee attendance rate, lowest first. */
-export function EmployeeAttendanceRateTable({ rows }: Props) {
+export function EmployeeAttendanceRateTable({ rows, showRecapLink = true }: Props) {
     const [query, setQuery] = useState('');
     const [isExpanded, setIsExpanded] = useState(false);
     const filtered = useMemo(() => rows.filter((row) => matches(row, query)), [rows, query]);
@@ -56,9 +58,11 @@ export function EmployeeAttendanceRateTable({ rows }: Props) {
                     onChange={(e) => setQuery(e.target.value)}
                     className="h-9 sm:max-w-xs"
                 />
-                <Link href="/hrd/attendance" className="text-sm font-medium text-primary hover:underline">
-                    Detail per hari di Absensi →
-                </Link>
+                {showRecapLink && (
+                    <Link href="/hrd/attendance" className="text-sm font-medium text-primary hover:underline">
+                        Detail per hari di Absensi →
+                    </Link>
+                )}
             </div>
             <div className="min-w-0 overflow-x-auto rounded-md border">
                 <Table aria-label="Persentase masuk per karyawan">

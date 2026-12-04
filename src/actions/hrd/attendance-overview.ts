@@ -3,7 +3,7 @@
 import { withTenant } from '@/lib/core/tenant';
 import { prisma } from '@/lib/core/prisma';
 import { safeAction, ValidationError } from '@/lib/errors/errors';
-import { requireHrdFinance } from '@/lib/auth/hrd-access';
+import { requireAttendanceOverviewAccess } from '@/lib/auth/hrd-access';
 import { logger } from '@/lib/config/logger';
 import { readAttendanceSettings } from '@/services/hrd/attendance-settings-reader';
 import { getLateGraceMinutes } from '@/services/hrd/attendance-location';
@@ -42,7 +42,7 @@ export const getHrdAttendanceOverview = withTenant(
     }): Promise<ReturnType<typeof safeAction<AttendanceOverview>>> {
         return safeAction(async () => {
             try {
-                await requireHrdFinance();
+                await requireAttendanceOverviewAccess();
                 if (!isOverviewRangeDays(input.days)) {
                     throw new ValidationError('Rentang hari tidak didukung');
                 }
