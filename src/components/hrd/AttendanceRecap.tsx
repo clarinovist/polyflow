@@ -62,6 +62,22 @@ interface Props {
     canBulkClose?: boolean;
 }
 
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+
+/** Angka bulat dari URL dalam rentang; selain itu nilai bawaan. */
+function parseBoundedInt(
+    raw: string | null,
+    fallback: number,
+    min: number,
+    max: number,
+): number {
+    const value = Number(raw);
+    return raw && Number.isInteger(value) && value >= min && value <= max
+        ? value
+        : fallback;
+}
+
 export function AttendanceRecap({
     records,
     summary,
@@ -78,14 +94,26 @@ export function AttendanceRecap({
     const correction = useCorrectAttendance(() => router.refresh());
     const [photoPreview, setPhotoPreview] = useState<PhotoPreview | null>(null);
 
-    const modeParam = searchParams.get('mode');
-    const [viewMode, setViewMode] = useState<ViewMode>(parseViewMode(modeParam));
+    const urlMode = parseViewMode(searchParams.get('mode'));
+    const [viewMode, setViewMode] = useState<ViewMode>(urlMode);
+    // Back/forward atau tautan ?mode= mengubah URL tanpa remount: ikuti URL.
+    const [syncedUrlMode, setSyncedUrlMode] = useState<ViewMode>(urlMode);
+    if (urlMode !== syncedUrlMode) {
+        setSyncedUrlMode(urlMode);
+        setViewMode(urlMode);
+    }
 
-    const currentYear = Number(
-        searchParams.get('year') || currentDate.slice(0, 4),
+    const currentYear = parseBoundedInt(
+        searchParams.get('year'),
+        Number(currentDate.slice(0, 4)),
+        MIN_YEAR,
+        MAX_YEAR,
     );
-    const currentMonth = Number(
-        searchParams.get('month') || currentDate.slice(5, 7),
+    const currentMonth = parseBoundedInt(
+        searchParams.get('month'),
+        Number(currentDate.slice(5, 7)),
+        1,
+        12,
     );
 
     const monthly = useSummaryLoader<MonthlySummary>('Gagal memuat rekap bulanan');

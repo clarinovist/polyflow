@@ -25,6 +25,10 @@ import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { Download } from 'lucide-react';
 import {
+    buildYearOptions,
+    currentWibYear,
+} from '@/components/hrd/attendance/attendance-recap-helpers';
+import {
     LeaveReviewDialog,
     type LeaveReviewMode,
     type LeaveReviewTarget,
@@ -99,7 +103,9 @@ export function LeaveRequestsManager({
         { id: string; name: string; code: string }[]
     >([]);
     const [requests, setRequests] = useState<LeaveRow[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [isSaving, setIsSaving] = useState(false);
+    const [fileInputKey, setFileInputKey] = useState(0);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [review, setReview] = useState<ReviewState | null>(null);
     const [isReviewing, setIsReviewing] = useState(false);
@@ -177,14 +183,24 @@ export function LeaveRequestsManager({
     }, [filterStatus]);
 
     const loadRecap = useCallback(async () => {
-        const res = await getLeaveRecap(recapYear, recapMonth);
-        if (res.success && res.data) {
-            setRecap({
-                byTypeStatus: res.data.byTypeStatus,
-                totals: res.data.totals,
-            });
-        } else {
+        try {
+            const res = await getLeaveRecap(recapYear, recapMonth);
+            if (res.success && res.data) {
+                setRecap({
+                    byTypeStatus: res.data.byTypeStatus,
+                    totals: res.data.totals,
+                });
+            } else {
+                setRecap(null);
+                toast.error(
+                    !res.success && res.error
+                        ? res.error
+                        : 'Gagal memuat rekap cuti',
+                );
+            }
+        } catch {
             setRecap(null);
+            toast.error('Gagal memuat rekap cuti');
         }
     }, [recapYear, recapMonth]);
 
@@ -216,10 +232,18 @@ export function LeaveRequestsManager({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (isSaving) return;
         if (!form.employeeId || !form.startDate || !form.endDate) {
-            toast.error('Lengkapi semua field wajib');
+            toast.error(
+                'Lengkapi data wajib: karyawan, tanggal mulai, dan tanggal selesai',
+            );
             return;
         }
+        if (form.endDate < form.startDate) {
+            toast.error('Tanggal selesai tidak boleh sebelum tanggal mulai');
+            return;
+        }
+        setIsSaving(true);
         try {
             let documentUrl: string | undefined;
             if (docFile) {
@@ -256,12 +280,17 @@ export function LeaveRequestsManager({
                     reason: '',
                 });
                 setDocFile(null);
+                setFileInputKey((k) => k + 1);
                 loadRequests();
             } else {
                 toast.error(res.error || 'Gagal membuat pengajuan');
             }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Gagal');
+            toast.error(
+                err instanceof Error ? err.message : 'Gagal membuat pengajuan',
+            );
+        } finally {
+            setIsSaving(false);
         }
     };
 
@@ -363,25 +392,25 @@ export function LeaveRequestsManager({
                                 <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                                {[2025, 2026, 2027].map((y) => (
+                                {buildYearOptions(recapYear, currentWibYear()).map((y) => (
                                     <SelectItem key={y} value={String(y)}>
                                         {y}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
-                        <a
-                            href={`/api/hrd/leave/export?year=${recapYear}&month=${recapMonth}`}
+                        <Button
+                            asChild
+                            size="sm"
+                            variant="outline"
+                            className="h-8 gap-1 text-xs"
                         >
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-8 gap-1 text-xs"
+                            <a
+                                href={`/api/hrd/leave/export?year=${recapYear}&month=${recapMonth}`}
                             >
-                                <Download className="h-3.5 w-3.5" /> CSV
-                            </Button>
-                        </a>
+                                <Download className="h-3.5 w-3.5" /> Unduh CSV
+                            </a>
+                        </Button>
                     </div>
                 </div>
                 {recap && (
@@ -428,7 +457,7 @@ export function LeaveRequestsManager({
                                             <th className="p-1">Jenis</th>
                                             <th className="p-1">Status</th>
                                             <th className="p-1 text-right">
-                                                Count
+                                                Jumlah
                                             </th>
                                             <th className="p-1 text-right">
                                                 Hari
@@ -567,6 +596,7 @@ export function LeaveRequestsManager({
                                 Dokumen (surat sakit/izin, opsional)
                             </Label>
                             <Input
+                                key={fileInputKey}
                                 type="file"
                                 accept="image/*,application/pdf"
                                 className="h-9 text-xs"
@@ -578,9 +608,14 @@ export function LeaveRequestsManager({
                         <Button
                             type="submit"
                             size="sm"
-                            disabled={!form.employeeId}
+                            disabled={
+                                isSaving ||
+                                !form.employeeId ||
+                                !form.startDate ||
+                                !form.endDate
+                            }
                         >
-                            Ajukan
+                            {isSaving ? 'Menyimpan…' : 'Ajukan'}
                         </Button>
                     </form>
                 </div>
@@ -618,7 +653,7 @@ export function LeaveRequestsManager({
                                 <tr>
                                     <th className="p-2">Karyawan</th>
                                     <th className="p-2">Jenis</th>
-                                    <th className="p-2">Rentang</th>
+                                    <th className="p-2">Tanggal</th>
                                     <th className="p-2">Alasan</th>
                                     <th className="p-2">Status</th>
                                     <th className="p-2"></th>
@@ -680,7 +715,8 @@ export function LeaveRequestsManager({
                                             {r.employee?.name}
                                         </td>
                                         <td className="p-2">
-                                            {TYPE_LABEL[r.type as LeaveType]}
+                                            {TYPE_LABEL[r.type as LeaveType] ??
+                                                'Lainnya'}
                                         </td>
                                         <td className="p-2 text-xs">
                                             {format(

@@ -26,7 +26,10 @@ export default async function AttendancePage({
     }>;
 }) {
     const params = await searchParams;
-    const dateStr = params.date || todayWibDateString();
+    const dateStr =
+        params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)
+            ? params.date
+            : todayWibDateString();
     // Kontrol koreksi massal hanya untuk ADMIN/HRD; server tetap otoritas.
     const session = await auth();
     const canBulkClose = hasAnyRole(session?.user, ['ADMIN', 'HRD']);

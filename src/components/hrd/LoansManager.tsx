@@ -27,6 +27,22 @@ import { Download } from 'lucide-react';
 import { toDecimalNumber } from '@/lib/utils/utils';
 
 type LoanStatus = 'ACTIVE' | 'PAID_OFF' | 'DEFAULTED';
+const STATUS_LABEL: Record<LoanStatus, string> = {
+    ACTIVE: 'Aktif',
+    PAID_OFF: 'Lunas',
+    DEFAULTED: 'Macet',
+};
+
+const EMPTY_LOAN_FORM = {
+    employeeId: '',
+    date: '',
+    principalAmount: '',
+    reason: '',
+    repaymentType: 'INSTALLMENT' as 'INSTALLMENT' | 'FULL_NEXT_MONTH',
+    installmentAmount: '',
+    collateralDescription: '',
+};
+
 const STATUS_BADGE: Record<LoanStatus, string> = {
     ACTIVE: 'bg-amber-500/10 text-amber-700',
     PAID_OFF: 'bg-green-500/10 text-green-700',
@@ -87,7 +103,12 @@ export function LoansManager() {
             }>;
         }>
     >([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isPaying, setIsPaying] = useState(false);
+    // Ganti key untuk mengosongkan input file setelah kasbon tersimpan.
+    const [fileInputKey, setFileInputKey] = useState(0);
     const [filterStatus, setFilterStatus] = useState<
         'ACTIVE' | 'PAID_OFF' | 'DEFAULTED' | 'ALL'
     >('ACTIVE');
@@ -107,39 +128,51 @@ export function LoansManager() {
         sumRemainingActive: number;
     } | null>(null);
 
-    const [form, setForm] = useState({
-        employeeId: '',
-        date: '',
-        principalAmount: '',
-        reason: '',
-        repaymentType: 'INSTALLMENT' as 'INSTALLMENT' | 'FULL_NEXT_MONTH',
-        installmentAmount: '',
-        collateralDescription: '',
-    });
+    const [form, setForm] = useState(EMPTY_LOAN_FORM);
+    const needsInstallment = form.repaymentType === 'INSTALLMENT';
+    const installmentValue = Number(form.installmentAmount);
+    const isInstallmentValid =
+        !needsInstallment ||
+        (Number.isFinite(installmentValue) && installmentValue > 0);
+    const canSubmitLoan =
+        !!form.employeeId &&
+        !!form.date &&
+        Number(form.principalAmount) > 0 &&
+        isInstallmentValid;
 
     const load = async () => {
         setLoading(true);
-        const [empRes, loanRes, portRes] = await Promise.all([
-            getEmployees(),
-            listLoans(
-                filterStatus === 'ALL' ? undefined : { status: filterStatus },
-            ),
-            getLoanPortfolioSummary(),
-        ]);
-        if (empRes.success && Array.isArray(empRes.data)) {
-            setEmployees(
-                empRes.data.map(
-                    (e: { id: string; name: string; code: string }) => ({
-                        id: e.id,
-                        name: e.name,
-                        code: e.code,
-                    }),
+        setLoadError(null);
+        try {
+            const [empRes, loanRes, portRes] = await Promise.all([
+                getEmployees(),
+                listLoans(
+                    filterStatus === 'ALL' ? undefined : { status: filterStatus },
                 ),
-            );
+                getLoanPortfolioSummary(),
+            ]);
+            if (empRes.success && Array.isArray(empRes.data)) {
+                setEmployees(
+                    empRes.data.map(
+                        (e: { id: string; name: string; code: string }) => ({
+                            id: e.id,
+                            name: e.name,
+                            code: e.code,
+                        }),
+                    ),
+                );
+            }
+            setLoans(loanRes.success ? (loanRes.data ?? []) : []);
+            if (!loanRes.success) {
+                setLoadError(loanRes.error || 'Gagal memuat daftar kasbon');
+            }
+            setPortfolio(portRes.success ? (portRes.data ?? null) : null);
+        } catch {
+            setLoans([]);
+            setLoadError('Gagal memuat daftar kasbon');
+        } finally {
+            setLoading(false);
         }
-        setLoans(loanRes.success ? (loanRes.data ?? []) : []);
-        setPortfolio(portRes.success ? (portRes.data ?? null) : null);
-        setLoading(false);
     };
 
     useEffect(() => {
@@ -149,10 +182,16 @@ export function LoansManager() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!form.employeeId || !form.date || !form.principalAmount) {
-            toast.error('Lengkapi field wajib (karyawan, tanggal, jumlah)');
+        if (isSubmitting) return;
+        if (!form.employeeId || !form.date || !(Number(form.principalAmount) > 0)) {
+            toast.error('Lengkapi data wajib: karyawan, tanggal, dan jumlah');
             return;
         }
+        if (!isInstallmentValid) {
+            toast.error('Isi cicilan per bulan lebih dari 0');
+            return;
+        }
+        setIsSubmitting(true);
         try {
             let collateralPhotoUrl: string | undefined;
             if (collateralFile) {
@@ -181,22 +220,17 @@ export function LoansManager() {
             });
             if (res.success) {
                 toast.success(`Kasbon dibuat: ${res.data.loanNumber}`);
-                setForm({
-                    employeeId: '',
-                    date: '',
-                    principalAmount: '',
-                    reason: '',
-                    repaymentType: 'INSTALLMENT',
-                    installmentAmount: '',
-                    collateralDescription: '',
-                });
+                setForm(EMPTY_LOAN_FORM);
                 setCollateralFile(null);
+                setFileInputKey((k) => k + 1);
                 load();
             } else {
-                toast.error(res.error || 'Gagal');
+                toast.error(res.error || 'Gagal membuat kasbon');
             }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Gagal');
+            toast.error(err instanceof Error ? err.message : 'Gagal membuat kasbon');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -208,7 +242,7 @@ export function LoansManager() {
             toast.success('Kasbon ditandai macet');
             load();
         } else {
-            toast.error(res.error || 'Gagal');
+            toast.error(res.error || 'Gagal menandai kasbon macet');
         }
     };
 
@@ -237,12 +271,15 @@ export function LoansManager() {
             toast.error('Jumlah pembayaran tidak valid');
             return;
         }
-        if (amount === toN(loan.remainingBalance)) {
-            const ok = confirm(
-                `Jumlah = sisa kasbon. Kasbon ${loan.loanNumber} akan ditandai LUNAS. Lanjutkan?`,
-            );
-            if (!ok) return;
-        }
+        if (isPaying) return;
+        const isPayoff = amount === toN(loan.remainingBalance);
+        const ok = confirm(
+            isPayoff
+                ? `Catat pembayaran ${formatIdr(amount)}? Jumlah ini sama dengan sisa kasbon, jadi kasbon ${loan.loanNumber} akan ditandai lunas.`
+                : `Catat pembayaran ${formatIdr(amount)} untuk kasbon ${loan.loanNumber}?`,
+        );
+        if (!ok) return;
+        setIsPaying(true);
         try {
             const res = await recordLoanPayment(loan.id, {
                 amount,
@@ -252,7 +289,7 @@ export function LoansManager() {
             if (res.success) {
                 toast.success(
                     res.data.loan.status === 'PAID_OFF'
-                        ? `Pembayaran dicatat — kasbon ${loan.loanNumber} LUNAS`
+                        ? `Pembayaran dicatat — kasbon ${loan.loanNumber} lunas`
                         : `Pembayaran dicatat — sisa ${formatIdr(toN(res.data.loan.remainingBalance))}`,
                 );
                 setPayForm({
@@ -263,10 +300,12 @@ export function LoansManager() {
                 });
                 load();
             } else {
-                toast.error(res.error || 'Gagal');
+                toast.error(res.error || 'Gagal mencatat pembayaran');
             }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Gagal');
+            toast.error(err instanceof Error ? err.message : 'Gagal mencatat pembayaran');
+        } finally {
+            setIsPaying(false);
         }
     };
 
@@ -284,7 +323,7 @@ export function LoansManager() {
                     </div>
                     <div className="rounded-xl border bg-card p-3">
                         <div className="text-[10px] uppercase text-muted-foreground font-medium">
-                            Sisa Outstanding
+                            Sisa pinjaman
                         </div>
                         <div className="text-lg font-bold text-amber-700">
                             {formatIdr(portfolio.sumRemainingActive)}
@@ -356,12 +395,12 @@ export function LoansManager() {
                             </div>
                             <div className="space-y-1">
                                 <Label className="text-xs font-semibold">
-                                    Jumlah (IDR)
+                                    Jumlah (Rp)
                                 </Label>
                                 <Input
                                     type="number"
                                     min="0"
-                                    step="10000"
+                                    step="1"
                                     value={form.principalAmount}
                                     onChange={(e) =>
                                         setForm({
@@ -403,12 +442,13 @@ export function LoansManager() {
                         {form.repaymentType === 'INSTALLMENT' && (
                             <div className="space-y-1">
                                 <Label className="text-xs font-semibold">
-                                    Cicilan / bulan (IDR)
+                                    Cicilan per bulan (Rp)
                                 </Label>
                                 <Input
                                     type="number"
                                     min="0"
-                                    step="10000"
+                                    step="1"
+                                    required
                                     value={form.installmentAmount}
                                     onChange={(e) =>
                                         setForm({
@@ -453,6 +493,7 @@ export function LoansManager() {
                                 Foto jaminan (opsional)
                             </Label>
                             <Input
+                                key={fileInputKey}
                                 type="file"
                                 accept="image/*,application/pdf"
                                 className="h-9 text-xs"
@@ -466,13 +507,9 @@ export function LoansManager() {
                         <Button
                             type="submit"
                             size="sm"
-                            disabled={
-                                !form.employeeId ||
-                                !form.date ||
-                                !form.principalAmount
-                            }
+                            disabled={!canSubmitLoan || isSubmitting}
                         >
-                            Ajukan Kasbon
+                            {isSubmitting ? 'Menyimpan…' : 'Ajukan Kasbon'}
                         </Button>
                     </form>
                 </div>
@@ -483,18 +520,18 @@ export function LoansManager() {
                             Daftar Kasbon
                         </h2>
                         <div className="flex items-center gap-2">
-                            <a
-                                href={`/api/hrd/loans/export?status=${filterStatus}`}
+                            <Button
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="h-8 gap-1 text-xs"
                             >
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 gap-1 text-xs"
+                                <a
+                                    href={`/api/hrd/loans/export?status=${filterStatus}`}
                                 >
-                                    <Download className="h-3.5 w-3.5" /> CSV
-                                </Button>
-                            </a>
+                                    <Download className="h-3.5 w-3.5" /> Unduh CSV
+                                </a>
+                            </Button>
                             <Select
                                 value={filterStatus}
                                 onValueChange={(v) =>
@@ -544,7 +581,26 @@ export function LoansManager() {
                                         </td>
                                     </tr>
                                 )}
-                                {!loading && loans.length === 0 && (
+                                {!loading && loadError && (
+                                    <tr>
+                                        <td
+                                            colSpan={8}
+                                            role="alert"
+                                            className="p-4 text-center text-destructive"
+                                        >
+                                            {loadError}{' '}
+                                            <Button
+                                                size="sm"
+                                                variant="link"
+                                                className="h-auto p-0"
+                                                onClick={load}
+                                            >
+                                                Coba lagi
+                                            </Button>
+                                        </td>
+                                    </tr>
+                                )}
+                                {!loading && !loadError && loans.length === 0 && (
                                     <tr>
                                         <td
                                             colSpan={8}
@@ -591,7 +647,7 @@ export function LoansManager() {
                                                 <span
                                                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_BADGE[l.status]}`}
                                                 >
-                                                    {l.status}
+                                                    {STATUS_LABEL[l.status] ?? l.status}
                                                 </span>
                                             </td>
                                             <td className="p-2 space-x-1">
@@ -609,7 +665,7 @@ export function LoansManager() {
                                                 >
                                                     {expandedId === l.id
                                                         ? 'Tutup'
-                                                        : 'Cicilan'}
+                                                        : 'Riwayat'}
                                                 </Button>
                                                 {l.status === 'ACTIVE' && (
                                                     <Button
@@ -737,9 +793,13 @@ export function LoansManager() {
                                                                         type="submit"
                                                                         size="sm"
                                                                         className="h-8"
+                                                                        disabled={
+                                                                            isPaying
+                                                                        }
                                                                     >
-                                                                        Catat
-                                                                        Pembayaran
+                                                                        {isPaying
+                                                                            ? 'Menyimpan…'
+                                                                            : 'Catat Pembayaran'}
                                                                     </Button>
                                                                     <Button
                                                                         type="button"
