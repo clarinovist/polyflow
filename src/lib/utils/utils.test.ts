@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     formatQuantity,
+    formatQuantityExact,
     formatRupiah,
     isQuantityLessThan,
     sumQuantities,
@@ -47,9 +48,10 @@ describe('formatRupiah', () => {
 });
 
 describe('quantity precision contract', () => {
-    it('formats Indonesian quantities with at most four decimals', () => {
+    it('formats Indonesian quantities: two decimals on screen, four on documents', () => {
         expect(formatQuantity(50.8)).toBe('50,8');
-        expect(formatQuantity(16.0508)).toBe('16,0508');
+        expect(formatQuantity(16.0508)).toBe('16,05');
+        expect(formatQuantityExact(16.0508)).toBe('16,0508');
         expect(formatQuantity(100)).toBe('100');
         expect(formatQuantity(null)).toBe('-');
         expect(formatQuantity(undefined)).toBe('-');
@@ -62,7 +64,8 @@ describe('quantity precision contract', () => {
 
         expect(raw).toBe(66.85079999999999);
         expect(sumQuantities([50.8, 16.0508])).toBe(66.8508);
-        expect(formatQuantity(raw)).toBe('66,8508');
+        expect(formatQuantity(raw)).toBe('66,85');
+        expect(formatQuantityExact(raw)).toBe('66,8508');
     });
 
     it('compares stock thresholds at the four-decimal domain scale', () => {
