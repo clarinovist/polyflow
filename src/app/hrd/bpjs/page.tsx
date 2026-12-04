@@ -1,8 +1,13 @@
 import { BpjsRecap } from '@/components/hrd/BpjsRecap';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function HrdBpjsPage() {
     return (
-        <div className="p-4 md:p-8 max-w-7xl mx-auto">
+        <div className="space-y-6">
+            <PageHeader
+                title="BPJS"
+                description="Peserta dan iuran BPJS per bulan, beserta potongan yang benar-benar terpotong dari gaji"
+            />
             <BpjsRecap />
         </div>
     );

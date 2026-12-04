@@ -2,6 +2,7 @@ import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Download } from 'lucide-react';
+import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
 import { UrlWeekPicker } from '@/components/common/url-week-picker';
 import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
@@ -16,6 +17,20 @@ function formatIdr(n: number) {
         currency: 'IDR',
         maximumFractionDigits: 0,
     }).format(n);
+}
+
+const kgOrHourFormat = new Intl.NumberFormat('id-ID', {
+    maximumFractionDigits: 2,
+});
+
+function formatQty(n: number) {
+    return kgOrHourFormat.format(n);
+}
+
+/** ?date=YYYY-MM-DD yang valid; selain itu minggu berjalan. */
+function parseWeekDate(value: string | undefined): string | undefined {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+    return Number.isNaN(new Date(value).getTime()) ? undefined : value;
 }
 
 function weekLabel(start: Date, end: Date) {
@@ -34,10 +49,14 @@ export default async function PayrollPage({
     searchParams: Promise<{ date?: string }>;
 }) {
     const params = await searchParams;
-    const res = await getAllWeeklyPayroll(params.date);
+    const date = parseWeekDate(params.date);
+    const res = await getAllWeeklyPayroll(date);
     const rows = res.success && res.data ? res.data : [];
+    const loadError = res.success
+        ? null
+        : 'Gagal memuat gaji mingguan. Muat ulang halaman.';
     // Fase 3: derive current picker date explicitly (was implicit from rows[0]).
-    const baseDate = params.date ? new Date(params.date) : new Date();
+    const baseDate = date ? new Date(date) : new Date();
     const weekStart = rows[0]?.weekStart ?? startOfWeek(baseDate).toISOString();
     const weekEnd = rows[0]?.weekEnd ?? endOfWeek(baseDate).toISOString();
 
@@ -75,47 +94,40 @@ export default async function PayrollPage({
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight">
-                        Gaji Mingguan (Borongan)
-                    </h1>
-                    <p className="text-muted-foreground mt-1">
-                        Untuk payType PIECE / DAILY. Karyawan bulanan →{' '}
+            <PageHeader
+                title="Gaji Mingguan"
+                description={`Karyawan harian dan borongan. Harian dari absensi, borongan dari hasil produksi operator, BPJS dipotong di minggu terakhir bulan.${
+                    weekStart && weekEnd
+                        ? ` Periode ${weekLabel(new Date(weekStart), new Date(weekEnd))}.`
+                        : ''
+                }`}
+                actions={
+                    <>
+                        <UrlWeekPicker currentDate={baseDate} />
+                        {rows.length > 0 && (
+                            <Button asChild size="sm" variant="outline" className="gap-1">
+                                <a
+                                    href={`/api/hrd/payroll/export${date ? `?date=${date}` : ''}`}
+                                >
+                                    <Download className="h-4 w-4" /> Unduh CSV
+                                </a>
+                            </Button>
+                        )}
                         <Link
                             href="/hrd/payroll-monthly"
-                            className="text-primary font-medium hover:underline"
+                            className="text-sm font-medium text-primary hover:underline"
                         >
-                            Gaji Bulanan
+                            Karyawan bulanan → Gaji Bulanan
                         </Link>
-                        . Harian dari absensi · Borongan dari output operator ·
-                        BPJS di minggu terakhir bulan
-                        {weekStart && weekEnd
-                            ? ` · ${weekLabel(new Date(weekStart), new Date(weekEnd))}`
-                            : ''}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <UrlWeekPicker currentDate={baseDate} />
-                    {rows.length > 0 && (
-                        <form action="/api/hrd/payroll/export" method="GET">
-                            <input
-                                type="hidden"
-                                name="date"
-                                value={params.date || ''}
-                            />
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="outline"
-                                className="gap-1"
-                            >
-                                <Download className="h-4 w-4" /> CSV
-                            </Button>
-                        </form>
-                    )}
-                </div>
-            </div>
+                    </>
+                }
+            />
+
+            {loadError && (
+                <p role="alert" className="text-sm text-destructive">
+                    {loadError}
+                </p>
+            )}
 
             <IncompleteDaysSummaryNotice
                 employeeCount={incompleteEmployeeCount}
@@ -134,18 +146,18 @@ export default async function PayrollPage({
                                 <tr>
                                     <th className="p-3">Kode</th>
                                     <th className="p-3">Nama</th>
-                                    <th className="p-3">Basis</th>
+                                    <th className="p-3">Skema</th>
                                     <th className="p-3 text-right">Hadir</th>
                                     <th className="p-3 text-right">Jam</th>
                                     <th className="p-3 text-right">
                                         Kg dibayar
                                     </th>
                                     <th className="p-3 text-right">
-                                        Kg exception
+                                        Kg tidak dibayar
                                     </th>
-                                    <th className="p-3 text-right">Daily</th>
-                                    <th className="p-3 text-right">OT</th>
-                                    <th className="p-3 text-right">Piece</th>
+                                    <th className="p-3 text-right">Upah harian</th>
+                                    <th className="p-3 text-right">Lembur</th>
+                                    <th className="p-3 text-right">Borongan</th>
                                     <th className="p-3 text-right">Bruto</th>
                                     <th className="p-3 text-right">BPJS</th>
                                     <th className="p-3 text-right">Netto</th>
@@ -192,15 +204,15 @@ export default async function PayrollPage({
                                             {r.daysWorked}
                                         </td>
                                         <td className="p-3 text-right">
-                                            {r.totalActualHours}
+                                            {formatQty(r.totalActualHours)}
                                         </td>
                                         <td className="p-3 text-right">
-                                            {r.totalKgPaid}
+                                            {formatQty(r.totalKgPaid)}
                                         </td>
                                         <td className="p-3 text-right">
                                             {r.totalKgUnpaid > 0 ? (
                                                 <span className="text-red-600">
-                                                    {r.totalKgUnpaid}
+                                                    {formatQty(r.totalKgUnpaid)}
                                                 </span>
                                             ) : (
                                                 0
@@ -230,7 +242,7 @@ export default async function PayrollPage({
                                                 </span>
                                             ) : (
                                                 <span className="text-muted-foreground text-xs">
-                                                    bukan mgg akhir
+                                                    bukan minggu akhir
                                                 </span>
                                             )}
                                         </td>
@@ -250,17 +262,15 @@ export default async function PayrollPage({
                                             {totals.daysWorked}
                                         </td>
                                         <td className="p-3 text-right">
-                                            {Math.round(
-                                                totals.totalActualHours * 10,
-                                            ) / 10}
+                                            {formatQty(totals.totalActualHours)}
                                         </td>
                                         <td className="p-3 text-right">
-                                            {totals.totalKgPaid}
+                                            {formatQty(totals.totalKgPaid)}
                                         </td>
                                         <td className="p-3 text-right">
                                             {totals.totalKgUnpaid > 0 ? (
                                                 <span className="text-red-600">
-                                                    {totals.totalKgUnpaid}
+                                                    {formatQty(totals.totalKgUnpaid)}
                                                 </span>
                                             ) : (
                                                 0
@@ -298,10 +308,10 @@ export default async function PayrollPage({
                         </table>
                     </div>
                     <p className="p-3 text-xs text-muted-foreground border-t">
-                        Exception kg = output tanpa absensi PRESENT di hari yang
-                        sama, atau rate proses belum di-set. BPJS potongan
-                        bulanan penuh hanya di minggu yang memuat akhir bulan
-                        (harian/borongan).{' '}
+                        Kg tidak dibayar = hasil produksi tanpa absensi hadir di
+                        hari yang sama, atau tarif prosesnya belum diatur.
+                        Potongan BPJS sebulan penuh hanya di minggu yang memuat
+                        akhir bulan.{' '}
                         <Link href="/hrd/piece-rates" className="underline">
                             Atur tarif borongan
                         </Link>

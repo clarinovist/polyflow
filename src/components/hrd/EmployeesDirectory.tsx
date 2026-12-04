@@ -39,6 +39,8 @@ interface Props {
     initialStatus?: string;
     initialPayType?: string;
     initialEmployment?: string;
+    /** Baris bisa diklik ke detail (/dashboard/employees/[id]). */
+    canOpenDetail?: boolean;
 }
 
 const PAY_TYPE_COLORS: Record<string, string> = {
@@ -52,6 +54,7 @@ export function EmployeesDirectory({
     initialStatus,
     initialPayType,
     initialEmployment,
+    canOpenDetail = true,
 }: Props) {
     const router = useRouter();
     const [q, setQ] = useState('');
@@ -198,12 +201,19 @@ export function EmployeesDirectory({
                                 return (
                                     <TableRow
                                         key={emp.id}
-                                        className="hover:bg-muted/30 cursor-pointer"
-                                        onClick={() => {
-                                            router.push(
-                                                `/dashboard/employees/${emp.id}`,
-                                            );
-                                        }}
+                                        className={
+                                            canOpenDetail
+                                                ? 'hover:bg-muted/30 cursor-pointer'
+                                                : undefined
+                                        }
+                                        onClick={
+                                            canOpenDetail
+                                                ? () =>
+                                                      router.push(
+                                                          `/dashboard/employees/${emp.id}`,
+                                                      )
+                                                : undefined
+                                        }
                                     >
                                         <TableCell className="font-mono text-xs text-muted-foreground">
                                             {emp.code}

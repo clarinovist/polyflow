@@ -18,11 +18,11 @@ export function ScanRemindersButton() {
             if (res.success) {
                 const data = res.data;
                 toast.success(
-                    `Scan selesai: ${data.scanned} karyawan, ${data.created} notifikasi baru`,
+                    `Pemeriksaan selesai: ${data.scanned} karyawan, ${data.created} peringatan baru`,
                 );
                 router.refresh();
             } else {
-                toast.error(res.error || 'Gagal scan');
+                toast.error(res.error || 'Gagal memeriksa pengingat');
             }
         } finally {
             setLoading(false);
@@ -39,7 +39,7 @@ export function ScanRemindersButton() {
             <RefreshCw
                 className={`h-4 w-4 mr-1.5 ${loading ? 'animate-spin' : ''}`}
             />
-            {loading ? 'Memindai…' : 'Jalankan scan'}
+            {loading ? 'Memeriksa…' : 'Periksa pengingat'}
         </Button>
     );
 }

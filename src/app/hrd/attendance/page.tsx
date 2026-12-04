@@ -7,7 +7,10 @@ import {
 import { getWorkShifts } from '@/actions/admin/work-shifts';
 import { AttendanceRecap } from '@/components/hrd/AttendanceRecap';
 import { parseStatusFilter } from '@/components/hrd/attendance/attendance-recap-helpers';
-import { CalendarCheck, Settings } from 'lucide-react';
+import { Settings } from 'lucide-react';
+import { PageHeader } from '@/components/ui/page-header';
+import { getMyPermissions } from '@/actions/admin/permissions';
+import { isPathAllowedByResources } from '@/lib/auth/access-policy';
 import { todayWibDateString } from '@/services/hrd/shift-window';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -28,14 +31,23 @@ export default async function AttendancePage({
     const session = await auth();
     const canBulkClose = hasAnyRole(session?.user, ['ADMIN', 'HRD']);
 
-    const [attendanceResult, summaryResult, shiftsResult] = await Promise.all([
-        listAttendance(dateStr, {
-            workShiftId: params.shift || undefined,
-            overtimeOnly: params.ot === '1',
-        }),
-        getAttendanceSummary(dateStr),
-        getWorkShifts(),
-    ]);
+    const [attendanceResult, summaryResult, shiftsResult, permissionsResult] =
+        await Promise.all([
+            listAttendance(dateStr, {
+                workShiftId: params.shift || undefined,
+                overtimeOnly: params.ot === '1',
+            }),
+            getAttendanceSummary(dateStr),
+            getWorkShifts(),
+            getMyPermissions(),
+        ]);
+    // Pengaturan absensi ada di /dashboard/settings; tawarkan hanya bila boleh dibuka.
+    const canOpenSettings = isPathAllowedByResources(
+        '/dashboard/settings',
+        permissionsResult.success && permissionsResult.data
+            ? permissionsResult.data
+            : [],
+    );
 
     const records = attendanceResult.success
         ? (attendanceResult.data ?? [])
@@ -48,28 +60,26 @@ export default async function AttendancePage({
     const shifts = shiftsResult.success ? (shiftsResult.data ?? []) : [];
 
     return (
-        <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
-            <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                        <CalendarCheck className="h-5 w-5 text-primary" />
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-black tracking-tight uppercase">
-                            Rekap Absensi
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Ringkasan kehadiran karyawan per hari
-                        </p>
-                    </div>
-                </div>
-                <Button asChild variant="outline" size="sm" className="gap-2">
-                    <Link href="/dashboard/settings?tab=attendance">
-                        <Settings className="h-4 w-4" />
-                        Pengaturan Absensi
-                    </Link>
-                </Button>
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Rekap Kehadiran"
+                description="Ringkasan kehadiran karyawan"
+                actions={
+                    canOpenSettings ? (
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="gap-2"
+                        >
+                            <Link href="/dashboard/settings?tab=attendance">
+                                <Settings className="h-4 w-4" />
+                                Pengaturan Absensi
+                            </Link>
+                        </Button>
+                    ) : undefined
+                }
+            />
 
             <AttendanceRecap
                 records={records}

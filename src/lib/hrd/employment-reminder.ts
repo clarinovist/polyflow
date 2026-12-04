@@ -115,7 +115,7 @@ function buildMessage(emp: ExpiringEmployee): string {
         emp.days >= 0
             ? `habis ${emp.days} hari`
             : `sudah lewat ${Math.abs(emp.days)} hari`;
-    return `Kontrak/probation ${emp.code} — ${emp.name} ${statusText}.`;
+    return `Kontrak/masa percobaan ${emp.code} — ${emp.name} ${statusText}.`;
 }
 
 /** Dispatch reminders for expiring employees. Returns count of notifications created. */
@@ -153,7 +153,7 @@ export async function dispatchReminders(
         const type = reminderTypeFor(emp.employmentStatus);
         const title =
             type === 'HRD_PROBATION_ENDING'
-                ? 'Probation Berakhir'
+                ? 'Masa Percobaan Berakhir'
                 : 'Kontrak Berakhir';
         const message = buildMessage(emp);
         return recipients

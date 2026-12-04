@@ -12,6 +12,10 @@ import {
 } from '@/components/ui/select';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+    buildYearOptions,
+    currentWibYear,
+} from '@/components/hrd/attendance/attendance-recap-helpers';
 
 const MONTH_NAMES = [
     'Januari',
@@ -98,21 +102,16 @@ export function BpjsRecap() {
     return (
         <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight">
-                        Rekap BPJS
-                    </h1>
-                    <p className="text-sm text-muted-foreground mt-1">
-                        Peserta & iuran master · potongan real dari gaji ·
-                        minggu potong shopfloor: {weekLabel || '—'}
-                    </p>
-                </div>
+                <p className="text-sm text-muted-foreground">
+                    Minggu potong BPJS karyawan harian/borongan:{' '}
+                    {weekLabel || '—'}
+                </p>
                 <div className="flex items-center gap-2">
                     <Select
                         value={String(month)}
                         onValueChange={(v) => setMonth(Number(v))}
                     >
-                        <SelectTrigger className="w-[140px] h-9">
+                        <SelectTrigger aria-label="Bulan" className="w-[140px] h-9">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -127,29 +126,29 @@ export function BpjsRecap() {
                         value={String(year)}
                         onValueChange={(v) => setYear(Number(v))}
                     >
-                        <SelectTrigger className="w-[100px] h-9">
+                        <SelectTrigger aria-label="Tahun" className="w-[100px] h-9">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            {[2025, 2026, 2027].map((y) => (
+                            {buildYearOptions(year, currentWibYear()).map((y) => (
                                 <SelectItem key={y} value={String(y)}>
                                     {y}
                                 </SelectItem>
                             ))}
                         </SelectContent>
                     </Select>
-                    <a
-                        href={`/api/hrd/bpjs/export?year=${year}&month=${month}`}
+                    <Button
+                        asChild
+                        size="sm"
+                        variant="outline"
+                        className="gap-1 h-9"
                     >
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="gap-1 h-9"
+                        <a
+                            href={`/api/hrd/bpjs/export?year=${year}&month=${month}`}
                         >
-                            <Download className="h-4 w-4" /> CSV
-                        </Button>
-                    </a>
+                            <Download className="h-4 w-4" /> Unduh CSV
+                        </a>
+                    </Button>
                 </div>
             </div>
 
@@ -194,12 +193,12 @@ export function BpjsRecap() {
                         <tr>
                             <th className="p-3">Kode</th>
                             <th className="p-3">Nama</th>
-                            <th className="p-3">Basis</th>
-                            <th className="p-3">No Kes</th>
-                            <th className="p-3">No Ket</th>
-                            <th className="p-3 text-right">Iuran Kar</th>
-                            <th className="p-3 text-right">Iuran Perush</th>
-                            <th className="p-3 text-right">Potong Real</th>
+                            <th className="p-3">Skema</th>
+                            <th className="p-3">No. BPJS Kesehatan</th>
+                            <th className="p-3">No. BPJS Ketenagakerjaan</th>
+                            <th className="p-3 text-right">Iuran karyawan</th>
+                            <th className="p-3 text-right">Iuran perusahaan</th>
+                            <th className="p-3 text-right">Sudah dipotong</th>
                             <th className="p-3">Sumber</th>
                         </tr>
                     </thead>
@@ -234,7 +233,7 @@ export function BpjsRecap() {
                                         {r.employeeName}
                                         {r.status !== 'ACTIVE' && (
                                             <span className="ml-1 text-[10px] text-muted-foreground">
-                                                ({r.status})
+                                                (tidak aktif)
                                             </span>
                                         )}
                                     </td>
@@ -281,10 +280,10 @@ export function BpjsRecap() {
                 </table>
             </div>
             <p className="text-xs text-muted-foreground">
-                Iuran master dari data karyawan. Shopfloor (harian/borongan):
-                potongan real = iuran karyawan di minggu yang memuat akhir
-                bulan. Kantor (bulanan): potongan real dari slip yang sudah
-                di-generate. Belum potong = slip belum ada / iuran 0.
+                Iuran diambil dari data karyawan. Harian/borongan: dipotong
+                sebesar iuran karyawan di minggu yang memuat akhir bulan.
+                Kantor (bulanan): dipotong dari slip gaji yang sudah dibuat.
+                Belum potong berarti slip belum ada atau iuran 0.
             </p>
         </div>
     );

@@ -1,11 +1,10 @@
 import { auth } from '@/auth';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { AlertTriangle, Bell, ChevronRight } from 'lucide-react';
-import { format } from 'date-fns';
-import { id } from 'date-fns/locale';
+import { Bell, ChevronRight } from 'lucide-react';
 import { prisma } from '@/lib/core/prisma';
 import { withTenantPage } from '@/lib/core/tenant';
+import { PageHeader } from '@/components/ui/page-header';
 import { hasAnyRole } from '@/lib/auth/roles';
 import { HR_ALERT_TYPES } from '@/lib/hrd/employment-reminder';
 import { ScanRemindersButton } from '@/components/hrd/ScanRemindersButton';
@@ -15,6 +14,15 @@ import {
 } from '@/components/hrd/HrAlertActions';
 
 const PAGE_SIZE = 20;
+// Server bisa berjalan di UTC; waktu peringatan selalu ditampilkan dalam WIB.
+const ALERT_TIME_FORMAT = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta',
+});
 const BASE_PATH = '/hrd/alerts';
 
 function parsePage(value: string | undefined): number {
@@ -134,29 +142,22 @@ export default async function AlertsPage({
         parsePage(params.page),
     );
 
-    const fmt = (d: Date) => format(d, 'dd MMM yyyy, HH:mm', { locale: id });
+    const fmt = (d: Date) => ALERT_TIME_FORMAT.format(d);
 
     return (
-        <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6">
-            <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-amber-500/10 flex items-center justify-center">
-                        <AlertTriangle className="h-5 w-5 text-amber-600" />
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-black tracking-tight uppercase">
-                            Peringatan HR
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Kontrak &amp; probation yang habis segera
-                        </p>
-                    </div>
-                </div>
-                <div className="flex items-center gap-2">
-                    {unreadTotal > 0 && <MarkAllAlertsReadButton />}
-                    {canScan && <ScanRemindersButton />}
-                </div>
-            </div>
+        <div className="space-y-6">
+            <PageHeader
+                title="Peringatan HR"
+                description="Kontrak dan masa percobaan karyawan yang segera berakhir"
+                actions={
+                    unreadTotal > 0 || canScan ? (
+                        <>
+                            {unreadTotal > 0 && <MarkAllAlertsReadButton />}
+                            {canScan && <ScanRemindersButton />}
+                        </>
+                    ) : undefined
+                }
+            />
 
             <FilterTabs unreadOnly={unreadOnly} />
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -41,6 +42,13 @@ const MONTH_NAMES = [
     'Desember',
 ];
 
+const PERIOD_STATUS_LABEL: Record<'OPEN' | 'CLOSED', string> = {
+    OPEN: 'Terbuka',
+    CLOSED: 'Ditutup',
+};
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+
 function badgeClass(s: 'OPEN' | 'CLOSED') {
     return s === 'OPEN'
         ? 'bg-green-500/10 text-green-700'
@@ -50,7 +58,8 @@ function badgeClass(s: 'OPEN' | 'CLOSED') {
 export function PayrollMonthlyManager() {
     const router = useRouter();
     const [periods, setPeriods] = useState<Period[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [genOpen, setGenOpen] = useState(false);
     const [genForm, setGenForm] = useState({
         year: new Date().getFullYear(),
@@ -62,10 +71,26 @@ export function PayrollMonthlyManager() {
 
     const load = async () => {
         setLoading(true);
-        const res = await listPayrollPeriods();
-        setPeriods(res.success ? (res.data ?? []) : []);
-        setLoading(false);
+        setLoadError(null);
+        try {
+            const res = await listPayrollPeriods();
+            if (res.success) {
+                setPeriods(res.data ?? []);
+            } else {
+                setPeriods([]);
+                setLoadError(res.error || 'Gagal memuat periode gaji');
+            }
+        } catch {
+            setPeriods([]);
+            setLoadError('Gagal memuat periode gaji');
+        } finally {
+            setLoading(false);
+        }
     };
+    const isYearValid =
+        Number.isInteger(genForm.year) &&
+        genForm.year >= MIN_YEAR &&
+        genForm.year <= MAX_YEAR;
 
     useEffect(() => {
         load();
@@ -81,7 +106,7 @@ export function PayrollMonthlyManager() {
             if (res.success) {
                 const r = res.data!;
                 toast.success(
-                    `${r.created} payslip dibuat (${r.skipped} dilewati)`,
+                    `${r.created} slip gaji dibuat (${r.skipped} dilewati)`,
                 );
                 setGenOpen(false);
                 load();
@@ -93,10 +118,10 @@ export function PayrollMonthlyManager() {
                     router.push(`/hrd/payroll-monthly/${r.periodId}`);
                 }
             } else {
-                toast.error(res.error || 'Gagal generate');
+                toast.error(res.error || 'Gagal membuat slip gaji');
             }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Gagal');
+            toast.error(err instanceof Error ? err.message : 'Gagal membuat slip gaji');
         } finally {
             setGenLoading(false);
         }
@@ -114,17 +139,12 @@ export function PayrollMonthlyManager() {
                 warnings={pendingWarnings?.warnings ?? []}
                 onClose={closeWarnings}
             />
-            <div className="flex items-center justify-between">
-                <div>
-                    <h2 className="text-sm font-bold uppercase tracking-tight">
-                        Periode Gaji Bulanan
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                        Pilih periode atau generate baru untuk karyawan MONTHLY
-                    </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">
+                    Pilih periode, atau buat slip gaji bulan baru.
+                </p>
                 <Button size="sm" onClick={() => setGenOpen((o) => !o)}>
-                    {genOpen ? 'Tutup' : 'Generate Periode'}
+                    {genOpen ? 'Tutup' : 'Buat slip gaji bulan baru'}
                 </Button>
             </div>
 
@@ -132,13 +152,17 @@ export function PayrollMonthlyManager() {
                 <Card className="bg-background/40 border-white/5">
                     <CardContent className="p-4 flex flex-wrap items-end gap-3">
                         <div className="space-y-1">
-                            <label className="text-xs font-semibold">
+                            <label
+                                htmlFor="payroll-gen-year"
+                                className="text-xs font-semibold"
+                            >
                                 Tahun
                             </label>
                             <input
+                                id="payroll-gen-year"
                                 type="number"
-                                min="2000"
-                                max="2100"
+                                min={MIN_YEAR}
+                                max={MAX_YEAR}
                                 value={genForm.year}
                                 onChange={(e) =>
                                     setGenForm({
@@ -150,10 +174,14 @@ export function PayrollMonthlyManager() {
                             />
                         </div>
                         <div className="space-y-1">
-                            <label className="text-xs font-semibold">
+                            <label
+                                htmlFor="payroll-gen-month"
+                                className="text-xs font-semibold"
+                            >
                                 Bulan
                             </label>
                             <select
+                                id="payroll-gen-month"
                                 value={genForm.month}
                                 onChange={(e) =>
                                     setGenForm({
@@ -173,11 +201,13 @@ export function PayrollMonthlyManager() {
                         <Button
                             size="sm"
                             onClick={handleGenerate}
-                            disabled={genLoading}
+                            disabled={genLoading || !isYearValid}
                         >
                             {genLoading
                                 ? 'Memproses…'
-                                : `Generate ${MONTH_NAMES[genForm.month - 1]} ${genForm.year}`}
+                                : isYearValid
+                                  ? `Buat slip ${MONTH_NAMES[genForm.month - 1]} ${genForm.year}`
+                                  : 'Isi tahun yang valid'}
                         </Button>
                     </CardContent>
                 </Card>
@@ -190,7 +220,9 @@ export function PayrollMonthlyManager() {
                             <th className="p-2">Periode</th>
                             <th className="p-2">Status</th>
                             <th className="p-2">Ditutup</th>
-                            <th className="p-2"></th>
+                            <th className="p-2">
+                                <span className="sr-only">Aksi</span>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
@@ -204,13 +236,32 @@ export function PayrollMonthlyManager() {
                                 </td>
                             </tr>
                         )}
-                        {!loading && periods.length === 0 && (
+                        {!loading && loadError && (
+                            <tr>
+                                <td
+                                    colSpan={4}
+                                    role="alert"
+                                    className="p-4 text-center text-destructive"
+                                >
+                                    {loadError}{' '}
+                                    <Button
+                                        size="sm"
+                                        variant="link"
+                                        className="h-auto p-0"
+                                        onClick={load}
+                                    >
+                                        Coba lagi
+                                    </Button>
+                                </td>
+                            </tr>
+                        )}
+                        {!loading && !loadError && periods.length === 0 && (
                             <tr>
                                 <td
                                     colSpan={4}
                                     className="p-4 text-center text-muted-foreground"
                                 >
-                                    Belum ada periode — generate baru
+                                    Belum ada periode. Buat slip gaji bulan baru.
                                 </td>
                             </tr>
                         )}
@@ -229,7 +280,7 @@ export function PayrollMonthlyManager() {
                                     <span
                                         className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${badgeClass(p.status)}`}
                                     >
-                                        {p.status}
+                                        {PERIOD_STATUS_LABEL[p.status] ?? p.status}
                                     </span>
                                 </td>
                                 <td className="p-2 text-xs text-muted-foreground">
@@ -243,11 +294,17 @@ export function PayrollMonthlyManager() {
                                 </td>
                                 <td className="p-2 text-right">
                                     <Button
+                                        asChild
                                         size="sm"
                                         variant="ghost"
                                         className="h-7 text-xs"
                                     >
-                                        Buka →
+                                        <Link
+                                            href={`/hrd/payroll-monthly/${p.id}`}
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            Buka →
+                                        </Link>
                                     </Button>
                                 </td>
                             </tr>

@@ -27,8 +27,8 @@ const WARNINGS = [
 async function generate() {
     render(<PayrollMonthlyManager />);
     await waitFor(() => expect(listPayrollPeriods).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Generate Periode' }));
-    fireEvent.click(screen.getByRole('button', { name: /^Generate \w+ \d{4}$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Buat slip gaji bulan baru' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Buat slip \w+ \d{4}$/ }));
 }
 
 describe('PayrollMonthlyManager — peringatan generate', () => {
