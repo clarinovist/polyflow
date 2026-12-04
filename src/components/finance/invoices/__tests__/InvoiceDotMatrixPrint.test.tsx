@@ -69,7 +69,7 @@ describe('InvoiceDotMatrixPrint persisted totals', () => {
             />,
         );
         expect(document.querySelector('tfoot .col-qty')?.textContent).toBe(
-            '66,8508',
+            '66,85',
         );
         unmount();
 

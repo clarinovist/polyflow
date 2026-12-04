@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import type { LucideIcon } from 'lucide-react';
 import {
     Boxes,
@@ -55,11 +56,6 @@ function formatCount(
         : undefined;
 }
 
-function formatQuantity(value: number): string {
-    return value.toLocaleString('id-ID', {
-        maximumFractionDigits: 4,
-    });
-}
 
 function OutputGroups({
     section,

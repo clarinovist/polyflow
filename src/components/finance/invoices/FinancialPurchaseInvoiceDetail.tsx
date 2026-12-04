@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { formatRupiah } from '@/lib/utils/utils';
+import { formatRupiah, formatQuantity } from '@/lib/utils/utils';
 import { PurchaseInvoiceStatus } from '@prisma/client';
 import { format } from 'date-fns';
 import { AlertCircle, CreditCard, History, Package } from 'lucide-react';
@@ -55,13 +55,7 @@ interface FinancialPurchaseInvoiceDetailProps {
 
 function formatQty(value: number): string {
     if (!value && value !== 0) return '-';
-    // Show decimals only if not a whole number
-    return Number.isInteger(value)
-        ? value.toLocaleString('id-ID')
-        : value.toLocaleString('id-ID', {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 4,
-          });
+    return formatQuantity(value);
 }
 
 export function FinancialPurchaseInvoiceDetail({

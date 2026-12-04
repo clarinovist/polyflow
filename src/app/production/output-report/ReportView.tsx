@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import Link from 'next/link';
 import { InfoHint } from '@/components/common/InfoHint';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,7 +24,7 @@ import {
 import { ReportFilters } from './ReportFilters';
 
 const fmt = (value: string | number) =>
-    Number(value).toLocaleString('id-ID', { maximumFractionDigits: 4 });
+    formatQuantity(Number(value));
 const TYPES: Record<string, string> = {
     WIP: 'Setengah jadi (WIP)',
     INTERMEDIATE: 'Setengah jadi',

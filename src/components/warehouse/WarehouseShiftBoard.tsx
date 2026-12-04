@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import {
     AlertCircle,
     ArrowDownToLine,
@@ -32,9 +33,6 @@ interface WarehouseShiftBoardProps {
     data: WarehouseShiftBoard | null;
 }
 
-function formatQuantity(value: number): string {
-    return value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
-}
 
 function buildQueue(data: WarehouseShiftBoard): CommandQueueItem[] {
     if (data.attention.status === 'UNAVAILABLE') return [];

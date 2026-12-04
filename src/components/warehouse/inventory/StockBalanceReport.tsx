@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Download } from 'lucide-react';
@@ -18,7 +19,7 @@ import {
 import { downloadCsv, reportFilename } from '@/lib/utils/csv-export';
 import type { StockBalanceData } from '@/types/stock-balance';
 
-const quantity = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 4 });
+const quantity = { format: formatQuantity };
 const headers = [
     'SKU',
     'Barang',

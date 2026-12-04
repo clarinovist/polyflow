@@ -10,7 +10,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { cn } from '@/lib/utils/utils';
+import { cn, formatQuantity } from '@/lib/utils/utils';
 import {
     isPackagingSuppliesWarehouse,
     isRiskyOutputLocation,
@@ -217,12 +217,7 @@ export function LocationFlowCard(props: LocationFlowCardProps) {
                                         </p>
                                         <p className="mt-1 text-xs text-muted-foreground">
                                             Kebutuhan{' '}
-                                            {item.quantity.toLocaleString(
-                                                'id-ID',
-                                                {
-                                                    maximumFractionDigits: 4,
-                                                },
-                                            )}{' '}
+                                            {formatQuantity(item.quantity)}{' '}
                                             {item.unit}
                                         </p>
                                     </div>

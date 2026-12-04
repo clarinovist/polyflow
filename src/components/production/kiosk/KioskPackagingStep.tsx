@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -251,9 +252,7 @@ function GroupEditor({
             ) : (
                 <p className="text-sm text-muted-foreground">
                     Hasil:{' '}
-                    {baseQty.toLocaleString('id-ID', {
-                        maximumFractionDigits: 4,
-                    })}{' '}
+                    {formatQuantity(baseQty)}{' '}
                     {unit}
                 </p>
             )}
@@ -339,9 +338,7 @@ function PackagingRow({
                     {sources.map((item) => (
                         <option key={item.id} value={item.locationId}>
                             {item.locationName} · stok{' '}
-                            {item.quantity.toLocaleString('id-ID', {
-                                maximumFractionDigits: 4,
-                            })}{' '}
+                            {formatQuantity(item.quantity)}{' '}
                             {packagingUnitLabel(item.unit)}
                         </option>
                     ))}

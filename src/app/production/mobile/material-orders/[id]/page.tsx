@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import Link from 'next/link';
 import { getMaterialOrderDetail } from '@/actions/production/material-orders';
 import { MaterialOrderActions } from '@/app/production/material-orders/[id]/actions';
@@ -26,8 +27,8 @@ export default async function MobileMaterialOrderPage({ params }: { params: Prom
                         <h2 className="font-semibold break-words">{item.material?.name ?? 'Bahan tidak tersedia'}</h2>
                         <p className="text-xs text-muted-foreground">{item.material?.skuCode ?? 'SKU tidak tersedia'}</p>
                         <dl className="grid grid-cols-2 gap-2 text-sm">
-                            <div><dt className="text-muted-foreground">Jumlah</dt><dd className="font-semibold">{Number(item.quantity).toLocaleString('id-ID', { maximumFractionDigits: 4 })} {item.quantityUnit ?? '(satuan belum dicatat)'}</dd></div>
-                            <div><dt className="text-muted-foreground">Zak</dt><dd>{item.zakQuantity == null ? '—' : Number(item.zakQuantity).toLocaleString('id-ID', { maximumFractionDigits: 4 })}</dd></div>
+                            <div><dt className="text-muted-foreground">Jumlah</dt><dd className="font-semibold">{formatQuantity(Number(item.quantity))} {item.quantityUnit ?? '(satuan belum dicatat)'}</dd></div>
+                            <div><dt className="text-muted-foreground">Zak</dt><dd>{item.zakQuantity == null ? '—' : formatQuantity(Number(item.zakQuantity))}</dd></div>
                         </dl>
                         {item.note && <p className="text-sm break-words">{item.note}</p>}
                     </li>

@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { Button } from '@/components/ui/button';
 import { packagingUnitLabel } from '@/lib/production/packaging-material';
 import {
@@ -17,7 +18,7 @@ interface KioskPackagingPanelProps {
 }
 
 const formatNumber = (value: number) =>
-    value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+    formatQuantity(value);
 
 /** Fokus SPK: packaging and labels used on this SPK and whether stock will last. */
 export function KioskPackagingPanel({

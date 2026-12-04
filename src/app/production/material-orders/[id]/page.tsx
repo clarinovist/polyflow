@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import { getMaterialOrderDetail } from '@/actions/production/material-orders';
 import { MobileReadError } from '@/components/mobile/MobileReadError';
 import { PageHeader } from '@/components/ui/page-header';
@@ -25,8 +26,8 @@ export default async function MaterialOrderDetailPage({ params }: { params: Prom
                         {order.items.map((item) => (
                             <TableRow key={item.id}>
                                 <TableCell><div className="font-medium">{item.material?.name ?? 'Bahan tidak tersedia'}</div><div className="text-xs text-muted-foreground">{item.material?.skuCode ?? 'SKU tidak tersedia'}</div></TableCell>
-                                <TableCell className="text-right tabular-nums">{Number(item.quantity).toLocaleString('id-ID', { maximumFractionDigits: 4 })}<div className="text-xs text-muted-foreground">{item.quantityUnit ?? 'Satuan belum dicatat'}</div></TableCell>
-                                <TableCell className="text-right tabular-nums">{item.zakQuantity != null ? Number(item.zakQuantity).toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '—'}</TableCell>
+                                <TableCell className="text-right tabular-nums">{formatQuantity(Number(item.quantity))}<div className="text-xs text-muted-foreground">{item.quantityUnit ?? 'Satuan belum dicatat'}</div></TableCell>
+                                <TableCell className="text-right tabular-nums">{item.zakQuantity != null ? formatQuantity(Number(item.zakQuantity)) : '—'}</TableCell>
                                 <TableCell>{item.note || '—'}</TableCell>
                             </TableRow>
                         ))}

@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -77,10 +78,7 @@ export function InternalUsageForm({ data }: { data: InternalUsageFormData }) {
         amount <= stock.available &&
         (product?.unit === 'KG' || Number.isInteger(amount)),
     );
-    const fmt = (value: number) =>
-        new Intl.NumberFormat('id-ID', { maximumFractionDigits: 4 }).format(
-            value,
-        );
+    const fmt = formatQuantity;
     const quantityError =
         quantity && !validQuantity
             ? 'Isi jumlah positif sesuai satuan dan tidak melebihi stok tersedia.'

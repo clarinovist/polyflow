@@ -85,7 +85,7 @@ describe('PackagingOutputFields', () => {
         fireEvent.click(screen.getByRole('option', { name: /Film.*KG/ }));
         const source = screen.getByLabelText('Gudang kemasan 1-1') as HTMLSelectElement;
         expect(source.value).toBe('');
-        expect([...source.options].map((option) => option.text)).toEqual(['Pilih gudang asal', 'Gudang A · 2,5 KG', 'Gudang B · 3,4567 KG']);
+        expect([...source.options].map((option) => option.text)).toEqual(['Pilih gudang asal', 'Gudang A · 2,5 KG', 'Gudang B · 3,46 KG']);
         fireEvent.change(source, { target: { value: 'custody' } });
         expect(JSON.parse(screen.getByTestId('value').textContent!).groups[0].packaging[0]).toMatchObject({ productVariantId: 'film', sourceLocationId: 'custody', ownerCustomerId: 'customer', unit: 'KG' });
         fireEvent.change(screen.getByLabelText('Jumlah kemasan 1-1'), { target: { value: '1' } });

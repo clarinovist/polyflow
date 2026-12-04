@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import Link from 'next/link';
 import { Search, ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -26,7 +27,7 @@ export function InternalUsageHistory({ data }: { data: HistoryData }) {
     const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
     const pageHref = (page: number) =>
         `/warehouse/internal-usage?${new URLSearchParams({ query: data.query, department: data.department, page: String(page) })}`;
-    const qty = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 4 });
+    const qty = { format: formatQuantity };
     return (
         <Card>
             <CardHeader>

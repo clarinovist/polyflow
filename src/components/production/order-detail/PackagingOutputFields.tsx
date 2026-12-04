@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { useEffect, useState } from 'react';
 import { getProductionPackagingOptions } from '@/actions/production/packaging';
 import type { PackagedOutputValues } from '@/lib/schemas/production-packaging';
@@ -72,7 +73,7 @@ export function PackagingOutputFields({ baseVariantId, baseName, unit, value, on
                             else updateRow({ sourceLocationId: '', ownerCustomerId: null, unit: undefined, quantity: 0 });
                         }}>
                             <option value="">{row.productVariantId ? 'Pilih gudang asal' : 'Pilih kemasan dahulu'}</option>
-                            {sources.map((stock) => <option key={stock.id} value={stock.id}>{stock.locationName} · {stock.quantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {packagingUnitLabel(stock.unit)}</option>)}
+                            {sources.map((stock) => <option key={stock.id} value={stock.id}>{stock.locationName} · {formatQuantity(stock.quantity)} {packagingUnitLabel(stock.unit)}</option>)}
                         </select>
                     </label>
                     <label className="block text-sm">Terpakai ({selected ? packagingUnitLabel(selected.unit) : 'pilih gudang dahulu'})

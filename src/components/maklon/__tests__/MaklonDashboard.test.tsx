@@ -71,7 +71,7 @@ describe('MaklonDashboard', () => {
                 name: 'Penjelasan Lewat rencana selesai',
             }),
         ).toBeTruthy();
-        expect(screen.getByText(/123\.456\.789,1234/)).toBeTruthy();
+        expect(screen.getByText(/123\.456\.789,12(?!\d)/)).toBeTruthy();
         expect(screen.getByText('BAL')).toBeTruthy();
         expect(screen.getByText('KG')).toBeTruthy();
 
@@ -205,7 +205,7 @@ describe('MaklonDashboard', () => {
             expect(link.className).toContain('min-h-11');
             expect(link.className).toContain('focus-visible:ring-2');
         }
-        expect(screen.getByText(/123\.456\.789,1234/)).toBeTruthy();
+        expect(screen.getByText(/123\.456\.789,12(?!\d)/)).toBeTruthy();
     });
 
     it('does not render identity, order-number, nominal, target, SLA, or severity labels', () => {

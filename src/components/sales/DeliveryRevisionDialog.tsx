@@ -20,7 +20,7 @@ import {
 } from '@/actions/sales/delivery-revision';
 import { deliveryRevisionSchema } from '@/lib/schemas/delivery-revision';
 import { previewDeliveryRevision } from '@/lib/sales/delivery-revision-preview';
-import { formatRupiah } from '@/lib/utils/utils';
+import { formatRupiah, formatQuantity } from '@/lib/utils/utils';
 import type {
     getDeliveryRevision,
     searchRevisionProducts,
@@ -230,7 +230,7 @@ export function DeliveryRevisionDialog({
               )
             : null;
     const number = (value: number) =>
-        value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+        formatQuantity(value);
 
     return (
         <>

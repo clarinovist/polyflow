@@ -1,5 +1,6 @@
 'use client';
 
+import { formatQuantity } from '@/lib/utils/utils';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -81,7 +82,7 @@ export function DeliveryLoadChangeDialog({
         return residual != null && Number(draft[item.id]) > residual + 0.000001;
     });
     const number = (value: number) =>
-        value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+        formatQuantity(value);
 
     async function save() {
         if (!valid || exceeds || saving) return;

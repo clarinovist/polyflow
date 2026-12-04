@@ -92,12 +92,25 @@ export function isQuantityLessThan(
     return toQuantityUnits(value) < toQuantityUnits(threshold);
 }
 
+/** Decimals shown to people; storage and arithmetic keep QUANTITY_FRACTION_DIGITS. */
+const QUANTITY_DISPLAY_DIGITS = 2;
+/**
+ * Below this a non-zero qty would read as 0 at 2 decimals (e.g. 0,0035 KG pigment),
+ * so small quantities keep their full stored precision.
+ */
+const SMALL_QUANTITY_THRESHOLD = 0.01;
+
 export function formatQuantity(value: number | null | undefined): string {
     if (value === null || value === undefined) return '-';
+    const normalized = normalizeQuantity(value);
+    const isSmall =
+        normalized !== 0 && Math.abs(normalized) < SMALL_QUANTITY_THRESHOLD;
     return new Intl.NumberFormat('id-ID', {
         minimumFractionDigits: 0,
-        maximumFractionDigits: QUANTITY_FRACTION_DIGITS,
-    }).format(normalizeQuantity(value));
+        maximumFractionDigits: isSmall
+            ? QUANTITY_FRACTION_DIGITS
+            : QUANTITY_DISPLAY_DIGITS,
+    }).format(normalized);
 }
 
 export { serializeData } from '@/lib/serialization/server-to-client';

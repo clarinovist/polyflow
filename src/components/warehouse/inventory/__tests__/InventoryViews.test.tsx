@@ -60,9 +60,9 @@ describe('inventory display contract', () => {
         const lowStock = Array.from(
             document.querySelectorAll('[data-slot=badge], td div'),
         ).find((element) =>
-            element.textContent?.includes('66,8508/100 KG'),
+            element.textContent?.includes('66,85/100 KG'),
         );
-        expect(lowStock?.textContent).toContain('66,8508/100 KG');
+        expect(lowStock?.textContent).toContain('66,85/100 KG');
         expect(screen.getByText('Total gudang RM + FG')).toBeTruthy();
         expect(document.body.textContent).not.toContain('66.85079999999999');
     });

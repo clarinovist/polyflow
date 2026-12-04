@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { formatWibDate } from '@/lib/utils/timezone';
@@ -59,7 +60,7 @@ export function MachineOrderList({
                                 </Badge>
                                 <span className="block break-words text-sm">{order.productName}</span>
                                 <span className="block text-xs text-muted-foreground">
-                                    Rencana: {order.plannedQuantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {order.primaryUnit}
+                                    Rencana: {formatQuantity(order.plannedQuantity)} {order.primaryUnit}
                                 </span>
                                 <span className="block text-xs text-muted-foreground">
                                     Jadwal: {formatWibDate(order.plannedStartDate)}

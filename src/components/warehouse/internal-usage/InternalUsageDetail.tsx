@@ -1,3 +1,4 @@
+import { formatQuantity } from '@/lib/utils/utils';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatWibDate } from '@/lib/utils/timezone';
@@ -8,9 +9,7 @@ export function InternalUsageDetail({
 }: {
     record: InternalUsageRecord;
 }) {
-    const quantity = new Intl.NumberFormat('id-ID', {
-        maximumFractionDigits: 4,
-    });
+    const quantity = { format: formatQuantity };
     const rows = [
         ['Barang', `${record.productName} · ${record.skuCode}`],
         ['Jumlah', `${quantity.format(record.quantity)} ${record.unit}`],
