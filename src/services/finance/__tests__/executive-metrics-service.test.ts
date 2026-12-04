@@ -89,12 +89,12 @@ describe('getExecutiveFinanceMetrics', () => {
         expect(mocks.income).toHaveBeenCalledTimes(5);
         expect(mocks.invoiceAggregate).toHaveBeenCalledOnce();
         expect(mocks.purchaseAggregate).toHaveBeenCalledOnce();
-        expect(result.netIncomeTrendChart).toEqual([
-            { month: '2026-01', netIncome: 60 },
-            { month: '2026-02', netIncome: 120 },
-            { month: '2026-03', netIncome: 180 },
-            { month: '2026-04', netIncome: 240 },
-            { month: '2026-05', netIncome: 525 },
+        expect(result.grossProfitTrendChart).toEqual([
+            { month: '2026-01', grossProfit: 80 },
+            { month: '2026-02', grossProfit: 160 },
+            { month: '2026-03', grossProfit: 240 },
+            { month: '2026-04', grossProfit: 320 },
+            { month: '2026-05', grossProfit: 650 },
         ]);
         expect(mocks.balanceSheet).toHaveBeenCalledWith(now);
         expect(mocks.invoiceAggregate).toHaveBeenCalledWith({

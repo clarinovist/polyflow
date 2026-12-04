@@ -24,7 +24,7 @@ export type ExecutiveFinanceMetrics = {
     overduePayablesCount: number;
     invoicesDueThisWeek: number;
     revenueTrendChart: Array<{ month: string; revenue: number }>;
-    netIncomeTrendChart: Array<{ month: string; netIncome: number }>;
+    grossProfitTrendChart: Array<{ month: string; grossProfit: number }>;
 };
 
 function percentageChange(current: number, previous: number) {
@@ -143,9 +143,10 @@ export async function getExecutiveFinanceMetrics(
             month: label,
             revenue: report.totalRevenue,
         })),
-        netIncomeTrendChart: monthlyIncome.map(({ month: label, report }) => ({
+        grossProfitTrendChart: monthlyIncome.map(({ month: label, report }) => ({
             month: label,
-            netIncome: report.netIncome,
+            // Same definition as the income statement: revenue minus COGS.
+            grossProfit: report.totalRevenue - report.totalCOGS,
         })),
     };
 }

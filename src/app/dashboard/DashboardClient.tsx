@@ -27,8 +27,12 @@ import {
     type QuickActionItem,
 } from '@/lib/dashboard/role-dashboard-config';
 import {
+    buildProfitTrendData,
+    formatMarginPercent,
+} from '@/lib/dashboard/profit-trend';
+import {
     ResponsiveContainer,
-    AreaChart,
+    ComposedChart,
     Area,
     Line,
     XAxis,
@@ -51,8 +55,9 @@ const SECTION_LABELS = {
 
 export function getProfitLossTooltipOrder(item: { dataKey?: unknown }): number {
     if (item.dataKey === 'revenue') return 0;
-    if (item.dataKey === 'netIncome') return 1;
-    return 2;
+    if (item.dataKey === 'grossProfit') return 1;
+    if (item.dataKey === 'grossMargin') return 2;
+    return 3;
 }
 
 interface DashboardClientProps {
@@ -129,19 +134,8 @@ export default function DashboardClient({
         canUseHppPriceSimulator,
     ).filter((a) => canAccessResource(permissions, a.resourceHint));
     const revenueDriver = stats.finance?.revenueTrendChart ?? [];
-    const netIncomeDriver = stats.finance?.netIncomeTrendChart ?? [];
-    const alignedDrivers =
-        revenueDriver.length >= 4 &&
-        revenueDriver.length === netIncomeDriver.length &&
-        revenueDriver.every(
-            (point, index) => point.month === netIncomeDriver[index]?.month,
-        );
-    const driverData = alignedDrivers
-        ? revenueDriver.map((point, index) => ({
-              ...point,
-              netIncome: netIncomeDriver[index]!.netIncome,
-          }))
-        : null;
+    const grossProfitDriver = stats.finance?.grossProfitTrendChart ?? [];
+    const driverData = buildProfitTrendData(revenueDriver, grossProfitDriver);
     const showDrivers = showChart && driverData !== null;
     return (
         <div className="space-y-6 md:space-y-8 animate-in fade-in duration-500 max-w-[1600px] mx-auto">
@@ -346,7 +340,7 @@ export default function DashboardClient({
                             id="drivers-heading"
                             className="text-lg font-semibold"
                         >
-                            Arah pendapatan & laba bersih
+                            Arah pendapatan & laba kotor
                         </h2>
                     </div>
                     <Card className="min-w-0 overflow-hidden shadow-sm border-border/60 bg-card">
@@ -359,7 +353,7 @@ export default function DashboardClient({
                         <CardContent className="min-w-0 overflow-hidden">
                             <div className="h-[180px] min-w-0 w-full overflow-hidden">
                                 <ResponsiveContainer width="100%" height="100%">
-                                    <AreaChart data={driverData}>
+                                    <ComposedChart data={driverData}>
                                         <defs>
                                             <linearGradient
                                                 id="colorRevenueDash"
@@ -411,6 +405,7 @@ export default function DashboardClient({
                                             }}
                                         />
                                         <YAxis
+                                            yAxisId="amount"
                                             tickLine={false}
                                             axisLine={false}
                                             tick={{ fontSize: 11 }}
@@ -418,6 +413,17 @@ export default function DashboardClient({
                                                 `${(Number(val) / 1000000).toFixed(0)}jt`
                                             }
                                             width={50}
+                                        />
+                                        <YAxis
+                                            yAxisId="margin"
+                                            orientation="right"
+                                            tickLine={false}
+                                            axisLine={false}
+                                            tick={{ fontSize: 11 }}
+                                            tickFormatter={(val) =>
+                                                `${Number(val).toFixed(0)}%`
+                                            }
+                                            width={40}
                                         />
                                         <Tooltip
                                             itemSorter={
@@ -430,8 +436,14 @@ export default function DashboardClient({
                                                     '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                                                 fontSize: '12px',
                                             }}
-                                            formatter={(value, name) => [
-                                                formatRupiah(Number(value)),
+                                            formatter={(value, name, item) => [
+                                                item?.dataKey === 'grossMargin'
+                                                    ? formatMarginPercent(
+                                                          value == null
+                                                              ? null
+                                                              : Number(value),
+                                                      )
+                                                    : formatRupiah(Number(value)),
                                                 String(name),
                                             ]}
                                             labelFormatter={(label) => {
@@ -455,6 +467,7 @@ export default function DashboardClient({
                                             }}
                                         />
                                         <Area
+                                            yAxisId="amount"
                                             type="monotone"
                                             dataKey="revenue"
                                             name="Pendapatan"
@@ -464,30 +477,44 @@ export default function DashboardClient({
                                             fill="url(#colorRevenueDash)"
                                         />
                                         <Line
+                                            yAxisId="amount"
                                             type="monotone"
-                                            dataKey="netIncome"
-                                            name="Laba bersih"
+                                            dataKey="grossProfit"
+                                            name="Laba kotor"
                                             stroke="#2563eb"
                                             strokeWidth={2}
                                             strokeDasharray="6 4"
                                             dot={{ r: 2 }}
                                         />
-                                    </AreaChart>
+                                        <Line
+                                            yAxisId="margin"
+                                            type="monotone"
+                                            dataKey="grossMargin"
+                                            name="Margin kotor"
+                                            stroke="#d97706"
+                                            strokeWidth={2}
+                                            strokeDasharray="2 3"
+                                            dot={{ r: 3 }}
+                                            connectNulls={false}
+                                        />
+                                    </ComposedChart>
                                 </ResponsiveContainer>
                             </div>
                         </CardContent>
                         <p className="px-6 pb-5 text-xs text-muted-foreground">
                             Pendapatan ditampilkan sebagai area hijau dengan
-                            garis utuh; laba bersih sebagai garis biru
-                            putus-putus. Angka detail tersedia pada tooltip dan
-                            laporan laba rugi.
+                            garis utuh; laba kotor sebagai garis biru
+                            putus-putus; margin kotor (% dari pendapatan, sumbu
+                            kanan) sebagai garis jingga titik-titik. Angka
+                            detail tersedia pada tooltip dan laporan laba rugi.
                         </p>
                         <ul className="sr-only">
                             {driverData.map((point) => (
                                 <li key={point.month}>
                                     {point.month}: pendapatan{' '}
-                                    {formatRupiah(point.revenue)}, laba bersih{' '}
-                                    {formatRupiah(point.netIncome)}
+                                    {formatRupiah(point.revenue)}, laba kotor{' '}
+                                    {formatRupiah(point.grossProfit)}, margin
+                                    kotor {formatMarginPercent(point.grossMargin)}
                                 </li>
                             ))}
                         </ul>

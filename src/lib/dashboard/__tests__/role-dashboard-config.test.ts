@@ -78,9 +78,9 @@ const baseStats: ExecutiveStats = {
             { month: '2026-01', revenue: 1 },
             { month: '2026-02', revenue: 2 },
         ],
-        netIncomeTrendChart: [
-            { month: '2026-01', netIncome: 1 },
-            { month: '2026-02', netIncome: 2 },
+        grossProfitTrendChart: [
+            { month: '2026-01', grossProfit: 1 },
+            { month: '2026-02', grossProfit: 2 },
         ],
     },
 };

@@ -45,9 +45,9 @@ const finance = {
         { month: '2026-04', revenue: 500 },
         { month: '2026-05', revenue: 900 },
     ],
-    netIncomeTrendChart: [
-        { month: '2026-04', netIncome: 400 },
-        { month: '2026-05', netIncome: 540 },
+    grossProfitTrendChart: [
+        { month: '2026-04', grossProfit: 400 },
+        { month: '2026-05', grossProfit: 540 },
     ],
 };
 const production = {

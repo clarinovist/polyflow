@@ -82,7 +82,7 @@ const stats: ExecutiveStats = {
         overduePayablesCount: 0,
         invoicesDueThisWeek: 0,
         revenueTrendChart: [],
-        netIncomeTrendChart: [],
+        grossProfitTrendChart: [],
     },
 };
 
@@ -147,11 +147,11 @@ describe('DashboardClient hydration safety', () => {
                           { month: '2026-08', revenue: 90_000 },
                           { month: '2026-09', revenue: 100_000 },
                       ],
-                      netIncomeTrendChart: [
-                          { month: '2026-06', netIncome: 10_000 },
-                          { month: '2026-07', netIncome: 20_000 },
-                          { month: '2026-08', netIncome: 25_000 },
-                          { month: '2026-09', netIncome: 30_000 },
+                      grossProfitTrendChart: [
+                          { month: '2026-06', grossProfit: 10_000 },
+                          { month: '2026-07', grossProfit: 20_000 },
+                          { month: '2026-08', grossProfit: 25_000 },
+                          { month: '2026-09', grossProfit: 30_000 },
                       ],
                   }
                 : null,
@@ -183,20 +183,24 @@ describe('DashboardClient hydration safety', () => {
             /POSTED|target\/on-target|COGS/i,
         );
         expect(screen.getByText('Tren laba rugi bulanan')).toBeDefined();
+        expect(screen.getByText('Arah pendapatan & laba kotor')).toBeDefined();
+        expect(text).toContain('margin kotor 30%');
         expect(screen.getByText(/Target belum tersedia/)).toBeDefined();
     });
 
-    it('keeps Pendapatan above Laba bersih in the chart tooltip', () => {
+    it('orders Pendapatan, Laba kotor, then Margin kotor in the chart tooltip', () => {
         const payload = [
-            { dataKey: 'netIncome', name: 'Laba bersih' },
+            { dataKey: 'grossMargin', name: 'Margin kotor' },
+            { dataKey: 'grossProfit', name: 'Laba kotor' },
             { dataKey: 'revenue', name: 'Pendapatan' },
         ];
 
         expect(payload.sort((a, b) =>
             getProfitLossTooltipOrder(a) - getProfitLossTooltipOrder(b),
-        )).toEqual([
-            { dataKey: 'revenue', name: 'Pendapatan' },
-            { dataKey: 'netIncome', name: 'Laba bersih' },
+        ).map((item) => item.dataKey)).toEqual([
+            'revenue',
+            'grossProfit',
+            'grossMargin',
         ]);
     });
 
@@ -229,10 +233,10 @@ describe('DashboardClient hydration safety', () => {
                                   { month: '2026-08', revenue: 90_000 },
                                   { month: '2026-09', revenue: 100_000 },
                               ],
-                              netIncomeTrendChart: [
-                                  { month: '2026-06', netIncome: 10_000 },
-                                  { month: '2026-07', netIncome: 20_000 },
-                                  { month: '2026-08', netIncome: 25_000 },
+                              grossProfitTrendChart: [
+                                  { month: '2026-06', grossProfit: 10_000 },
+                                  { month: '2026-07', grossProfit: 20_000 },
+                                  { month: '2026-08', grossProfit: 25_000 },
                               ],
                           }
                         : null,
