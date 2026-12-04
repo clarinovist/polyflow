@@ -53,6 +53,8 @@ interface Props {
     actionsDisabled: boolean;
     onPreview: (preview: PhotoPreview) => void;
     onCorrect: (record: AttendanceRecord) => void;
+    /** Nama karyawan jadi tautan ke /dashboard/employees/[id] hanya bila boleh dibuka. */
+    canOpenEmployeeDetail?: boolean;
 }
 
 function emptyMessage(totalCount: number): string {
@@ -101,9 +103,11 @@ function AttendanceDailyRow({
     actionsDisabled,
     onPreview,
     onCorrect,
+    canOpenEmployeeDetail,
 }: {
     record: AttendanceRecord;
     actionsDisabled: boolean;
+    canOpenEmployeeDetail: boolean;
     onPreview: Props['onPreview'];
     onCorrect: Props['onCorrect'];
 }) {
@@ -111,12 +115,16 @@ function AttendanceDailyRow({
         <TableRow className="hover:bg-muted/50">
             <TableCell className="font-medium">{r.employeeCode}</TableCell>
             <TableCell>
-                <Link
-                    href={`/dashboard/employees/${r.employeeId}?tab=attendance`}
-                    className="hover:underline"
-                >
-                    {r.employeeName}
-                </Link>
+                {canOpenEmployeeDetail ? (
+                    <Link
+                        href={`/dashboard/employees/${r.employeeId}?tab=attendance`}
+                        className="hover:underline"
+                    >
+                        {r.employeeName}
+                    </Link>
+                ) : (
+                    r.employeeName
+                )}
                 <AttendanceRowBadges record={r} />
             </TableCell>
             <TableCell>
@@ -157,6 +165,7 @@ export function AttendanceDailyTable({
     actionsDisabled,
     onPreview,
     onCorrect,
+    canOpenEmployeeDetail = true,
 }: Props) {
     return (
         <div className="bg-card rounded-xl border overflow-x-auto">
@@ -189,6 +198,7 @@ export function AttendanceDailyTable({
                                 actionsDisabled={actionsDisabled}
                                 onPreview={onPreview}
                                 onCorrect={onCorrect}
+                                canOpenEmployeeDetail={canOpenEmployeeDetail}
                             />
                         ))
                     )}

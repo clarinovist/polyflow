@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     findMany: vi.fn(),
     count: vi.fn(),
     hasAnyRole: vi.fn(),
+    getMyPermissions: vi.fn(),
 }));
 
 vi.mock('@/auth', () => ({ auth: mocks.auth }));
@@ -18,6 +19,9 @@ vi.mock('@/lib/core/prisma', () => ({
 }));
 vi.mock('@/lib/core/tenant', () => ({ withTenantPage: (fn: unknown) => fn }));
 vi.mock('@/lib/auth/roles', () => ({ hasAnyRole: mocks.hasAnyRole }));
+vi.mock('@/actions/admin/permissions', () => ({
+    getMyPermissions: mocks.getMyPermissions,
+}));
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 vi.mock('@/components/hrd/ScanRemindersButton', () => ({
     ScanRemindersButton: () => <button>Jalankan scan</button>,
@@ -51,6 +55,30 @@ describe('AlertsPage', () => {
         mocks.hasAnyRole.mockReturnValue(true);
         mocks.findMany.mockResolvedValue([baseItem]);
         mocks.count.mockResolvedValue(1);
+        mocks.getMyPermissions.mockResolvedValue({ success: true, data: 'ALL' });
+    });
+
+    it('hides an alert link the user may not open (Finance without employee master)', async () => {
+        mocks.findMany.mockResolvedValue([
+            { ...baseItem, link: '/dashboard/employees/e-1/edit' },
+        ]);
+        mocks.getMyPermissions.mockResolvedValue({ success: true, data: ['/hrd'] });
+
+        render(await AlertsPage(params()));
+
+        expect(screen.queryByRole('link', { name: /Lihat/ })).toBeNull();
+    });
+
+    it('keeps the alert link for users who may open it', async () => {
+        mocks.findMany.mockResolvedValue([
+            { ...baseItem, link: '/dashboard/employees/e-1/edit' },
+        ]);
+
+        render(await AlertsPage(params()));
+
+        expect(
+            screen.getByRole('link', { name: /Lihat/ }).getAttribute('href'),
+        ).toBe('/dashboard/employees/e-1/edit');
     });
 
     it('applies the unread filter and exposes a stable alert anchor', async () => {

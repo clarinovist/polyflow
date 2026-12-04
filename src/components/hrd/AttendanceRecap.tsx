@@ -60,6 +60,8 @@ interface Props {
     loadError?: string | null;
     /** ADMIN/HRD: boleh koreksi massal sesi lupa pulang (server tetap otoritas). */
     canBulkClose?: boolean;
+    /** Tautan nama karyawan ke /dashboard/employees/[id]. */
+    canOpenEmployeeDetail?: boolean;
 }
 
 const MIN_YEAR = 2000;
@@ -88,6 +90,7 @@ export function AttendanceRecap({
     initialStatus = 'all',
     loadError = null,
     canBulkClose = false,
+    canOpenEmployeeDetail = true,
 }: Props) {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -311,6 +314,7 @@ export function AttendanceRecap({
                         actionsDisabled={correction.loading}
                         onPreview={setPhotoPreview}
                         onCorrect={correction.open}
+                        canOpenEmployeeDetail={canOpenEmployeeDetail}
                     />
                 )}
 

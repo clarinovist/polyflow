@@ -45,11 +45,17 @@ export default async function AttendancePage({
             getMyPermissions(),
         ]);
     // Pengaturan absensi ada di /dashboard/settings; tawarkan hanya bila boleh dibuka.
-    const canOpenSettings = isPathAllowedByResources(
-        '/dashboard/settings',
+    const resources =
         permissionsResult.success && permissionsResult.data
             ? permissionsResult.data
-            : [],
+            : [];
+    const canOpenSettings = isPathAllowedByResources(
+        '/dashboard/settings',
+        resources,
+    );
+    const canOpenEmployeeDetail = isPathAllowedByResources(
+        '/dashboard/employees',
+        resources,
     );
 
     const records = attendanceResult.success
@@ -94,6 +100,7 @@ export default async function AttendancePage({
                 initialStatus={parseStatusFilter(params.status)}
                 loadError={loadError}
                 canBulkClose={canBulkClose}
+                canOpenEmployeeDetail={canOpenEmployeeDetail}
             />
         </div>
     );

@@ -5,6 +5,8 @@ import { Bell, ChevronRight } from 'lucide-react';
 import { prisma } from '@/lib/core/prisma';
 import { withTenantPage } from '@/lib/core/tenant';
 import { PageHeader } from '@/components/ui/page-header';
+import { getMyPermissions } from '@/actions/admin/permissions';
+import { isPathAllowedByResources } from '@/lib/auth/access-policy';
 import { hasAnyRole } from '@/lib/auth/roles';
 import { HR_ALERT_TYPES } from '@/lib/hrd/employment-reminder';
 import { ScanRemindersButton } from '@/components/hrd/ScanRemindersButton';
@@ -143,6 +145,14 @@ export default async function AlertsPage({
     );
 
     const fmt = (d: Date) => ALERT_TIME_FORMAT.format(d);
+    const permissionsResult = await getMyPermissions();
+    const resources =
+        permissionsResult.success && permissionsResult.data
+            ? permissionsResult.data
+            : [];
+    // Tautan lama mengarah ke /dashboard/employees/...; sembunyikan bila tak boleh dibuka.
+    const canOpenLink = (link: string) =>
+        isPathAllowedByResources(link.split('?')[0], resources);
 
     return (
         <div className="space-y-6">
@@ -196,7 +206,7 @@ export default async function AlertsPage({
                                 </p>
                             </div>
                             {!n.isRead && <MarkAlertReadButton id={n.id} />}
-                            {n.link && (
+                            {n.link && canOpenLink(n.link) && (
                                 <Link
                                     href={n.link}
                                     className="text-xs text-primary hover:underline shrink-0 flex items-center gap-1"
