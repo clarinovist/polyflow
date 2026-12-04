@@ -16,7 +16,6 @@ Server actions for employee management, attendance, payroll, piece rates, discip
 | `employee-document.ts`   | Employee document management           |
 | `employment-reminder.ts` | Employment reminders (contracts, etc.) |
 | `bpjs-recap.ts`          | BPJS (social security) recap           |
-| `dashboard-kpis.ts`      | HRD KPIs                               |
 | `salary-history.ts`      | Salary change tracking                 |
 | `executions-employee.ts` | Employee execution tracking            |
 | `payslips-employee.ts`   | Payslip generation                     |
