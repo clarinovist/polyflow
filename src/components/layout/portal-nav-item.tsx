@@ -19,6 +19,7 @@ interface NavItemProps {
 }
 
 interface NavGroupProps {
+    /** Empty heading renders the items as a plain list (no collapsible header). */
     heading: string;
     items: NavItemProps[];
     accentColor?: 'primary' | 'emerald' | 'blue' | 'purple' | 'amber' | 'rose';
@@ -218,8 +219,8 @@ export function PortalNavGroup({
 
     if (items.length === 0) return null;
 
-    // Collapsed mode: no heading, just icons
-    if (isCollapsed) {
+    // Collapsed mode or no heading: just the items
+    if (isCollapsed || !heading) {
         return (
             <div className="space-y-0.5">
                 {items.map((item) => (

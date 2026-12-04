@@ -24,7 +24,7 @@ export const mainNavLabels = {
 } as const;
 
 export const hrdSidebarLabels = {
-    homeBoard: 'Hari Ini',
+    homeBoard: 'Ringkasan',
     attendance: 'Rekap Kehadiran',
     payrollWeekly: 'Gaji Mingguan (Borongan)',
     pieceRates: 'Tarif Borongan',

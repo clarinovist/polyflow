@@ -36,9 +36,14 @@ interface HrdSidebarProps {
     centralLoginHint?: boolean;
 }
 
+/**
+ * Satu daftar tanpa judul kelompok: Ringkasan, Karyawan, Kehadiran, Penggajian.
+ * Halaman turunan tampil sebagai tab lewat page groups (page-groups.ts), jadi
+ * urutan di sini menentukan posisi entri grup di sidebar.
+ */
 const hrdLinks = [
     {
-        heading: 'Hari Ini',
+        heading: '',
         items: [
             {
                 href: '/hrd',
@@ -46,26 +51,31 @@ const hrdLinks = [
                 label: hrdSidebarLabels.homeBoard,
                 exact: true,
             },
-        ],
-    },
-    {
-        heading: 'Kehadiran',
-        items: [
             {
-                href: '/hrd/attendance',
-                icon: Clock,
-                label: hrdSidebarLabels.attendance,
+                href: '/hrd/employees',
+                icon: Users,
+                label: hrdSidebarLabels.employees,
+            },
+            {
+                href: '/hrd/disciplinary',
+                icon: Gavel,
+                label: hrdSidebarLabels.disciplinary,
             },
             {
                 href: '/hrd/alerts',
                 icon: AlertTriangle,
                 label: hrdSidebarLabels.alerts,
             },
-        ],
-    },
-    {
-        heading: 'Penggajian',
-        items: [
+            {
+                href: '/hrd/attendance',
+                icon: Clock,
+                label: hrdSidebarLabels.attendance,
+            },
+            {
+                href: '/hrd/leave',
+                icon: CalendarDays,
+                label: hrdSidebarLabels.leave,
+            },
             {
                 href: '/hrd/payroll',
                 icon: Wallet,
@@ -76,11 +86,7 @@ const hrdLinks = [
                 icon: CalendarRange,
                 label: hrdSidebarLabels.payrollMonthly,
             },
-            {
-                href: '/hrd/bpjs',
-                icon: Shield,
-                label: hrdSidebarLabels.bpjs,
-            },
+            { href: '/hrd/bpjs', icon: Shield, label: hrdSidebarLabels.bpjs },
             {
                 href: '/hrd/piece-rates',
                 icon: Scale,
@@ -93,27 +99,12 @@ const hrdLinks = [
             },
         ],
     },
-    {
-        heading: 'Kepegawaian',
-        items: [
-            {
-                href: '/hrd/employees',
-                icon: Users,
-                label: hrdSidebarLabels.employees,
-            },
-            {
-                href: '/hrd/leave',
-                icon: CalendarDays,
-                label: hrdSidebarLabels.leave,
-            },
-            {
-                href: '/hrd/disciplinary',
-                icon: Gavel,
-                label: hrdSidebarLabels.disciplinary,
-            },
-        ],
-    },
 ];
+
+/** Sidebar entries visible for the given permissions, page groups collapsed. */
+export function getHrdNavGroups(permissions: string[] | 'ALL' | undefined) {
+    return collapsePageGroups(filterNavGroups(hrdLinks, permissions));
+}
 
 export function HrdSidebar({
     user,
@@ -123,9 +114,7 @@ export function HrdSidebar({
     workspaces = [],
     centralLoginHint = false,
 }: HrdSidebarProps) {
-    const filteredGroups = collapsePageGroups(
-        filterNavGroups(hrdLinks, permissions),
-    );
+    const filteredGroups = getHrdNavGroups(permissions);
     return (
         <PortalSidebarBase
             user={user}

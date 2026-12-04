@@ -117,13 +117,22 @@ export const PAGE_GROUPS: readonly PageGroup[] = [
     },
     // ─── HRD ───
     {
+        id: 'hrd-employees',
+        workspace: 'hrd',
+        label: 'Karyawan',
+        items: [
+            { href: '/hrd/employees', label: 'Data Karyawan' },
+            { href: '/hrd/disciplinary', label: 'Sanksi Disiplin' },
+            { href: '/hrd/alerts', label: 'Peringatan HR' },
+        ],
+    },
+    {
         id: 'hrd-attendance',
         workspace: 'hrd',
-        label: 'Kehadiran & Disiplin',
+        label: 'Kehadiran',
         items: [
-            { href: '/hrd/attendance', label: 'Kehadiran' },
-            { href: '/hrd/alerts', label: 'Alert Absensi' },
-            { href: '/hrd/disciplinary', label: 'Disiplin' },
+            { href: '/hrd/attendance', label: 'Rekap Kehadiran' },
+            { href: '/hrd/leave', label: 'Cuti & Izin' },
         ],
     },
     {
@@ -135,6 +144,7 @@ export const PAGE_GROUPS: readonly PageGroup[] = [
             { href: '/hrd/payroll-monthly', label: 'Gaji Bulanan' },
             { href: '/hrd/bpjs', label: 'BPJS' },
             { href: '/hrd/piece-rates', label: 'Tarif Borongan' },
+            { href: '/hrd/loans', label: 'Kasbon' },
         ],
     },
 ];
