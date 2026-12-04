@@ -27,7 +27,6 @@ status helpers in `src/lib/sales/order-phase.ts`.
 | `sales-returns.ts`                      | Sales return processing                                        |
 | `sales-reports.ts`                      | Sales reporting                                                |
 | `pipeline.ts`                           | Sales pipeline board                                           |
-| `margin-report.ts`                      | Margin analysis report                                         |
 | `customer-activity-report.ts`           | Customer activity summary                                      |
 | `vehicles.ts`                           | Vehicle management                                             |
 | `vehicle-tariffs.ts`                    | Delivery tariff management                                     |

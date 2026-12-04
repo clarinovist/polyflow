@@ -176,11 +176,6 @@ export const salesLinks = [
                 label: 'Pipeline Penawaran',
             },
             {
-                href: '/sales/reports/margin',
-                icon: BarChart3,
-                label: 'Laporan Margin',
-            },
-            {
                 href: '/sales/reports/customer-activity',
                 icon: Users2,
                 label: 'Aktivitas Customer',

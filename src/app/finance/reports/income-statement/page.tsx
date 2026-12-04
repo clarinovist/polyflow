@@ -43,11 +43,26 @@ import { InventoryAdjustmentDetailsDialog } from '@/components/finance/reports/I
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { reportLabels } from '@/lib/labels';
+import Link from 'next/link';
+import { getWibDayBounds, toBusinessDateString } from '@/lib/utils/timezone';
 import {
     downloadCsv,
     rupiahForCsv,
     reportFilename,
 } from '@/lib/utils/csv-export';
+
+/** Same WIB month as this statement, in the date-filter URL format. */
+function productMarginHref(start: Date, end: Date): string {
+    const params = new URLSearchParams({
+        startDate: getWibDayBounds(
+            toBusinessDateString(start),
+        ).startOfDay.toISOString(),
+        endDate: getWibDayBounds(
+            toBusinessDateString(end),
+        ).endOfDay.toISOString(),
+    });
+    return `/finance/reports/product-margin?${params.toString()}`;
+}
 
 interface IncomeStatementItem {
     id: string;
@@ -506,7 +521,18 @@ export default function IncomeStatementPage() {
 
                                         <TableRow className="font-semibold border-t">
                                             <TableCell colSpan={2}>
-                                                Total HPP
+                                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                    <span>Total HPP</span>
+                                                    <Link
+                                                        href={productMarginHref(
+                                                            periodStart,
+                                                            periodEnd,
+                                                        )}
+                                                        className="text-xs font-normal text-primary underline-offset-4 hover:underline"
+                                                    >
+                                                        Rincian per produk
+                                                    </Link>
+                                                </div>
                                             </TableCell>
                                             <TableCell className="text-right font-mono">
                                                 ({formatRupiah(data.totalCOGS)})

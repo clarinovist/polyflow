@@ -34,9 +34,9 @@ describe('sales navigation refresh', () => {
     });
 
     it('keeps the original entry when only one report is granted', () => {
-        state.path = '/sales/reports/margin';
-        render(<SalesSidebar user={{}} permissions={['/sales/reports/margin']} />);
-        expect(screen.getByRole('link', { name: 'Laporan Margin' }).getAttribute('href')).toBe('/sales/reports/margin');
+        state.path = '/sales/reports/customer-activity';
+        render(<SalesSidebar user={{}} permissions={['/sales/reports/customer-activity']} />);
+        expect(screen.getByRole('link', { name: 'Aktivitas Customer' }).getAttribute('href')).toBe('/sales/reports/customer-activity');
         expect(screen.queryByRole('link', { name: 'Laporan Sales' })).toBeNull();
     });
 });

@@ -36,7 +36,6 @@ export const PAGE_GROUPS: readonly PageGroup[] = [
                 href: '/sales/reports/sales-performance',
                 label: 'Performa Sales',
             },
-            { href: '/sales/reports/margin', label: 'Margin' },
             {
                 href: '/sales/reports/customer-activity',
                 label: 'Aktivitas Customer',

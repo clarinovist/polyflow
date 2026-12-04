@@ -7,10 +7,11 @@ import SalesPerformanceReportPage from '@/app/sales/reports/sales-performance/pa
 import SalesMarginReportPage from '@/app/sales/reports/margin/page';
 import CommissionReportPage from '@/app/sales/reports/commission/page';
 import { SalesInvoicesShell } from '../SalesInvoicesShell';
+import { redirect } from 'next/navigation';
 
 const mocks = vi.hoisted(() => ({
-    deliveries: vi.fn(), capability: vi.fn(), performance: vi.fn(), margin: vi.fn(),
-    performanceClient: vi.fn(), marginClient: vi.fn(), commissionClient: vi.fn(),
+    deliveries: vi.fn(), capability: vi.fn(), performance: vi.fn(),
+    performanceClient: vi.fn(), commissionClient: vi.fn(),
     invoiceTable: vi.fn(),
     session: { data: { user: { role: 'SALES' } } },
 }));
@@ -18,13 +19,11 @@ vi.mock('@/actions/inventory/deliveries', () => ({ getDeliveryOrdersPage: mocks.
 vi.mock('@/lib/tools/auth-checks', () => ({ canAccessWarehouseResource: mocks.capability }));
 vi.mock('@/components/sales/DeliveryWorkbenchControls', () => ({ DeliveryWorkbenchControls: () => <div>Delivery table</div> }));
 vi.mock('@/actions/sales/sales-reports', () => ({ getSalesPerformanceReport: mocks.performance }));
-vi.mock('@/actions/sales/margin-report', () => ({ getSalesMarginReport: mocks.margin }));
 vi.mock('@/components/sales/DeliveryOrderTable', () => ({ DeliveryOrderTable: () => <div>Delivery table</div> }));
 vi.mock('@/components/sales/CreateDeliveryOrderDialog', () => ({ CreateDeliveryOrderDialog: () => <button>Buat Surat Jalan</button> }));
 vi.mock('@/components/common/url-transaction-date-filter', () => ({ UrlTransactionDateFilter: () => <button>Filter tanggal</button> }));
 vi.mock('@/components/support/contextual-help', () => ({ ContextualHelp: () => <button>Panduan laporan</button> }));
 vi.mock('@/components/sales/reports/SalesPerformanceReportClient', () => ({ SalesPerformanceReportClient: (props: unknown) => { mocks.performanceClient(props); return <div>Performance report</div>; } }));
-vi.mock('@/app/sales/reports/margin/MarginReportClient', () => ({ MarginReportClient: (props: unknown) => { mocks.marginClient(props); return <div>Margin report</div>; } }));
 vi.mock('@/app/sales/reports/commission/CommissionReportClient', () => ({ CommissionReportClient: (props: unknown) => { mocks.commissionClient(props); return <div>Commission results</div>; } }));
 vi.mock('@/components/sales/InvoiceTable', () => ({ InvoiceTable: (props: unknown) => { mocks.invoiceTable(props); return <div>Invoice table</div>; } }));
 vi.mock('next-auth/react', () => ({ useSession: () => mocks.session }));
@@ -37,7 +36,6 @@ beforeEach(() => {
     mocks.capability.mockResolvedValue(true);
     mocks.deliveries.mockResolvedValue({ success: true, data: { items: [], meta: { page: 1, pageSize: 50, total: 0, totalPages: 0, sort: 'priority', direction: 'desc' }, statusCounts: { PENDING: 0, LOADING: 0, SHIPPED: 0, IN_TRANSIT: 0, ARRIVED: 0, DELIVERED: 0, RETURNED: 0, CANCELLED: 0 }, filterOptions: { customers: [], locations: [] }, scope: { includesOpenDraftsOutsidePeriod: true } } });
     mocks.performance.mockResolvedValue({ success: true, data: { rows: [], summary: {} } });
-    mocks.margin.mockResolvedValue({ success: true, data: { summary: { ordersWithIncompleteHpp: 2 } } });
     mocks.session.data.user.role = 'SALES';
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -69,22 +67,10 @@ describe('compact Sales help rollout', () => {
         }));
     });
 
-    it('moves HPP method into info without changing incomplete-HPP data passed to the report', async () => {
-        render(await SalesMarginReportPage({ searchParams: params() }));
-        expect(screen.queryByText(/rata-rata tertimbang/)).toBeNull();
-        const text = await openInfo('Info perhitungan HPP dan margin');
-        expect(text).toContain('rata-rata tertimbang');
-        expect(text).toContain('bukan margin 0% atau 100%');
-        expect(mocks.marginClient).toHaveBeenCalledWith(expect.objectContaining({
-            data: { summary: { ordersWithIncompleteHpp: 2 } },
-        }));
-    });
-
-    it('keeps an actual margin loading failure visible outside help', async () => {
-        mocks.margin.mockResolvedValueOnce({ success: false, error: 'unavailable' });
-        render(await SalesMarginReportPage({ searchParams: params() }));
-        expect(screen.getByText(/Gagal memuat laporan margin/)).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Info perhitungan HPP dan margin' })).toBeNull();
+    it('sends the old Sales margin URL to the Finance report with the same period', async () => {
+        await SalesMarginReportPage({ searchParams: params() });
+        const query = new URLSearchParams(dates).toString();
+        expect(redirect).toHaveBeenCalledWith(`/finance/reports/product-margin?${query}`);
     });
 
     it('puts full commission instructions in a closed native disclosure and preserves report dates', async () => {

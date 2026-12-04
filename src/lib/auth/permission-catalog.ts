@@ -243,6 +243,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
                         label: 'Buku Besar',
                     },
                     { key: '/finance/reports/hpp', label: 'HPP' },
+                    {
+                        key: '/finance/reports/product-margin',
+                        label: 'Margin per Produk',
+                    },
                     { key: '/finance/reports/tax', label: 'Pajak' },
                     {
                         key: '/finance/reports/maklon',

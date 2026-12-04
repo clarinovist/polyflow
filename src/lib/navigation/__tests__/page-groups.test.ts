@@ -24,13 +24,14 @@ describe('filterPageGroups', () => {
     it('keeps every tab of a workspace for ALL permissions', () => {
         const groups = filterPageGroups('sales', 'ALL');
         const reports = groups.find((g) => g.id === 'sales-reports');
-        expect(reports?.items.map((i) => i.href)).toContain('/sales/reports/margin');
+        expect(reports?.items.map((i) => i.href)).toContain('/sales/reports/customer-activity');
+        expect(reports?.items.map((i) => i.href)).not.toContain('/sales/reports/margin');
         expect(groups.every((g) => g.id.startsWith('sales-'))).toBe(true);
     });
 
     it('keeps only granted tabs for a nested-only grant', () => {
-        const groups = filterPageGroups('sales', ['/sales/reports/margin']);
-        expect(hrefsOf(groups)).toEqual(['/sales/reports/margin']);
+        const groups = filterPageGroups('sales', ['/sales/reports/customer-activity']);
+        expect(hrefsOf(groups)).toEqual(['/sales/reports/customer-activity']);
     });
 
     it('grants all children through the workspace root', () => {

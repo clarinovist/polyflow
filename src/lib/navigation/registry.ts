@@ -268,14 +268,6 @@ const salesNavItems: NavItem[] = [
         owner: 'sales',
     },
     {
-        id: 'sales-margin-report',
-        label: 'Laporan Margin',
-        href: '/sales/reports/margin',
-        workspace: 'sales',
-        section: 'pelaporan',
-        owner: 'sales',
-    },
-    {
         id: 'sales-customer-activity-report',
         label: 'Aktivitas Customer',
         href: '/sales/reports/customer-activity',

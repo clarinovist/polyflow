@@ -18,6 +18,7 @@ import {
     Receipt,
     Wallet,
     FileText,
+    TrendingUp,
 } from 'lucide-react';
 import Link from 'next/link';
 import { reportLabels } from '@/lib/labels';
@@ -79,6 +80,16 @@ const reports = [
         badge: 'Produksi',
     },
     {
+        title: 'Margin per Produk',
+        description:
+            'Pendapatan, HPP penjualan, dan margin per produk dari jurnal yang sama dengan Laba Rugi.',
+        href: '/finance/reports/product-margin',
+        icon: TrendingUp,
+        color: 'text-emerald-700 dark:text-emerald-300',
+        bg: 'bg-emerald-700/10 dark:bg-emerald-300/10',
+        badge: 'Margin',
+    },
+    {
         title: reportLabels.taxReport,
         description: reportLabels.taxReportDesc,
         href: '/finance/reports/tax',
@@ -126,13 +137,13 @@ export default function ReportsPage() {
                 </h1>
                 <p className="text-sm text-muted-foreground">
                     Pusat laporan: neraca, laba rugi, arus kas, buku besar, HPP,
-                    pajak, maklon, anggaran, rekap hutang/piutang. Semua baca GL
-                    POSTED. Gunakan papan keuangan untuk antrean kerja harian
-                    (piutang/hutang/jurnal).
+                    margin per produk, pajak, maklon, anggaran, rekap
+                    hutang/piutang. Semua baca GL POSTED. Gunakan papan keuangan
+                    untuk antrean kerja harian (piutang/hutang/jurnal).
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                     <Badge variant="outline" className="text-[11px]">
-                        9 laporan + 1 anggaran
+                        10 laporan + 1 anggaran
                     </Badge>
                     <Badge variant="outline" className="text-[11px]">
                         <Wallet className="h-3 w-3 mr-1 inline" /> GL = periode
