@@ -188,7 +188,7 @@ export default function LoginForm({
                     <Checkbox
                         id="remember"
                         name="remember"
-                        className="border-input data-[state=checked]:bg-zinc-900 data-[state=checked]:border-zinc-900"
+                        className="border-input data-[state=checked]:border-primary"
                     />
                     <Label
                         htmlFor="remember"

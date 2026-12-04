@@ -33,7 +33,7 @@ A comprehensive design system for PolyFlow ERP, ensuring visual consistency acro
 
 ### Visual Style
 
-- **Primary Style**: Modern, neutral-focused with zinc/gray tones
+- **Primary Style**: Permukaan netral (zinc/gray) + aksen merek Fenghuang: sidebar navy, tombol utama teal, penanda aktif emas
 - **Accent Usage**: Minimal, purposeful color accents
 - **Dark Mode**: Full support with carefully balanced contrast
 
@@ -41,7 +41,8 @@ A comprehensive design system for PolyFlow ERP, ensuring visual consistency acro
 
 ## Colors
 
-PolyFlow uses a **neutral-first** color palette based on Zinc tones, with semantic colors for specific purposes.
+PolyFlow uses a **neutral-first** color palette based on Zinc tones for content surfaces, with Fenghuang brand accents
+(navy sidebar, teal `--primary`, gold active marker) and semantic colors for status.
 
 ### Core Palette
 
@@ -51,7 +52,7 @@ PolyFlow uses a **neutral-first** color palette based on Zinc tones, with semant
 | ---------------------- | --------------------------- | ---------- | ---------------------- |
 | `--background`         | `oklch(1 0 0)`              | `#ffffff`  | Page background        |
 | `--foreground`         | `oklch(0.145 0 0)`          | `#18181b`  | Primary text           |
-| `--primary`            | `oklch(0.205 0 0)`          | `#18181b`  | Primary buttons, links |
+| `--primary`            | `oklch(0.42 0.08 225)`      | teal       | Primary buttons, links |
 | `--primary-foreground` | `oklch(0.985 0 0)`          | `#fafafa`  | Text on primary        |
 | `--secondary`          | `oklch(0.97 0 0)`           | `#f4f4f5`  | Secondary backgrounds  |
 | `--muted`              | `oklch(0.97 0 0)`           | `#f4f4f5`  | Subtle backgrounds     |
@@ -62,14 +63,14 @@ PolyFlow uses a **neutral-first** color palette based on Zinc tones, with semant
 
 #### Dark Mode
 
-| Token          | OKLCH Value          | Hex Approx              | Usage              |
-| -------------- | -------------------- | ----------------------- | ------------------ |
-| `--background` | `oklch(0.145 0 0)`   | `#18181b`               | Page background    |
-| `--foreground` | `oklch(0.985 0 0)`   | `#fafafa`               | Primary text       |
-| `--primary`    | `oklch(0.922 0 0)`   | `#e4e4e7`               | Primary buttons    |
-| `--card`       | `oklch(0.205 0 0)`   | `#27272a`               | Card backgrounds   |
-| `--muted`      | `oklch(0.269 0 0)`   | `#3f3f46`               | Subtle backgrounds |
-| `--border`     | `oklch(1 0 0 / 10%)` | `rgba(255,255,255,0.1)` | Borders            |
+| Token          | OKLCH Value           | Hex Approx              | Usage              |
+| -------------- | --------------------- | ----------------------- | ------------------ |
+| `--background` | `oklch(0.145 0 0)`    | `#18181b`               | Page background    |
+| `--foreground` | `oklch(0.985 0 0)`    | `#fafafa`               | Primary text       |
+| `--primary`    | `oklch(0.66 0.1 225)` | teal terang             | Primary buttons    |
+| `--card`       | `oklch(0.205 0 0)`    | `#27272a`               | Card backgrounds   |
+| `--muted`      | `oklch(0.269 0 0)`    | `#3f3f46`               | Subtle backgrounds |
+| `--border`     | `oklch(1 0 0 / 10%)`  | `rgba(255,255,255,0.1)` | Borders            |
 
 ### Semantic Colors
 
@@ -102,8 +103,11 @@ Aturan:
   emas (hue 82) dekat kuning peringatan (hue 65), teal (hue 225) dekat biru info (hue 245).
 - Emas tidak dipakai di area isi (tabel, kartu, badge); hanya logo dan aksen merek.
 - Di latar gelap pakai `variant="light"` (warna terang); jangan memutar, mencerminkan, atau memberi bayangan pada logo.
-- Penerapan tema penuh (sidebar navy, tombol teal) baru diusulkan di mockup Ruang Kerja PolyFlow
-  (lihat `docs/mockup-handoff-2026-12.md`); belum diterapkan ke aplikasi.
+- Tema diterapkan 4 Des 2026: `--primary`/`--ring` teal; `--sidebar-*` navy dengan `--sidebar-primary` emas.
+  Sidebar dan header mobile memakai kelas `.sidebar-surface` (globals.css) yang memetakan ulang token generik
+  (`--foreground`, `--muted-foreground`, `--primary`, `--border`, `--logo-teal`) agar terbaca di latar navy;
+  menu aktif memakai `.nav-active-marker` (garis emas kiri). Kontras (WCAG): teal vs putih 7,9:1; teks sidebar
+  vs navy 15,5:1; muted vs navy 8,7:1; emas vs putih hanya 2,4:1, jadi emas tidak dipakai untuk teks di latar terang.
 
 ### Usage Guidelines
 

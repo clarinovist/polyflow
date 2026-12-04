@@ -35,7 +35,7 @@ export default async function MaklonReturnsPage({
             />
 
             {res.success && res.data ? (
-                <div className="bg-white dark:bg-sidebar rounded-xl border p-0 sm:p-2">
+                <div className="bg-white dark:bg-card rounded-xl border p-0 sm:p-2">
                     <MaklonReturnTable
                         initialData={
                             res.data as unknown as ComponentProps<

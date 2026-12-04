@@ -52,7 +52,7 @@ export default async function CreateMaklonReturnPage() {
 
     return (
         <div className="flex flex-col gap-6">
-            <Card className="rounded-xl border bg-white dark:bg-sidebar">
+            <Card className="rounded-xl border bg-white dark:bg-card">
                 <CardHeader>
                     <h1 className="text-lg font-semibold leading-none">
                         Buat Retur Maklon Baru

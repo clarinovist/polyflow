@@ -211,7 +211,7 @@ export function SidebarNav({
 
     return (
         <>
-            <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-[calc(4rem+env(safe-area-inset-top))] border-b border-sidebar-border bg-sidebar px-4 pt-[env(safe-area-inset-top)] flex items-center">
+            <header className="sidebar-surface lg:hidden fixed top-0 left-0 right-0 z-50 h-[calc(4rem+env(safe-area-inset-top))] border-b border-sidebar-border bg-sidebar px-4 pt-[env(safe-area-inset-top)] flex items-center">
                 <button
                     onClick={() => setIsMobileOpen(true)}
                     className="flex min-h-11 min-w-11 items-center justify-center -ml-2 mr-2 text-muted-foreground hover:text-primary transition-colors"
@@ -233,7 +233,7 @@ export function SidebarNav({
 
             <aside
                 className={cn(
-                    'fixed left-0 top-0 z-50 h-dvh border-r border-sidebar-border bg-sidebar transition-all duration-300 lg:translate-x-0',
+                    'sidebar-surface fixed left-0 top-0 z-50 h-dvh border-r border-sidebar-border bg-sidebar transition-all duration-300 lg:translate-x-0',
                     effectiveCollapsed ? 'w-16' : 'w-64',
                     isMobileOpen ? 'translate-x-0' : '-translate-x-full',
                 )}
@@ -329,7 +329,7 @@ export function SidebarNav({
                                                       pathname.startsWith(
                                                           item.href,
                                                       ))
-                                                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                                  ? 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground'
                                                   : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
                                           )}
                                       >
@@ -378,7 +378,7 @@ export function SidebarNav({
                                     className={cn(
                                         'flex items-center justify-center rounded-lg py-2 transition-colors mx-1',
                                         helpActive
-                                            ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                            ? 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground'
                                             : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
                                     )}
                                 >
@@ -392,7 +392,7 @@ export function SidebarNav({
                                     className={cn(
                                         'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors font-medium text-sm',
                                         helpActive
-                                            ? 'bg-sidebar-accent/60 text-sidebar-accent-foreground'
+                                            ? 'nav-active-marker bg-sidebar-accent/60 text-sidebar-accent-foreground'
                                             : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
                                     )}
                                 >
@@ -420,7 +420,7 @@ export function SidebarNav({
                                         className="object-cover"
                                     />
                                 )}
-                                <AvatarFallback className="bg-primary text-primary-foreground font-medium text-sm text-white">
+                                <AvatarFallback className="bg-primary text-primary-foreground font-medium text-sm">
                                     {user.name
                                         ? user.name.charAt(0).toUpperCase()
                                         : 'U'}
@@ -500,7 +500,7 @@ function NavItem({
             className={cn(
                 'flex items-center gap-3 rounded-lg px-3 py-2 transition-colors font-medium text-sm',
                 isActive
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    ? 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground'
                     : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
             )}
         >

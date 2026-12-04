@@ -50,7 +50,11 @@ function useOpenFindingsCount(): number | null {
  * inbox itself. Used by every sidebar so the count follows the user into each
  * workspace without each layout fetching it.
  */
-export function FindingsNavLink({ collapsed = false }: { collapsed?: boolean }) {
+export function FindingsNavLink({
+    collapsed = false,
+}: {
+    collapsed?: boolean;
+}) {
     const pathname = usePathname();
     const count = useOpenFindingsCount();
     const isActive = pathname.startsWith(FINDINGS_HREF);
@@ -67,7 +71,7 @@ export function FindingsNavLink({ collapsed = false }: { collapsed?: boolean }) 
                 'relative flex items-center rounded-lg py-2 text-sm font-medium transition-colors',
                 collapsed ? 'justify-center mx-1' : 'gap-3 px-3',
                 isActive
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    ? 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground'
                     : 'text-sidebar-foreground/80 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground',
             )}
         >

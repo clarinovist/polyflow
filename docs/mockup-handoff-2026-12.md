@@ -34,7 +34,7 @@ pengelompokan temuan, tema Fenghuang vs netral.
 | Temuan            | `/findings`                                                         | Judul jumlah temuan; klaim/tunda/buka; varian kelompok per status atau per jenis                                                             | Normal                                   | Batas tunda 14 hari + catatan wajib tetap                                                                                        |
 | HRD & /my         | `/hrd/attendance`, `/hrd/payroll`, `/my`                            | HRD bertab (absensi, borongan, izin, tarif); /my di HP dengan absen, hasil, estimasi gaji                                                    | Kritis (payroll)                         | Estimasi upah dari roll terverifikasi; koreksi absen tercatat audit                                                              |
 
-## Tema warna (belum diterapkan ke aplikasi)
+## Tema warna (token diterapkan 4 Des 2026; lihat DESIGN_SYSTEM.md › Brand Colors)
 
 Mockup memakai tema Fenghuang: sidebar navy (`--brand-navy` lebih gelap), penanda menu aktif emas,
 tombol utama/tautan/tab aktif teal. Status tetap `--kiosk-*`. Menerapkannya ke aplikasi menyentuh

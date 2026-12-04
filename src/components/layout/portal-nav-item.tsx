@@ -79,7 +79,7 @@ function isSubtreeActive(
 
 const accentClasses = {
     primary: {
-        bg: 'bg-sidebar-accent text-sidebar-accent-foreground',
+        bg: 'nav-active-marker bg-sidebar-accent text-sidebar-accent-foreground',
         icon: 'text-sidebar-accent-foreground',
     },
     emerald: {

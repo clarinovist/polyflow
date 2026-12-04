@@ -89,7 +89,7 @@ export function PortalSidebarBase({
     return (
         <>
             {/* Mobile Header */}
-            <header className="lg:hidden fixed top-0 left-0 right-0 z-50 h-16 border-b border-sidebar-border bg-sidebar px-4 flex items-center gap-4">
+            <header className="sidebar-surface lg:hidden fixed top-0 left-0 right-0 z-50 h-16 border-b border-sidebar-border bg-sidebar px-4 flex items-center gap-4">
                 <button
                     onClick={() => setIsMobileOpen(true)}
                     className="p-2 -ml-2 text-muted-foreground hover:text-primary transition-colors"
@@ -117,7 +117,7 @@ export function PortalSidebarBase({
             {/* Sidebar aside */}
             <aside
                 className={cn(
-                    'fixed left-0 top-0 z-50 h-screen border-r border-sidebar-border bg-sidebar transition-all duration-300 lg:translate-x-0',
+                    'sidebar-surface fixed left-0 top-0 z-50 h-screen border-r border-sidebar-border bg-sidebar transition-all duration-300 lg:translate-x-0',
                     effectiveCollapsed ? 'w-16' : 'w-64',
                     isMobileOpen ? 'translate-x-0' : '-translate-x-full',
                 )}
