@@ -41,6 +41,20 @@ export interface InventoryAdjustmentReportDetails {
     events: InventoryAdjustmentReportEvent[];
 }
 
+export interface InventoryAdjustmentReconciliationAccount {
+    accountId: string;
+    accountCode: string;
+    accountName: string;
+    direction: InventoryAdjustmentDirection;
+    eventCount: number;
+    totalAmount: number;
+}
+
+export interface InventoryAdjustmentReconciliation {
+    accounts: InventoryAdjustmentReconciliationAccount[];
+    events: InventoryAdjustmentReportEvent[];
+}
+
 function emptyResult(
     accountId: string,
     direction: InventoryAdjustmentDirection,
@@ -246,5 +260,44 @@ export async function getInventoryAdjustmentReportDetails(
         eventCount: events.length,
         totalAmount: events.reduce((sum, event) => sum + event.amount, 0),
         events,
+    };
+}
+
+/**
+ * Every inventory adjustment event of the period across all gain and loss
+ * adjustment accounts, so surplus and shortage can be netted per product.
+ * Read-only; each account goes through the same per-account query as the details.
+ */
+export async function getInventoryAdjustmentReconciliation(
+    startDate: Date,
+    endDate: Date,
+    tx?: Prisma.TransactionClient,
+): Promise<InventoryAdjustmentReconciliation> {
+    const db = tx ?? prisma;
+    const accounts = await db.account.findMany({
+        where: { code: { in: [...ADJUSTMENT_ACCOUNT_CODES] } },
+        select: { id: true },
+        orderBy: { code: 'asc' },
+    });
+    const details = await Promise.all(
+        accounts.map((account) =>
+            getInventoryAdjustmentReportDetails(
+                account.id,
+                startDate,
+                endDate,
+                tx,
+            ),
+        ),
+    );
+    return {
+        accounts: details.map((detail) => ({
+            accountId: detail.accountId,
+            accountCode: detail.accountCode,
+            accountName: detail.accountName,
+            direction: detail.direction,
+            eventCount: detail.eventCount,
+            totalAmount: detail.totalAmount,
+        })),
+        events: details.flatMap((detail) => detail.events),
     };
 }

@@ -115,6 +115,10 @@ vi.mock('@/services/accounting/inventory-adjustment-report-service', () => ({
         direction: 'GAIN',
         events: [],
     }),
+    getInventoryAdjustmentReconciliation: vi.fn().mockResolvedValue({
+        accounts: [],
+        events: [],
+    }),
 }));
 
 vi.mock('@/services/finance/fixed-asset-service', () => ({
@@ -1245,6 +1249,28 @@ describe('Pass 5: coverage — accounting.ts read/query functions', () => {
         await expectDenied(() =>
             getInventoryAdjustmentReportDetails(
                 'a1',
+                new Date('2026-01-01'),
+                new Date('2026-01-31'),
+            ),
+        );
+    });
+
+    it('getInventoryAdjustmentReconciliation: FINANCE allowed', async () => {
+        setupAuth('FINANCE');
+        const { getInventoryAdjustmentReconciliation } = await import('../accounting');
+        await expectAllowed(() =>
+            getInventoryAdjustmentReconciliation(
+                new Date('2026-01-01'),
+                new Date('2026-01-31'),
+            ),
+        );
+    });
+
+    it('getInventoryAdjustmentReconciliation: SALES denied', async () => {
+        setupAuth('SALES');
+        const { getInventoryAdjustmentReconciliation } = await import('../accounting');
+        await expectDenied(() =>
+            getInventoryAdjustmentReconciliation(
                 new Date('2026-01-01'),
                 new Date('2026-01-31'),
             ),

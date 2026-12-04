@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/core/prisma', () => ({
     prisma: {
-        account: { findUnique: vi.fn() },
+        account: { findUnique: vi.fn(), findMany: vi.fn() },
         journalEntry: { findMany: vi.fn() },
         stockMovement: { findMany: vi.fn() },
         stockOpname: { findMany: vi.fn() },
@@ -10,7 +10,10 @@ vi.mock('@/lib/core/prisma', () => ({
 }));
 
 import { prisma } from '@/lib/core/prisma';
-import { getInventoryAdjustmentReportDetails } from '../inventory-adjustment-report-service';
+import {
+    getInventoryAdjustmentReconciliation,
+    getInventoryAdjustmentReportDetails,
+} from '../inventory-adjustment-report-service';
 
 describe('inventory-adjustment-report-service', () => {
     beforeEach(() => vi.clearAllMocks());
@@ -122,6 +125,98 @@ describe('inventory-adjustment-report-service', () => {
         );
 
         expect(result.events).toEqual([]);
+        expect(prisma.journalEntry.findMany).not.toHaveBeenCalled();
+    });
+
+    it('reconciles every gain and loss adjustment account of the period', async () => {
+        vi.mocked(prisma.account.findMany).mockResolvedValue([
+            { id: 'gain' },
+            { id: 'loss' },
+        ] as never);
+        vi.mocked(prisma.account.findUnique).mockImplementation((async ({
+            where,
+        }: {
+            where: { id: string };
+        }) =>
+            where.id === 'gain'
+                ? { id: 'gain', code: '81100', name: 'Gain', type: 'REVENUE' }
+                : { id: 'loss', code: '91100', name: 'Loss', type: 'EXPENSE' }) as never);
+        vi.mocked(prisma.journalEntry.findMany).mockImplementation((async ({
+            where,
+        }: {
+            where: { lines: { some: { accountId: string } } };
+        }) => {
+            const isGain = where.lines.some.accountId === 'gain';
+            return [
+                {
+                    id: isGain ? 'j-gain' : 'j-loss',
+                    entryNumber: isGain ? 'JE-1' : 'JE-2',
+                    entryDate: new Date('2026-11-10T03:00:00Z'),
+                    createdAt: new Date('2026-11-10T03:00:01Z'),
+                    reference: 'Penyesuaian',
+                    referenceId: isGain ? 'm-gain' : 'm-loss',
+                    createdBy: null,
+                    lines: [
+                        isGain
+                            ? { debit: 0, credit: 3000 }
+                            : { debit: 1000, credit: 0 },
+                    ],
+                },
+            ];
+        }) as never);
+        vi.mocked(prisma.stockMovement.findMany).mockImplementation((async ({
+            where,
+        }: {
+            where: { id: { in: string[] } };
+        }) =>
+            where.id.in.map((id) => ({
+                id,
+                quantity: id === 'm-gain' ? 3 : 1,
+                cost: 1000,
+                reference: null,
+                createdAt: new Date('2026-11-10T03:00:00Z'),
+                productVariantId: 'variant-1',
+                fromLocation: null,
+                toLocation: { name: 'Gudang A' },
+                createdBy: null,
+                productVariant: {
+                    name: 'HD 1',
+                    primaryUnit: 'KG',
+                    product: { name: 'HD' },
+                },
+            }))) as never);
+
+        const result = await getInventoryAdjustmentReconciliation(
+            new Date('2026-11-01T00:00:00+07:00'),
+            new Date('2026-11-30T23:59:59+07:00'),
+        );
+
+        expect(prisma.account.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    code: { in: ['7-103', '81100', '8-203', '91100'] },
+                },
+            }),
+        );
+        expect(result.accounts).toEqual([
+            expect.objectContaining({ accountId: 'gain', direction: 'GAIN', totalAmount: 3000, eventCount: 1 }),
+            expect.objectContaining({ accountId: 'loss', direction: 'LOSS', totalAmount: 1000, eventCount: 1 }),
+        ]);
+        expect(result.events.map((e) => [e.journalId, e.direction, e.amount])).toEqual([
+            ['j-gain', 'GAIN', 3000],
+            ['j-loss', 'LOSS', 1000],
+        ]);
+    });
+
+    it('returns nothing when the tenant has no adjustment accounts', async () => {
+        vi.mocked(prisma.account.findMany).mockResolvedValue([] as never);
+
+        const result = await getInventoryAdjustmentReconciliation(
+            new Date('2026-11-01'),
+            new Date('2026-11-30'),
+        );
+
+        expect(result).toEqual({ accounts: [], events: [] });
         expect(prisma.journalEntry.findMany).not.toHaveBeenCalled();
     });
 });

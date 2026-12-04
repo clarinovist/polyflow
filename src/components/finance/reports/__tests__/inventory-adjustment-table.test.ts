@@ -4,6 +4,9 @@ import {
     INVENTORY_ADJUSTMENT_CSV_HEADERS,
     inventoryAdjustmentCsvFilename,
     inventoryAdjustmentCsvRows,
+    inventoryAdjustmentSortDirection,
+    nextInventoryAdjustmentSortKey,
+    searchInventoryAdjustmentEvents,
     sortInventoryAdjustmentEvents,
 } from '../inventory-adjustment-table';
 
@@ -109,5 +112,47 @@ describe('inventoryAdjustmentCsvFilename', () => {
             .toBe('penyesuaian-stok-rugi_8-203_2026-11-01_sd_2026-11-30.csv');
         expect(inventoryAdjustmentCsvFilename('', 'GAIN', '2026-11-01', '2026-11-30'))
             .toBe('penyesuaian-stok-laba_2026-11-01_sd_2026-11-30.csv');
+    });
+});
+
+describe('descending text and ascending quantity sorts', () => {
+    it('sorts product and location Z–A and quantity smallest first', () => {
+        expect(ids(sortInventoryAdjustmentEvents(events, 'product-desc'))).toEqual(['a', 'c', 'b']);
+        expect(ids(sortInventoryAdjustmentEvents(events, 'location-desc'))).toEqual(['b', 'a', 'c']);
+        expect(ids(sortInventoryAdjustmentEvents(events, 'quantity-asc'))).toEqual(['a', 'c', 'b']);
+    });
+});
+
+describe('column header sorting', () => {
+    it('starts text columns A–Z and number/date columns largest first', () => {
+        expect(nextInventoryAdjustmentSortKey('product', 'date-desc')).toBe('product-asc');
+        expect(nextInventoryAdjustmentSortKey('location', 'date-desc')).toBe('location-asc');
+        expect(nextInventoryAdjustmentSortKey('amount', 'date-desc')).toBe('amount-desc');
+        expect(nextInventoryAdjustmentSortKey('quantity', 'date-desc')).toBe('quantity-desc');
+    });
+
+    it('flips the active column', () => {
+        expect(nextInventoryAdjustmentSortKey('date', 'date-desc')).toBe('date-asc');
+        expect(nextInventoryAdjustmentSortKey('date', 'date-asc')).toBe('date-desc');
+        expect(nextInventoryAdjustmentSortKey('product', 'product-asc')).toBe('product-desc');
+    });
+
+    it('reports the direction only for the active column', () => {
+        expect(inventoryAdjustmentSortDirection('amount', 'amount-asc')).toBe('asc');
+        expect(inventoryAdjustmentSortDirection('date', 'amount-asc')).toBe(false);
+    });
+});
+
+describe('searchInventoryAdjustmentEvents', () => {
+    it('matches product, location and source case-insensitively', () => {
+        expect(ids(searchInventoryAdjustmentEvents(events, 'TALI'))).toEqual(['a']);
+        expect(ids(searchInventoryAdjustmentEvents(events, 'gudang a'))).toEqual(['c']);
+        expect(ids(searchInventoryAdjustmentEvents(events, 'opn-001'))).toEqual(['a', 'b', 'c']);
+    });
+
+    it('returns a copy of everything for a blank query', () => {
+        const result = searchInventoryAdjustmentEvents(events, '   ');
+        expect(ids(result)).toEqual(['a', 'b', 'c']);
+        expect(result).not.toBe(events);
     });
 });

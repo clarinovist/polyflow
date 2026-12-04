@@ -1,10 +1,12 @@
 'use server';
 
 import { withTenant } from '@/lib/core/tenant';
+import { AccountingService } from '@/services/accounting/accounting-service';
 import {
-    AccountingService,
-    } from '@/services/accounting/accounting-service';
-import { requireFinanceAccess, requireFinanceMutation, requireFinanceApprover } from '@/lib/auth/finance-access';
+    requireFinanceAccess,
+    requireFinanceMutation,
+    requireFinanceApprover,
+} from '@/lib/auth/finance-access';
 import { serializeData } from '@/lib/utils/utils';
 import { revalidatePath } from 'next/cache';
 import { AccountType, AccountCategory } from '@prisma/client';
@@ -19,6 +21,7 @@ import {
 import { FixedAssetService } from '@/services/finance/fixed-asset-service';
 import { BudgetService } from '@/services/finance/budget-service';
 import {
+    getInventoryAdjustmentReconciliation as getInventoryAdjustmentReconciliationService,
     getInventoryAdjustmentReportDetails as getInventoryAdjustmentReportDetailsService,
 } from '@/services/accounting/inventory-adjustment-report-service';
 import type { FinanceLedgerQueryInput } from '@/services/business-query/finance-ledger-query';
@@ -122,6 +125,22 @@ export const getInventoryAdjustmentReportDetails = withTenant(
             await requireFinanceAccess();
             const data = await getInventoryAdjustmentReportDetailsService(
                 accountId,
+                new Date(startDate),
+                new Date(endDate),
+            );
+            return serializeData(data);
+        });
+    },
+);
+
+export const getInventoryAdjustmentReconciliation = withTenant(
+    async function getInventoryAdjustmentReconciliation(
+        startDate: Date,
+        endDate: Date,
+    ) {
+        return safeAction(async () => {
+            await requireFinanceAccess();
+            const data = await getInventoryAdjustmentReconciliationService(
                 new Date(startDate),
                 new Date(endDate),
             );

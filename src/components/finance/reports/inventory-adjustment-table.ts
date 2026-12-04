@@ -7,21 +7,11 @@ export type InventoryAdjustmentSortKey =
     | 'amount-desc'
     | 'amount-asc'
     | 'quantity-desc'
+    | 'quantity-asc'
     | 'product-asc'
-    | 'location-asc';
-
-export const INVENTORY_ADJUSTMENT_SORT_OPTIONS: ReadonlyArray<{
-    value: InventoryAdjustmentSortKey;
-    label: string;
-}> = [
-    { value: 'date-desc', label: 'Tanggal terbaru' },
-    { value: 'date-asc', label: 'Tanggal terlama' },
-    { value: 'amount-desc', label: 'Nominal terbesar' },
-    { value: 'amount-asc', label: 'Nominal terkecil' },
-    { value: 'quantity-desc', label: 'Qty terbesar' },
-    { value: 'product-asc', label: 'Produk A–Z' },
-    { value: 'location-asc', label: 'Lokasi A–Z' },
-];
+    | 'product-desc'
+    | 'location-asc'
+    | 'location-desc';
 
 type Comparator = (
     a: InventoryAdjustmentReportEvent,
@@ -35,19 +25,77 @@ const byDateDesc: Comparator = (a, b) =>
     byText(b.effectiveDate, a.effectiveDate) ||
     byText(b.recordedAt, a.recordedAt);
 
+const byProductName: Comparator = (a, b) =>
+    byText(a.productName, b.productName) ||
+    byText(a.variantName, b.variantName);
+
 const COMPARATORS: Record<InventoryAdjustmentSortKey, Comparator> = {
     'date-desc': byDateDesc,
     'date-asc': (a, b) => byDateDesc(b, a),
     'amount-desc': (a, b) => b.amount - a.amount || byDateDesc(a, b),
     'amount-asc': (a, b) => a.amount - b.amount || byDateDesc(a, b),
     'quantity-desc': (a, b) => b.quantity - a.quantity || byDateDesc(a, b),
-    'product-asc': (a, b) =>
-        byText(a.productName, b.productName) ||
-        byText(a.variantName, b.variantName) ||
-        byDateDesc(a, b),
+    'quantity-asc': (a, b) => a.quantity - b.quantity || byDateDesc(a, b),
+    'product-asc': (a, b) => byProductName(a, b) || byDateDesc(a, b),
+    'product-desc': (a, b) => byProductName(b, a) || byDateDesc(a, b),
     'location-asc': (a, b) =>
         byText(a.locationName, b.locationName) || byDateDesc(a, b),
+    'location-desc': (a, b) =>
+        byText(b.locationName, a.locationName) || byDateDesc(a, b),
 };
+
+export type InventoryAdjustmentSortColumn =
+    | 'date'
+    | 'product'
+    | 'location'
+    | 'quantity'
+    | 'amount';
+
+/** The sort key a column header applies: its first direction, or the flip of the active one. */
+export function nextInventoryAdjustmentSortKey(
+    column: InventoryAdjustmentSortColumn,
+    current: InventoryAdjustmentSortKey,
+): InventoryAdjustmentSortKey {
+    const firstDirection =
+        column === 'product' || column === 'location' ? 'asc' : 'desc';
+    const active = inventoryAdjustmentSortDirection(column, current);
+    const direction = active
+        ? active === 'asc'
+            ? 'desc'
+            : 'asc'
+        : firstDirection;
+    return `${column}-${direction}` as InventoryAdjustmentSortKey;
+}
+
+/** The direction a column header shows for the active sort key, or false. */
+export function inventoryAdjustmentSortDirection(
+    column: InventoryAdjustmentSortColumn,
+    current: InventoryAdjustmentSortKey,
+): 'asc' | 'desc' | false {
+    const [keyColumn, direction] = current.split('-') as [
+        string,
+        'asc' | 'desc',
+    ];
+    return keyColumn === column ? direction : false;
+}
+
+/** Case-insensitive match on product, variant, location, source and journal number. */
+export function searchInventoryAdjustmentEvents(
+    events: readonly InventoryAdjustmentReportEvent[],
+    query: string,
+): InventoryAdjustmentReportEvent[] {
+    const needle = query.trim().toLocaleLowerCase('id');
+    if (!needle) return [...events];
+    return events.filter((event) =>
+        [
+            event.productName,
+            event.variantName,
+            event.locationName,
+            event.sourceLabel,
+            event.journalNumber,
+        ].some((field) => field.toLocaleLowerCase('id').includes(needle)),
+    );
+}
 
 /** Returns a new sorted array; the input is left untouched. */
 export function sortInventoryAdjustmentEvents(
