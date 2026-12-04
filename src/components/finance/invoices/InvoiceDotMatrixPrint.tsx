@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import { getCompanyConfig, type CompanyConfig } from '@/lib/config/company';
 import { terbilang } from '@/lib/utils/terbilang';
-import { formatQuantity, sumQuantities } from '@/lib/utils/utils';
+import { formatQuantityExact, sumQuantities } from '@/lib/utils/utils';
 import { buildDotMatrixPrintCss } from '@/lib/printing/dot-matrix-print-css';
 import { InvoiceStatus } from '@prisma/client';
 import {
@@ -273,7 +273,7 @@ export function InvoiceDotMatrixPrint({
                             return (
                                 <tr key={item.id || idx}>
                                     <td className="col-name">{productName}</td>
-                                    <td className="col-qty">{formatQuantity(qty)}</td>
+                                    <td className="col-qty">{formatQuantityExact(qty)}</td>
                                     <td className="col-unit">{unit}</td>
                                     <td className="col-price">
                                         {formatNumberWithDots(unitPrice)}
@@ -304,7 +304,7 @@ export function InvoiceDotMatrixPrint({
                                 TOTAL :
                             </td>
                             <td className="col-qty">
-                                {totalQty === null ? '—' : formatQuantity(totalQty)}
+                                {totalQty === null ? '—' : formatQuantityExact(totalQty)}
                             </td>
                             <td colSpan={4}></td>
                         </tr>

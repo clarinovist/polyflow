@@ -113,6 +113,18 @@ export function formatQuantity(value: number | null | undefined): string {
     }).format(normalized);
 }
 
+/**
+ * Full stored precision (up to 4 decimals) for printed documents such as
+ * invoices and delivery notes, where qty × price must reconcile on paper.
+ */
+export function formatQuantityExact(value: number | null | undefined): string {
+    if (value === null || value === undefined) return '-';
+    return new Intl.NumberFormat('id-ID', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: QUANTITY_FRACTION_DIGITS,
+    }).format(normalizeQuantity(value));
+}
+
 export { serializeData } from '@/lib/serialization/server-to-client';
 
 /**

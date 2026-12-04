@@ -3,7 +3,7 @@
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import { getCompanyConfig, type CompanyConfig } from '@/lib/config/company';
-import { formatQuantity, sumQuantities } from '@/lib/utils/utils';
+import { formatQuantityExact, sumQuantities } from '@/lib/utils/utils';
 import { buildDotMatrixPrintCss } from '@/lib/printing/dot-matrix-print-css';
 
 type DeliveryItem = {
@@ -196,7 +196,7 @@ export function SuratJalanDotMatrixPrint({
                                 <tr key={item.id || idx}>
                                     <td className="col-name">{productName}</td>
                                     <td className="col-qty">
-                                        {formatQuantity(qty)}
+                                        {formatQuantityExact(qty)}
                                     </td>
                                     <td className="col-unit">{unit}</td>
                                     <td className="col-note">
@@ -224,7 +224,7 @@ export function SuratJalanDotMatrixPrint({
                                 TOTAL :
                             </td>
                             <td className="col-qty">
-                                {formatQuantity(totalQty)}
+                                {formatQuantityExact(totalQty)}
                             </td>
                             <td colSpan={2}></td>
                         </tr>

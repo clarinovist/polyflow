@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuantity } from '../utils';
+import { formatQuantity, formatQuantityExact } from '../utils';
 
 describe('formatQuantity display precision', () => {
     it('shows at most two decimals for normal quantities', () => {
@@ -27,5 +27,15 @@ describe('formatQuantity display precision', () => {
     it('drops floating point noise before formatting', () => {
         expect(formatQuantity(66.85079999999999)).toBe('66,85');
         expect(formatQuantity(0.1 + 0.2)).toBe('0,3');
+    });
+});
+
+describe('formatQuantityExact for printed documents', () => {
+    it('keeps up to four decimals so printed qty × price reconciles', () => {
+        expect(formatQuantityExact(66.8508)).toBe('66,8508');
+        expect(formatQuantityExact(360.2648)).toBe('360,2648');
+        expect(formatQuantityExact(2.5)).toBe('2,5');
+        expect(formatQuantityExact(66.85079999999999)).toBe('66,8508');
+        expect(formatQuantityExact(null)).toBe('-');
     });
 });
