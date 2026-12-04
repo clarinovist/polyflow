@@ -26,6 +26,9 @@ export default defineConfig({
     test: {
         environment: 'node',
         globals: true,
+        // Local runs stay light on a shared dev machine (max 4 workers, see
+        // resource rules); CI keeps Vitest's default so sharded gates are unchanged.
+        ...(process.env.CI ? {} : { maxWorkers: 4 }),
         // Force test build of React et al. If the ambient shell exports
         // NODE_ENV=production, React loads its production bundle which does not
         // export `act` and every component test fails with
