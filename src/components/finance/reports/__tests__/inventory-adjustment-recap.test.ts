@@ -17,6 +17,9 @@ import {
     nextInventoryAdjustmentRecapSort,
     sortInventoryAdjustmentRecap,
     summarizeInventoryAdjustmentRecap,
+    summarizeInventoryAdjustmentRecapByUnit,
+    listInventoryAdjustmentUnits,
+    formatOffsetPercent,
 } from '../inventory-adjustment-recap';
 
 function event(
@@ -212,7 +215,7 @@ describe('recap CSV', () => {
 
         expect(rows).toHaveLength(4);
         expect(rows.every((row) => row.length === INVENTORY_ADJUSTMENT_RECAP_CSV_HEADERS.length)).toBe(true);
-        expect(biji).toEqual(['Biji', 'Biji HD', 'KG', 1, 3, -2, '100', '300', '-200', 2, 'Naik-turun', 'Ya', 'Gudang A', 'Gudang B']);
+        expect(biji).toEqual(['Biji', 'Biji HD', 'KG', 1, 3, -2, '100', '300', '-200', 2, 'Naik-turun', '33%', '', 'Ya', 'Gudang A', 'Gudang B']);
     });
 
     it('names the file by period', () => {
@@ -239,5 +242,78 @@ describe('inventory adjustment format helpers', () => {
         expect(sourceHref('STOCK_OPNAME', 'o1')).toBe('/warehouse/opname/o1');
         expect(sourceHref('STOCK_ADJUSTMENT', null)).toBe('/warehouse/inventory/history');
         expect(stockCardHref('v1', '2026-11-10')).toBe('/warehouse/inventory/v1?tab=ledger&startDate=2026-11-10&endDate=2026-11-10');
+    });
+});
+
+describe('qty-based analysis', () => {
+    const recapOf = (list: InventoryAdjustmentReportEvent[]) => buildInventoryAdjustmentRecap(list)[0];
+
+    it('measures how much surplus and shortage cancel out by qty', () => {
+        expect(byId(buildInventoryAdjustmentRecap(events)).v1.qtyOffsetRatio).toBe(0.9861);
+        expect(byId(buildInventoryAdjustmentRecap(events)).v2.qtyOffsetRatio).toBe(0);
+        expect(formatOffsetPercent(0.9861)).toBe('99%');
+        expect(formatOffsetPercent(0)).toBe('0%');
+    });
+
+    it('flags value ≠ qty when qty is balanced but rupiah is not', () => {
+        const row = recapOf([
+            event({ journalId: 'x', direction: 'GAIN', quantity: 100, amount: 500_000 }),
+            event({ journalId: 'y', direction: 'LOSS', quantity: 100, amount: 1_500_000 }),
+        ]);
+        expect(row).toMatchObject({ qtyNet: 0, amountNet: -1_000_000, qtyOffsetRatio: 1, isValueMismatch: true });
+    });
+
+    it('flags value ≠ qty when qty and rupiah point in opposite directions', () => {
+        const row = recapOf([
+            event({ journalId: 'x', direction: 'GAIN', quantity: 10, amount: 1_000 }),
+            event({ journalId: 'y', direction: 'LOSS', quantity: 4, amount: 5_000 }),
+        ]);
+        expect(row).toMatchObject({ qtyNet: 6, amountNet: -4_000, isValueMismatch: true });
+    });
+
+    it('does not flag consistent valuation or single-direction products', () => {
+        expect(byId(buildInventoryAdjustmentRecap(events)).v1.isValueMismatch).toBe(false);
+        expect(byId(buildInventoryAdjustmentRecap(events)).v4.isValueMismatch).toBe(false);
+        const lossOnly = recapOf([
+            event({ journalId: 'x', direction: 'LOSS', quantity: 4, amount: 5_000 }),
+        ]);
+        expect(lossOnly.isValueMismatch).toBe(false);
+        // balanced qty, rupiah within 80%: just rounding of cost, not a mismatch
+        const close = recapOf([
+            event({ journalId: 'x', direction: 'GAIN', quantity: 100, amount: 900 }),
+            event({ journalId: 'y', direction: 'LOSS', quantity: 100, amount: 1_000 }),
+        ]);
+        expect(close.isValueMismatch).toBe(false);
+    });
+
+    it('counts value mismatches and filters them', () => {
+        const rows = buildInventoryAdjustmentRecap([
+            ...events,
+            event({ journalId: 'm1', productVariantId: 'v9', productName: 'Mis', variantName: 'Mis', direction: 'GAIN', quantity: 50, amount: 100 }),
+            event({ journalId: 'm2', productVariantId: 'v9', productName: 'Mis', variantName: 'Mis', direction: 'LOSS', quantity: 50, amount: 1_000 }),
+        ]);
+        expect(summarizeInventoryAdjustmentRecap(rows).valueMismatchCount).toBe(1);
+        expect(filterInventoryAdjustmentRecap(rows, 'VALUE_MISMATCH').map((r) => r.productVariantId)).toEqual(['v9']);
+    });
+
+    it('summarizes qty per unit without mixing units', () => {
+        const rows = buildInventoryAdjustmentRecap(events);
+        expect(listInventoryAdjustmentUnits(rows)).toEqual(['KARTON', 'KG']);
+        expect(summarizeInventoryAdjustmentRecapByUnit(rows)).toEqual([
+            { unit: 'KARTON', qtyGain: 26, qtyLoss: 0, qtyNet: 26, productCount: 1 },
+            { unit: 'KG', qtyGain: 361, qtyLoss: 362, qtyNet: -1, productCount: 3 },
+        ]);
+    });
+
+    it('filters by unit and sorts by qty columns', () => {
+        const rows = buildInventoryAdjustmentRecap(events);
+        expect(filterInventoryAdjustmentRecap(rows, 'ALL', '', 'KARTON').map((r) => r.productVariantId)).toEqual(['v2']);
+        expect(filterInventoryAdjustmentRecap(rows, 'ALL', '', 'KG')).toHaveLength(3);
+        const order = (column: 'qtyGain' | 'qtyLoss' | 'qtyNet' | 'qtyOffset') =>
+            sortInventoryAdjustmentRecap(rows, { column, direction: 'desc' }).map((r) => r.productVariantId);
+        expect(order('qtyGain')).toEqual(['v1', 'v2', 'v4', 'v3']);
+        expect(order('qtyLoss')).toEqual(['v1', 'v3', 'v4', 'v2']);
+        expect(order('qtyNet')).toEqual(['v2', 'v1', 'v4', 'v3']);
+        expect(order('qtyOffset')).toEqual(['v1', 'v4', 'v2', 'v3']);
     });
 });

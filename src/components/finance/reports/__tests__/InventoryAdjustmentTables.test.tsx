@@ -55,9 +55,12 @@ const events = [
     event({ journalId: 'c', productVariantId: 'v2', productName: 'Karung', variantName: 'Karung', direction: 'LOSS', quantity: 1, amount: 9000, effectiveDate: '2026-11-04', sourceType: 'STOCK_ADJUSTMENT', sourceId: null, sourceLabel: 'ADJ-1', systemQuantity: null, countedQuantity: null }),
 ];
 
-// rowgroups: [thead, tbody, tfoot?] — read only the body rows
+// The main table is the one without an aria-label (the per-unit summary has one);
+// rowgroups: [thead, tbody, tfoot?] — read only the body rows.
+const mainTable = () =>
+    screen.getAllByRole('table').find((table) => !table.getAttribute('aria-label'))!;
 const bodyRows = () =>
-    within(screen.getAllByRole('rowgroup')[1]).getAllByRole('row');
+    within(within(mainTable()).getAllByRole('rowgroup')[1]).getAllByRole('row');
 const productOrder = () =>
     bodyRows()
         .map((row) => within(row).queryAllByRole('cell')[1]?.textContent ?? '')
@@ -187,5 +190,37 @@ describe('InventoryAdjustmentProductRecap', () => {
             />,
         );
         expect(mockReconciliation).toHaveBeenCalledTimes(1);
+    });
+    it('analyses by qty: unit filter, offset column and value ≠ qty filter', async () => {
+        mockReconciliation.mockResolvedValue({
+            success: true,
+            data: {
+                accounts: [],
+                events: [
+                    ...events,
+                    event({ journalId: 'k1', productVariantId: 'v3', productName: 'Roll', variantName: 'Roll', unit: 'KARTON', direction: 'GAIN', quantity: 10, amount: 1000 }),
+                    event({ journalId: 'k2', productVariantId: 'v3', productName: 'Roll', variantName: 'Roll', unit: 'KARTON', direction: 'LOSS', quantity: 10, amount: 9000 }),
+                ],
+            },
+        });
+        render(<InventoryAdjustmentProductRecap startDate={period[0]} endDate={period[1]} />);
+        await screen.findByText('3 produk · 5 kejadian');
+
+        expect(screen.getByRole('table', { name: 'Ringkasan qty per satuan' })).toBeTruthy();
+        expect(screen.getByText('1 di antaranya nilai ≠ qty')).toBeTruthy();
+        expect(screen.getByText('100%')).toBeTruthy();
+        expect(screen.getByText('40%')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Nilai ≠ qty (1)' }));
+        const names = () => bodyRows().map((row) => within(row).queryAllByRole('cell')[1]?.textContent ?? '');
+        expect(names()).toEqual(['Roll']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Semua (3)' }));
+        fireEvent.change(screen.getByRole('combobox', { name: 'Satuan' }), { target: { value: 'KG' } });
+        expect(names()).toHaveLength(2);
+        expect(screen.getByRole('button', { name: 'Semua (2)' })).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: /Urutkan berdasarkan Qty kurang/ }));
+        expect(names()[0]).toContain('Sedotan');
     });
 });

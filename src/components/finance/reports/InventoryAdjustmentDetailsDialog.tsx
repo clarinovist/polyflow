@@ -191,7 +191,7 @@ export function InventoryAdjustmentDetailsDialog({
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="max-h-[92dvh] gap-0 overflow-hidden p-0 sm:max-w-6xl">
+            <DialogContent className="max-h-[92dvh] grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden p-0 sm:max-w-6xl">
                 <DialogHeader className="border-b px-5 py-5 pr-12 sm:px-6">
                     <div className="flex items-start gap-3">
                         <div
@@ -221,7 +221,7 @@ export function InventoryAdjustmentDetailsDialog({
                 <Tabs
                     value={tab}
                     onValueChange={(value) => setTab(value as DialogTab)}
-                    className="flex min-h-0 flex-col"
+                    className="flex min-h-0 min-w-0 flex-col"
                 >
                     <div className="border-b px-5 pt-3 pb-3 sm:px-6">
                         <TabsList>
@@ -233,7 +233,7 @@ export function InventoryAdjustmentDetailsDialog({
                             </TabsTrigger>
                         </TabsList>
                     </div>
-                    <div className="max-h-[calc(92dvh-12rem)] overflow-y-auto px-5 py-5 sm:px-6">
+                    <div className="max-h-[calc(92dvh-12rem)] min-w-0 overflow-y-auto px-5 py-5 sm:px-6">
                         <TabsContent value="events" className="mt-0">
                             <EventsTab
                                 details={details}

@@ -1,18 +1,17 @@
 'use client';
 
-import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
     ChevronDown,
     ChevronRight,
     Download,
-    ExternalLink,
     LoaderCircle,
 } from 'lucide-react';
 import { getInventoryAdjustmentReconciliation } from '@/actions/finance/accounting';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { SortableTableHead } from '@/components/ui/sortable-table-head';
 import {
     Table,
@@ -26,13 +25,15 @@ import { downloadCsv } from '@/lib/utils/csv-export';
 import { toBusinessDateString } from '@/lib/utils/timezone';
 import { formatQuantity, formatRupiah } from '@/lib/utils/utils';
 import type { InventoryAdjustmentReconciliation } from '@/services/accounting/inventory-adjustment-report-service';
+import { InventoryAdjustmentRecapSummaryPanel } from './InventoryAdjustmentRecapSummary';
+import { InventoryAdjustmentSourceLink } from './InventoryAdjustmentSourceLink';
 import {
     formatSignedQuantity,
     formatSignedRupiah,
     signedToneClass,
-    sourceHref,
 } from './inventory-adjustment-format';
 import {
+    ALL_UNITS,
     DEFAULT_RECAP_SORT,
     INVENTORY_ADJUSTMENT_PATTERN_LABELS,
     INVENTORY_ADJUSTMENT_RECAP_CSV_HEADERS,
@@ -42,14 +43,17 @@ import {
     type InventoryAdjustmentRecapSortColumn,
     buildInventoryAdjustmentRecap,
     filterInventoryAdjustmentRecap,
+    formatOffsetPercent,
     inventoryAdjustmentRecapCsvFilename,
     inventoryAdjustmentRecapCsvRows,
+    listInventoryAdjustmentUnits,
     nextInventoryAdjustmentRecapSort,
     sortInventoryAdjustmentRecap,
     summarizeInventoryAdjustmentRecap,
+    summarizeInventoryAdjustmentRecapByUnit,
 } from './inventory-adjustment-recap';
 
-const COLUMN_COUNT = 10;
+const COLUMN_COUNT = 11;
 
 const FILTERS: ReadonlyArray<{
     value: InventoryAdjustmentRecapFilter;
@@ -57,35 +61,17 @@ const FILTERS: ReadonlyArray<{
 }> = [
     { value: 'ALL', label: 'Semua' },
     { value: 'MIXED', label: 'Naik-turun' },
+    { value: 'VALUE_MISMATCH', label: 'Nilai ≠ qty' },
     { value: 'NET_LOSS', label: 'Kurang bersih' },
     { value: 'NET_GAIN', label: 'Lebih bersih' },
 ];
 
+const VALUE_MISMATCH_HINT =
+    'Arah atau keseimbangan qty berbeda dengan nilai rupiah: selisih lebih dan kurang dinilai dengan unit cost yang berbeda.';
+
 interface InventoryAdjustmentProductRecapProps {
     startDate: Date;
     endDate: Date;
-}
-
-function SummaryCard({
-    label,
-    value,
-    tone,
-    hint,
-}: {
-    label: string;
-    value: string;
-    tone?: string;
-    hint?: string;
-}) {
-    return (
-        <div className="rounded-lg border bg-muted/20 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {label}
-            </p>
-            <p className={`mt-1 text-lg font-bold ${tone ?? ''}`}>{value}</p>
-            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-        </div>
-    );
 }
 
 function PatternBadges({ row }: { row: InventoryAdjustmentProductRecap }) {
@@ -100,6 +86,15 @@ function PatternBadges({ row }: { row: InventoryAdjustmentProductRecap }) {
             <Badge variant="outline" className={tone}>
                 {INVENTORY_ADJUSTMENT_PATTERN_LABELS[row.pattern]}
             </Badge>
+            {row.isValueMismatch && (
+                <Badge
+                    variant="outline"
+                    className="border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                    title={VALUE_MISMATCH_HINT}
+                >
+                    Nilai ≠ qty
+                </Badge>
+            )}
             {row.isCrossLocation && (
                 <Badge
                     variant="outline"
@@ -127,6 +122,9 @@ function RecapEventsRow({ row }: { row: InventoryAdjustmentProductRecap }) {
                             </th>
                             <th className="py-1 text-right font-medium">Qty</th>
                             <th className="py-1 text-right font-medium">
+                                Unit cost
+                            </th>
+                            <th className="py-1 text-right font-medium">
                                 Nominal
                             </th>
                             <th className="py-1 pl-4 text-left font-medium">
@@ -153,6 +151,11 @@ function RecapEventsRow({ row }: { row: InventoryAdjustmentProductRecap }) {
                                             event.unit,
                                         )}
                                     </td>
+                                    <td className="py-1 text-right font-mono">
+                                        {event.unitCost == null
+                                            ? '—'
+                                            : formatRupiah(event.unitCost)}
+                                    </td>
                                     <td
                                         className={`py-1 text-right font-mono ${signedToneClass(sign)}`}
                                     >
@@ -161,16 +164,9 @@ function RecapEventsRow({ row }: { row: InventoryAdjustmentProductRecap }) {
                                         )}
                                     </td>
                                     <td className="py-1 pl-4">
-                                        <Link
-                                            href={sourceHref(
-                                                event.sourceType,
-                                                event.sourceId,
-                                            )}
-                                            className="inline-flex items-center gap-1 text-primary hover:underline"
-                                        >
-                                            {event.sourceLabel}
-                                            <ExternalLink className="h-3 w-3" />
-                                        </Link>
+                                        <InventoryAdjustmentSourceLink
+                                            event={event}
+                                        />
                                     </td>
                                 </tr>
                             );
@@ -233,6 +229,11 @@ function RecapRow({
                 {formatSignedQuantity(row.qtyNet, row.unit)}
             </TableCell>
             <TableCell className="whitespace-nowrap text-right font-mono">
+                {row.pattern === 'MIXED'
+                    ? formatOffsetPercent(row.qtyOffsetRatio)
+                    : '—'}
+            </TableCell>
+            <TableCell className="whitespace-nowrap text-right font-mono">
                 {row.amountGain ? formatRupiah(row.amountGain) : '—'}
             </TableCell>
             <TableCell className="whitespace-nowrap text-right font-mono">
@@ -291,12 +292,88 @@ function useReconciliation(startDate: Date, endDate: Date) {
     return { data, loading, error };
 }
 
+function RecapToolbar({
+    filter,
+    onFilter,
+    countFor,
+    units,
+    unit,
+    onUnit,
+    query,
+    onQuery,
+    onDownload,
+}: {
+    filter: InventoryAdjustmentRecapFilter;
+    onFilter: (value: InventoryAdjustmentRecapFilter) => void;
+    countFor: (value: InventoryAdjustmentRecapFilter) => number;
+    units: readonly string[];
+    unit: string;
+    onUnit: (value: string) => void;
+    query: string;
+    onQuery: (value: string) => void;
+    onDownload: () => void;
+}) {
+    return (
+        <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
+            <div
+                role="group"
+                aria-label="Saring produk"
+                className="flex flex-wrap gap-2"
+            >
+                {FILTERS.map((option) => (
+                    <Button
+                        key={option.value}
+                        size="sm"
+                        variant={
+                            filter === option.value ? 'default' : 'outline'
+                        }
+                        aria-pressed={filter === option.value}
+                        onClick={() => onFilter(option.value)}
+                    >
+                        {option.label} ({countFor(option.value)})
+                    </Button>
+                ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+                {units.length > 1 && (
+                    <NativeSelect
+                        aria-label="Satuan"
+                        className="w-auto"
+                        value={unit}
+                        onChange={(e) => onUnit(e.target.value)}
+                    >
+                        <option value={ALL_UNITS}>Semua satuan</option>
+                        {units.map((value) => (
+                            <option key={value} value={value}>
+                                {value}
+                            </option>
+                        ))}
+                    </NativeSelect>
+                )}
+                <Input
+                    type="search"
+                    aria-label="Cari produk"
+                    placeholder="Cari produk…"
+                    className="w-auto sm:w-56"
+                    value={query}
+                    onChange={(e) => onQuery(e.target.value)}
+                />
+                <Button variant="outline" size="sm" onClick={onDownload}>
+                    <Download className="h-4 w-4" />
+                    Unduh CSV
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 export function InventoryAdjustmentProductRecap({
     startDate,
     endDate,
 }: InventoryAdjustmentProductRecapProps) {
     const { data, loading, error } = useReconciliation(startDate, endDate);
     const [filter, setFilter] = useState<InventoryAdjustmentRecapFilter>('ALL');
+    const [unit, setUnit] = useState<string>(ALL_UNITS);
     const [query, setQuery] = useState('');
     const [sort, setSort] =
         useState<InventoryAdjustmentRecapSort>(DEFAULT_RECAP_SORT);
@@ -310,13 +387,18 @@ export function InventoryAdjustmentProductRecap({
         () => summarizeInventoryAdjustmentRecap(rows),
         [rows],
     );
+    const unitSummary = useMemo(
+        () => summarizeInventoryAdjustmentRecapByUnit(rows),
+        [rows],
+    );
+    const units = useMemo(() => listInventoryAdjustmentUnits(rows), [rows]);
     const visibleRows = useMemo(
         () =>
             sortInventoryAdjustmentRecap(
-                filterInventoryAdjustmentRecap(rows, filter, query),
+                filterInventoryAdjustmentRecap(rows, filter, query, unit),
                 sort,
             ),
-        [rows, filter, query, sort],
+        [rows, filter, query, unit, sort],
     );
 
     if (loading) {
@@ -341,9 +423,6 @@ export function InventoryAdjustmentProductRecap({
             </div>
         );
     }
-
-    const countFor = (value: InventoryAdjustmentRecapFilter) =>
-        filterInventoryAdjustmentRecap(rows, value).length;
 
     const sortHead = (
         column: InventoryAdjustmentRecapSortColumn,
@@ -375,93 +454,26 @@ export function InventoryAdjustmentProductRecap({
         );
 
     return (
-        <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <SummaryCard
-                    label="Selisih lebih"
-                    value={formatRupiah(summary.totalGain)}
-                    tone="text-emerald-600"
-                />
-                <SummaryCard
-                    label="Selisih kurang"
-                    value={formatRupiah(summary.totalLoss)}
-                    tone="text-red-600"
-                />
-                <SummaryCard
-                    label="Bersih ke laba"
-                    value={formatSignedRupiah(summary.net)}
-                    tone={signedToneClass(summary.net)}
-                    hint={`${summary.productCount} produk · ${summary.eventCount} kejadian`}
-                />
-                <SummaryCard
-                    label="Produk naik-turun"
-                    value={`${summary.mixedCount} produk`}
-                    tone={summary.mixedCount > 0 ? 'text-amber-600' : undefined}
-                    hint="Lebih dan kurang di periode ini"
-                />
-            </div>
-            {summary.topContributor && (
-                <p className="text-sm text-muted-foreground">
-                    Penyumbang bersih terbesar:{' '}
-                    <span className="font-medium text-foreground">
-                        {summary.topContributor.productName}
-                        {summary.topContributor.variantName !==
-                            summary.topContributor.productName &&
-                            ` · ${summary.topContributor.variantName}`}
-                    </span>{' '}
-                    (
-                    <span
-                        className={signedToneClass(
-                            summary.topContributor.amountNet,
-                        )}
-                    >
-                        {formatSignedRupiah(summary.topContributor.amountNet)}
-                    </span>
-                    )
-                </p>
-            )}
+        <div className="min-w-0 space-y-4">
+            <InventoryAdjustmentRecapSummaryPanel
+                summary={summary}
+                units={unitSummary}
+            />
+            <RecapToolbar
+                filter={filter}
+                onFilter={setFilter}
+                countFor={(value) =>
+                    filterInventoryAdjustmentRecap(rows, value, '', unit).length
+                }
+                units={units}
+                unit={unit}
+                onUnit={setUnit}
+                query={query}
+                onQuery={setQuery}
+                onDownload={handleDownload}
+            />
 
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-                <div
-                    role="group"
-                    aria-label="Saring produk"
-                    className="flex flex-wrap gap-2"
-                >
-                    {FILTERS.map((option) => (
-                        <Button
-                            key={option.value}
-                            size="sm"
-                            variant={
-                                filter === option.value ? 'default' : 'outline'
-                            }
-                            aria-pressed={filter === option.value}
-                            onClick={() => setFilter(option.value)}
-                        >
-                            {option.label} ({countFor(option.value)})
-                        </Button>
-                    ))}
-                </div>
-                <div className="flex gap-2">
-                    <Input
-                        type="search"
-                        aria-label="Cari produk"
-                        placeholder="Cari produk…"
-                        className="lg:w-56"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                    />
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleDownload}
-                    >
-                        <Download className="h-4 w-4" />
-                        Unduh CSV
-                    </Button>
-                </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="min-w-0 rounded-lg border">
                 <Table>
                     <TableHeader>
                         <TableRow>
@@ -469,15 +481,10 @@ export function InventoryAdjustmentProductRecap({
                                 <span className="sr-only">Kejadian</span>
                             </TableHead>
                             {sortHead('product', 'Produk', '')}
-                            <TableHead className="text-right">
-                                Qty lebih
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Qty kurang
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Qty bersih
-                            </TableHead>
+                            {sortHead('qtyGain', 'Qty lebih')}
+                            {sortHead('qtyLoss', 'Qty kurang')}
+                            {sortHead('qtyNet', 'Qty bersih')}
+                            {sortHead('qtyOffset', 'Saling tutup')}
                             {sortHead('amountGain', 'Rp lebih')}
                             {sortHead('amountLoss', 'Rp kurang')}
                             {sortHead('amountNet', 'Rp bersih')}
@@ -524,7 +531,9 @@ export function InventoryAdjustmentProductRecap({
                 {sort.column === 'impact'
                     ? 'Diurutkan dari dampak bersih terbesar (lebih maupun kurang). '
                     : ''}
-                Qty tidak dijumlahkan lintas produk karena satuannya berbeda.
+                “Saling tutup” = qty yang lebih kecil dibagi yang lebih besar;
+                mendekati 100% berarti fisiknya hampir impas (kemungkinan salah
+                hitung/catat). Urutkan qty per satuan agar adil.
             </p>
         </div>
     );

@@ -139,6 +139,8 @@ describe('income statement adjustment disclosure', () => {
             ),
         );
         expect(await screen.findByText('Gudang Bahan Baku')).toBeTruthy();
+        // Grid track must be allowed to shrink, otherwise the wide table is clipped instead of scrolling.
+        expect(screen.getByRole('dialog').className).toContain('grid-cols-[minmax(0,1fr)]');
         expect(screen.getByText('Biaya diinferensikan')).toBeTruthy();
         expect(screen.getByText('10 → 12')).toBeTruthy();
         expect(screen.getByText('+2 KG')).toBeTruthy();

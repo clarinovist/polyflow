@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { InventoryAdjustmentSourceLink } from './InventoryAdjustmentSourceLink';
 import { Fragment, useMemo, useState } from 'react';
 import {
     AlertTriangle,
     ChevronDown,
     ChevronRight,
     Download,
-    ExternalLink,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -28,7 +28,6 @@ import type { InventoryAdjustmentReportEvent } from '@/services/accounting/inven
 import {
     formatSignedQuantity,
     signedToneClass,
-    sourceHref,
     stockCardHref,
 } from './inventory-adjustment-format';
 import {
@@ -167,14 +166,7 @@ function EventRow({
                 {formatRupiah(event.amount)}
             </TableCell>
             <TableCell className="whitespace-nowrap">
-                <Link
-                    href={sourceHref(event.sourceType, event.sourceId)}
-                    className="inline-flex items-center gap-1 text-primary hover:underline"
-                    aria-label={`Lihat sumber ${event.sourceLabel}`}
-                >
-                    {event.sourceLabel}
-                    <ExternalLink className="h-3.5 w-3.5" />
-                </Link>
+                <InventoryAdjustmentSourceLink event={event} />
                 {event.sourceType !== 'STOCK_OPNAME' && (
                     <Badge variant="outline" className="ml-2">
                         Penyesuaian
@@ -249,7 +241,7 @@ export function InventoryAdjustmentEventsTable({
                     Unduh CSV
                 </Button>
             </div>
-            <div className="overflow-x-auto rounded-lg border">
+            <div className="min-w-0 rounded-lg border">
                 <Table>
                     <TableHeader>
                         <TableRow>
