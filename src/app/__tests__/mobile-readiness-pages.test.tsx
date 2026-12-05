@@ -123,6 +123,43 @@ describe('mobile read states', () => {
         expect(screen.queryByText(/Total Scrapped/)).toBeNull();
     });
 
+    it('shows Admin the operational view plus the Kepala Pabrik monitor and team attendance', async () => {
+        m.auth.mockResolvedValue({ user: { id: 'admin', role: 'ADMIN' } });
+        m.production.mockResolvedValue({
+            success: true,
+            data: {
+                generatedAt: '2026-10-09T00:00:00.000Z',
+                audience: 'OPERATIONAL',
+                links: { maintenance: null, attendance: null, quickSpk: '/production/mobile/tasks/new' },
+                health: {
+                    outputToday: { status: 'AVAILABLE', data: { processTotals: [] } },
+                    activeSpk: { status: 'AVAILABLE', data: { count: 0 } },
+                    qcPending: { status: 'AVAILABLE', data: { count: 0 } },
+                    downtime: { status: 'UNAVAILABLE', data: null },
+                    targetAttainment: { status: 'NOT_CONFIGURED', data: null },
+                    scrapSeverity: { status: 'NOT_CONFIGURED', data: null },
+                },
+            },
+        });
+        m.exec.mockResolvedValue({
+            success: true,
+            data: {
+                generatedAt: '2026-10-09T00:00:00.000Z',
+                stock: { status: 'UNAVAILABLE', data: null },
+                purchasing: { status: 'AVAILABLE', data: { waitingReceiptCount: 4 } },
+                workforce: { status: 'UNAVAILABLE', data: null },
+            },
+        });
+
+        render(await ProductionHome());
+
+        expect(m.exec).toHaveBeenCalled();
+        expect(screen.getByText('+ Buat SPK Mendadak')).toBeTruthy();
+        expect(screen.getByText('PO Menunggu Terima')).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Kehadiran Tim' })).toBeTruthy();
+        expect(screen.getByTestId('attendance-overview')).toBeTruthy();
+    });
+
     it('renders Factory Manager canonical section states without NO_RECORD or personal/nominal fields', async () => {
         m.production.mockResolvedValue({
             success: true,

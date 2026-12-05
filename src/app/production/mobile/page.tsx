@@ -16,6 +16,8 @@ import {
 import type { ProductionMobileSection } from '@/services/production/production-mobile-dashboard-service';
 import { PendingApprovalsCard } from './PendingApprovalsCard';
 import { ExecutiveAttendanceSection } from './ExecutiveAttendanceSection';
+import { auth } from '@/auth';
+import { hasRole } from '@/lib/auth/roles';
 
 const PROCESS_LABEL: Record<string, string> = {
     MIXING: 'Mixing',
@@ -162,10 +164,13 @@ export default async function ProductionMobilePage() {
         return <MobileReadError title="Ringkasan produksi belum tersedia" />;
     }
     const overview = overviewRes.data;
-    const executiveRes =
-        overview.audience === 'EXECUTIVE'
-            ? await getFactoryManagerExecutiveOverview()
-            : null;
+    // Admin melihat semua: tampilan operasional + monitor Kepala Pabrik.
+    const session = await auth();
+    const showExecutive =
+        overview.audience === 'EXECUTIVE' || hasRole(session?.user, 'ADMIN');
+    const executiveRes = showExecutive
+        ? await getFactoryManagerExecutiveOverview()
+        : null;
     const executive = executiveRes?.success ? executiveRes.data : null;
 
     return (
@@ -353,7 +358,7 @@ export default async function ProductionMobilePage() {
             ) : executiveRes && !executiveRes.success ? (
                 <SectionUnavailable label="Ringkasan eksekutif Kepala Pabrik" />
             ) : null}
-            <ExecutiveAttendanceSection audience={overview.audience} />
+            <ExecutiveAttendanceSection isVisible={showExecutive} />
             <MobileInsightsLink href="/production/mobile/insights" />
         </div>
     );
