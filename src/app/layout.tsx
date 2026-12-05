@@ -70,6 +70,7 @@ import SessionTimeoutHandler from '@/components/auth/SessionTimeoutHandler';
 import { PwaRegister } from '@/components/layout/pwa-register';
 import { DesktopViewBanner } from '@/components/layout/desktop-view-banner';
 import { AutoChangelogBanner } from '@/components/layout/auto-changelog-banner';
+import { DeploymentUpdateBanner } from '@/components/layout/deployment-update-banner';
 import { PolyflowChatWidget } from '@/components/support/polyflow-chat-widget';
 import { FeatureUsageTracker } from '@/components/analytics/feature-usage-tracker';
 import { OwnerLearningNotice } from '@/components/analytics/owner-learning-notice';
@@ -94,6 +95,7 @@ export default function RootLayout({
                             {children}
                             <AutoChangelogBanner />
                             <DesktopViewBanner />
+                            <DeploymentUpdateBanner />
                             <PolyflowChatWidget
                                 contextualProfilesEnabled={
                                     process.env

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 import Link from 'next/link';
 import { getUserFriendlyError } from '@/lib/errors/error-map';
+import { describeServerActionFailure } from '@/lib/utils/server-action-errors';
 
 export default function Error({
     error,
@@ -14,7 +15,7 @@ export default function Error({
     reset: () => void;
 }) {
     const isVersionMismatch =
-        error.message.includes('Failed to find Server Action') ||
+        describeServerActionFailure(error, '').isStaleDeploy ||
         error.message.includes('NEXT_REDIRECT'); // Sometimes happens during action redirects in old builds
 
     useEffect(() => {

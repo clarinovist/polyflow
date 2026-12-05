@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { describeServerActionFailure } from '@/lib/utils/server-action-errors';
 
 export default function GlobalError({
     error,
@@ -11,7 +12,7 @@ export default function GlobalError({
     reset: () => void;
 }) {
     const isVersionMismatch =
-        error.message.includes('Failed to find Server Action') ||
+        describeServerActionFailure(error, '').isStaleDeploy ||
         error.message.includes('NEXT_REDIRECT');
 
     const handleReload = () => {
