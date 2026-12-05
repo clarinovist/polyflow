@@ -54,6 +54,35 @@ export function resolveOutcome(input: VirtualCsAuditInput): HelpOutcome {
     return 'SUCCESS';
 }
 
+/**
+ * Feed the auto-learn loop: unanswered questions, and answers that say no guide
+ * exists, become a cluster and a draft article for review. Fire-and-forget;
+ * never blocks or fails the chat response. Used by every assistant runtime.
+ */
+export function queueHelpLearning(
+    question: string,
+    answer: string,
+    outcome: HelpOutcome,
+): void {
+    if (outcome === 'SUCCESS' && !isKnowledgeGap(answer)) return;
+    void (async () => {
+        const { sanitizeQuestion } = await import('./help-sanitizer');
+        const { upsertCluster } = await import('./help-clustering');
+        const cluster = await upsertCluster({
+            question: question.slice(0, 500),
+            redactedSample: sanitizeQuestion(question),
+        });
+        if (!cluster) return;
+        const { maybeDraftForClusterId } = await import('./help-learning');
+        await maybeDraftForClusterId(cluster.id);
+    })().catch((error) => {
+        logger.error('Help learning queue failed', {
+            module: 'HelpClustering',
+            error,
+        });
+    });
+}
+
 export async function logVirtualCsEvent(
     input: VirtualCsAuditInput,
 ): Promise<string | null> {
@@ -148,38 +177,11 @@ export async function logVirtualCsEvent(
         }
     }
 
-    // Async clustering — best effort, never block chat response.
-    // Learn from unanswered questions and from answers that say no guide exists.
-    try {
-        const outcome = resolveOutcome(input);
-        if (outcome !== 'SUCCESS' || isKnowledgeGap(input.answer || '')) {
-            const { sanitizeQuestion } = await import('./help-sanitizer');
-            const { upsertCluster } = await import('./help-clustering');
-            const sanitized = sanitizeQuestion(input.question);
-            // Fire-and-forget — don't await blocking
-            upsertCluster({
-                question: input.question.slice(0, 500),
-                redactedSample: sanitized,
-            })
-                .then(async (cluster) => {
-                    if (!cluster) return;
-                    const { maybeDraftForClusterId } =
-                        await import('./help-learning');
-                    await maybeDraftForClusterId(cluster.id);
-                })
-                .catch((error) => {
-                    logger.error('Help cluster upsert rejected', {
-                        module: 'HelpClustering',
-                        error,
-                    });
-                });
-        }
-    } catch (error) {
-        logger.error('Help clustering classification failed', {
-            module: 'HelpClustering',
-            error,
-        });
-    }
+    queueHelpLearning(
+        input.question,
+        input.answer || '',
+        resolveOutcome(input),
+    );
 
     // Feature signals — explicit asks and partially answered questions. Additive,
     // never blocks the chat response.

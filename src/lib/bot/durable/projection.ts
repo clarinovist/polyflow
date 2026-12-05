@@ -7,7 +7,7 @@ import {
 import { getMainPrisma, prisma } from '@/lib/core/prisma';
 import { assistantBugReportNotice } from '../bug-report';
 
-import { resolveOutcome } from '../chat-audit';
+import { queueHelpLearning, resolveOutcome } from '../chat-audit';
 import { readDurablePresentation } from './response';
 import type { AssistantAuthority } from './protocol';
 import type { AssistantResponse, ToolEvidence } from '../assistant-types';
@@ -395,6 +395,12 @@ export async function projectDurableSubmission(input: {
                     });
                     return saved;
                 },
+            );
+
+            queueHelpLearning(
+                input.question,
+                response.answer,
+                interaction.outcome,
             );
 
             await prisma.auditLog.upsert({

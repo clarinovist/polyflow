@@ -96,7 +96,7 @@ describe('logVirtualCsEvent — help clustering', () => {
 
         await vi.waitFor(() =>
             expect(loggerError).toHaveBeenCalledWith(
-                'Help cluster upsert rejected',
+                'Help learning queue failed',
                 expect.objectContaining({ module: 'HelpClustering' }),
             ),
         );

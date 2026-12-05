@@ -196,14 +196,15 @@ export async function getHelpConversationDetail(
                 where,
                 // USER precedes ASSISTANT when legacy concurrent writes share
                 // the same timestamp; id provides a stable final tie-breaker.
-                orderBy: [
-                    { createdAt: 'asc' },
-                    { role: 'asc' },
-                    { id: 'asc' },
-                ],
+                orderBy: [{ createdAt: 'asc' }, { role: 'asc' }, { id: 'asc' }],
                 skip: (page - 1) * limit,
                 take: limit,
-                select: { id: true, role: true, content: true, createdAt: true },
+                select: {
+                    id: true,
+                    role: true,
+                    content: true,
+                    createdAt: true,
+                },
             }),
             tenantDb.helpMessage.count({ where }),
             tenantDb.helpToolExecution.findMany({
@@ -277,9 +278,9 @@ export interface HelpSettingItem {
 const DEFAULT_SETTINGS: Record<string, unknown> = {
     virtualCsEnabled: true,
     kbRetrievalEnabled: true,
-    autoLearnDraftEnabled: false,
+    autoLearnDraftEnabled: true,
     autoPublishEnabled: false,
-    minClusterSizeForDraft: 3,
+    minClusterSizeForDraft: 1,
     feedbackThumbsEnabled: true,
     guardrailMode: 'intent_v2',
     maxAgentToolLoops: 4,
