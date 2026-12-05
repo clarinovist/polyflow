@@ -94,6 +94,12 @@ const FORBIDDEN_IDENTIFIER_PATTERNS = [
     /\w*_to_xml\w*/,
     /\bversion\s*\(/,
     /\bfor\s+(update|share|no\s+key|key)\b/,
+    // Unicode-escaped identifiers (U&"\0055ser") would hide a denied table.
+    /\bu&/,
+    // Functions that execute SQL passed as a string literal.
+    /\bts_stat\b/,
+    /\bcrosstab\w*/,
+    /\bconnectby\b/,
 ];
 
 /** Identity, credentials and platform tables: never readable by a recipe. */

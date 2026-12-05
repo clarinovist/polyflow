@@ -39,6 +39,10 @@ describe('validateRecipeSql', () => {
         ['SELECT current_setting(\'x\')', 'current_setting'],
         ['SELECT "email" FROM "User"', 'Tabel "User"'],
         ['SELECT * FROM public."ApiKey"', 'Tabel "ApiKey"'],
+        ['SELECT * FROM U&"\\0055ser"', 'u&'],
+        ['SELECT * FROM ts_stat(\'SELECT 1\')', 'ts_stat'],
+        ['SELECT * FROM crosstab(\'SELECT 1\')', 'crosstab'],
+        ['SELECT * FROM connectby(\'x\', \'a\', \'b\', \'1\', 0)', 'connectby'],
     ])('rejects %s', (sql, fragment) => {
         const result = validateRecipeSql(sql, []);
         expect(result.ok).toBe(false);
