@@ -256,12 +256,12 @@ it('does not stamp a recipe when the read-only datasource is missing, so a later
     });
 
     it('keeps the recipe pending below the probability threshold', async () => {
-        h.evaluateSystemOne.mockResolvedValue(jevAnswer(0.79));
+        h.evaluateSystemOne.mockResolvedValue(jevAnswer(0.69));
 
         const outcome = await autoReviewRecipe('r1');
 
-        expect(outcome).toMatchObject({ status: 'pending', reason: expect.stringContaining('p=0.79') });
-        expect(pendingNotes()).toEqual([expect.stringContaining('p=0.79')]);
+        expect(outcome).toMatchObject({ status: 'pending', reason: expect.stringContaining('p=0.69') });
+        expect(pendingNotes()).toEqual([expect.stringContaining('p=0.69')]);
         expect(approvalCall()).toBeUndefined();
     });
 

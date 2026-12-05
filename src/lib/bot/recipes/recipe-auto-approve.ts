@@ -31,7 +31,7 @@ import { parseStoredParams } from './recipe-store';
  * path approves a recipe.
  */
 
-export const AUTO_APPROVE_MIN_PROBABILITY = 0.8;
+export const AUTO_APPROVE_MIN_PROBABILITY = 0.7;
 export const SWEEP_LIMIT = 10;
 const MAX_NOTE_CHARS = 400;
 const ALLOWED_SENSITIVITIES: readonly string[] = ['normal', 'financial'];
