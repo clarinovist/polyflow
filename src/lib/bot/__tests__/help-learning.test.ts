@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
     clusterUpdate: vi.fn(),
     clusterFindUnique: vi.fn(),
     clusterFindMany: vi.fn(),
+    articleFindUnique: vi.fn(),
     searchHelpArticles: vi.fn(),
     completionCreate: vi.fn(),
     loggerError: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/lib/core/prisma', () => ({
             findMany: h.draftFindMany,
             create: h.draftCreate,
         },
+        helpArticle: { findUnique: h.articleFindUnique },
         helpQuestionCluster: {
             update: h.clusterUpdate,
             findUnique: h.clusterFindUnique,
@@ -188,6 +190,78 @@ describe('draftForCluster', () => {
 
         await expect(draftForCluster(cluster())).resolves.toBe('no_decision');
         expect(h.loggerError).toHaveBeenCalled();
+    });
+});
+
+describe('thumbs-down drafts', () => {
+    const related = [
+        {
+            title: 'Retur Penjualan',
+            slug: 'retur-penjualan',
+            summary: 'Alur retur',
+            modules: [],
+            tags: [],
+            bodyExcerpt: 'Buka /sales/returns/create lalu isi form.',
+            helpfulCount: 0,
+        },
+    ];
+
+    it('shows article bodies and offers a revision when the user disliked the answer', async () => {
+        h.searchHelpArticles.mockResolvedValue(related);
+        h.articleFindUnique.mockResolvedValue({ id: 'article-1' });
+        modelReplies(
+            JSON.stringify({
+                action: 'revise',
+                slug: 'retur-penjualan',
+                title: 'Retur Penjualan (diperbarui)',
+                bodyMd: '## Langkah-langkah\n1. Buka /sales/returns/create',
+            }),
+        );
+
+        await expect(draftForCluster(cluster(), { disliked: true })).resolves.toBe('created');
+
+        const prompt = h.completionCreate.mock.calls[0][0].messages[1].content as string;
+        expect(prompt).toContain('TIDAK membantu');
+        expect(prompt).toContain('Isi: Buka /sales/returns/create');
+        expect(h.draftCreate.mock.calls[0][0].data).toMatchObject({
+            articleId: 'article-1',
+            tags: ['auto-learn', 'revision'],
+        });
+    });
+
+    it('keeps the normal prompt without a thumbs-down', async () => {
+        h.searchHelpArticles.mockResolvedValue(related);
+        modelReplies(DRAFT_JSON);
+
+        await draftForCluster(cluster());
+
+        const prompt = h.completionCreate.mock.calls[0][0].messages[1].content as string;
+        expect(prompt).not.toContain('TIDAK membantu');
+        expect(prompt).not.toContain('Isi:');
+        expect(h.draftCreate.mock.calls[0][0].data.articleId).toBeNull();
+    });
+
+    it('turns a revision of an article the model was not shown into a new draft', async () => {
+        h.searchHelpArticles.mockResolvedValue(related);
+        modelReplies(
+            JSON.stringify({ action: 'revise', slug: 'other-article', title: 'X', bodyMd: 'Y' }),
+        );
+
+        await draftForCluster(cluster(), { disliked: true });
+
+        expect(h.articleFindUnique).not.toHaveBeenCalled();
+        expect(h.draftCreate.mock.calls[0][0].data).toMatchObject({
+            articleId: null,
+            tags: ['auto-learn'],
+        });
+    });
+
+    it('reopens a topic marked covered only after a thumbs-down', async () => {
+        h.clusterFindUnique.mockResolvedValue(cluster({ status: 'RESOLVED' }));
+        modelReplies(DRAFT_JSON);
+
+        await expect(maybeDraftForClusterId('cluster-1')).resolves.toBeNull();
+        await expect(maybeDraftForClusterId('cluster-1', { disliked: true })).resolves.toBe('created');
     });
 });
 

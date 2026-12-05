@@ -63,8 +63,10 @@ export function queueHelpLearning(
     question: string,
     answer: string,
     outcome: HelpOutcome,
+    options: { disliked?: boolean } = {},
 ): void {
-    if (outcome === 'SUCCESS' && !isKnowledgeGap(answer)) return;
+    if (outcome === 'SUCCESS' && !options.disliked && !isKnowledgeGap(answer))
+        return;
     void (async () => {
         const { sanitizeQuestion } = await import('./help-sanitizer');
         const { upsertCluster } = await import('./help-clustering');
@@ -74,7 +76,7 @@ export function queueHelpLearning(
         });
         if (!cluster) return;
         const { maybeDraftForClusterId } = await import('./help-learning');
-        await maybeDraftForClusterId(cluster.id);
+        await maybeDraftForClusterId(cluster.id, options);
     })().catch((error) => {
         logger.error('Help learning queue failed', {
             module: 'HelpClustering',

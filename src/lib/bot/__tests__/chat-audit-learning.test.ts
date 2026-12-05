@@ -41,13 +41,19 @@ describe('queueHelpLearning', () => {
             question: 'cara tutup PO customer Budi',
             redactedSample: 'cara tutup PO customer [NAMA]',
         });
-        expect(h.maybeDraft).toHaveBeenCalledWith('cluster-1');
+        expect(h.maybeDraft).toHaveBeenCalledWith('cluster-1', {});
     });
 
     it('learns from a SUCCESS answer that says no guide exists', async () => {
         queueHelpLearning('cara buat akun baru', 'Saya cek Knowledge Base: belum ada artikel tentang ini.', 'SUCCESS');
         await flush();
-        expect(h.maybeDraft).toHaveBeenCalledWith('cluster-1');
+        expect(h.maybeDraft).toHaveBeenCalledWith('cluster-1', {});
+    });
+
+    it('learns from a thumbs-down even when the answer looked fine', async () => {
+        queueHelpLearning('cara buat SO', 'Buka menu Sales Order.', 'SUCCESS', { disliked: true });
+        await flush();
+        expect(h.maybeDraft).toHaveBeenCalledWith('cluster-1', { disliked: true });
     });
 
     it('skips drafting when clustering returns nothing', async () => {

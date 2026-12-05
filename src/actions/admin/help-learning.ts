@@ -148,6 +148,66 @@ export async function listHelpDrafts(params: ListDraftsParams = {}) {
 
     return { items, total, page, limit };
 }
+type DraftWithCluster = Prisma.HelpLearningDraftGetPayload<{
+    include: { cluster: true };
+}>;
+
+/** A revision draft updates the article it was written for instead of adding a new one. */
+async function approveRevision(
+    draft: DraftWithCluster,
+    input: {
+        title: string;
+        bodyMd: string;
+        userId: string | undefined;
+        opts?: { modules?: string[]; tags?: string[] };
+    },
+) {
+    const mainDb = getMainPrisma();
+    const target = await mainDb.helpArticle.findUnique({
+        where: { id: draft.articleId! },
+        select: { id: true, slug: true },
+    });
+    if (!target) throw new NotFoundError('Article to revise no longer exists.');
+
+    const article = await mainDb.helpArticle.update({
+        where: { id: target.id },
+        data: {
+            title: input.title,
+            summary: draft.summary || undefined,
+            bodyMd: input.bodyMd,
+            ...(input.opts?.modules ? { modules: input.opts.modules } : {}),
+            version: { increment: 1 },
+            updatedBy: input.userId,
+        },
+    });
+    await mainDb.helpLearningDraft.update({
+        where: { id: draft.id },
+        data: {
+            status: 'APPROVED',
+            reviewedBy: input.userId,
+            reviewedAt: new Date(),
+        },
+    });
+    if (draft.clusterId) {
+        await mainDb.helpQuestionCluster.update({
+            where: { id: draft.clusterId },
+            data: { status: 'RESOLVED' },
+        });
+    }
+    try {
+        await logActivity({
+            userId: input.userId || 'system',
+            action: 'HELP_DRAFT_APPROVED_AS_REVISION',
+            entityType: 'HelpArticle',
+            entityId: article.id,
+            details: `Draft ${draft.id} → ${target.slug} v${article.version}`,
+        });
+    } catch {
+        /* best effort */
+    }
+    return article;
+}
+
 export async function approveDraftAsArticle(
     id: string,
     opts?: {
@@ -175,6 +235,10 @@ export async function approveDraftAsArticle(
     const bodyMd = (opts?.editBody || draft.draftBodyMd).trim();
     if (!title || !bodyMd)
         throw new ValidationError('Title and body required.');
+
+    if (draft.articleId) {
+        return approveRevision(draft, { title, bodyMd, userId, opts });
+    }
 
     const slugBase = slugify(title);
     if (!slugBase) throw new ValidationError('Title must produce valid slug.');

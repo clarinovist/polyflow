@@ -39,10 +39,29 @@ export type DraftOutcome =
     | 'sensitive'
     | 'no_decision';
 
-type RelatedArticle = { title: string; slug: string; summary: string };
+type RelatedArticle = {
+    title: string;
+    slug: string;
+    summary: string;
+    bodyExcerpt: string;
+};
+
+export type DraftOptions = {
+    /** The user marked the assistant's answer as not helpful (thumbs down). */
+    disliked?: boolean;
+};
+
+const REVISION_TAG = 'revision';
+const REVISION_EXCERPT_CHARS = 1500;
 
 type DraftDecision =
-    | { action: 'draft'; title: string; summary: string; bodyMd: string }
+    | {
+          action: 'draft';
+          title: string;
+          summary: string;
+          bodyMd: string;
+          reviseSlug?: string;
+      }
     | { action: 'skip'; reason: 'covered' | 'pending' | 'not_guide' };
 
 type MainDb = ReturnType<typeof getMainPrisma>;
@@ -128,10 +147,11 @@ async function loadContext(db: MainDb, samples: string[]) {
         }),
     ]);
     return {
-        related: related.map(({ title, slug, summary }) => ({
+        related: related.map(({ title, slug, summary, bodyExcerpt }) => ({
             title,
             slug,
             summary,
+            bodyExcerpt,
         })),
         pendingTitles: pending.map((draft) => draft.draftTitle),
     };
@@ -143,16 +163,32 @@ function formatList(items: string[]): string {
         : '- (tidak ada)';
 }
 
+function formatRelated(related: RelatedArticle[], disliked: boolean): string[] {
+    return related.map((a) => {
+        const head = `${a.title} (slug: ${a.slug}, /support/${a.slug}) — ${a.summary}`;
+        if (!disliked) return head;
+        const excerpt = a.bodyExcerpt
+            .slice(0, REVISION_EXCERPT_CHARS)
+            .replace(/\s+/g, ' ');
+        return `${head}\n  Isi: ${excerpt}`;
+    });
+}
+
+const DISLIKED_NOTE = `
+CATATAN: pengguna menilai jawaban asisten TIDAK membantu. Jangan pilih "covered" hanya karena judul artikel mirip.
+Bila artikel terbit di atas membahas topik ini tetapi kurang jelas, kurang lengkap, atau keliru, pilih:
+{"action":"revise","slug":"<slug artikel tersebut>","title":"...","summary":"...","bodyMd":"<artikel lengkap versi perbaikan>"}
+`;
+
 function buildPrompt(
     samples: string[],
     related: RelatedArticle[],
     pendingTitles: string[],
     module: string,
+    disliked = false,
 ): string {
-    const relatedLines = related.map(
-        (a) => `${a.title} (/support/${a.slug}) — ${a.summary}`,
-    );
-    return `Kamu technical writer Polyflow ERP (pabrik plastik). Pengguna bertanya dan asisten tidak menemukan panduan.
+    const relatedLines = formatRelated(related, disliked);
+    return `Kamu technical writer Polyflow ERP (pabrik plastik). Pengguna bertanya dan asisten tidak menemukan panduan.${disliked ? DISLIKED_NOTE : ''}
 
 Pertanyaan pengguna (sudah disamarkan):
 ${formatList(samples)}
@@ -207,8 +243,13 @@ export function parseDecision(content: string): DraftDecision | null {
         )
             return null;
         if (!parsed.title.trim() || !parsed.bodyMd.trim()) return null;
+        const reviseSlug =
+            parsed.action === 'revise' && typeof parsed.slug === 'string'
+                ? parsed.slug.trim()
+                : undefined;
         return {
             action: 'draft',
+            ...(reviseSlug ? { reviseSlug } : {}),
             title: parsed.title.trim().slice(0, 200),
             summary: String(parsed.summary ?? '')
                 .trim()
@@ -273,15 +314,17 @@ async function saveDraft(
     db: MainDb,
     cluster: HelpQuestionCluster,
     draft: Extract<DraftDecision, { action: 'draft' }>,
+    articleId: string | null,
 ) {
     await db.helpLearningDraft.create({
         data: {
             clusterId: cluster.id,
+            articleId,
             draftTitle: draft.title,
             draftBodyMd: draft.bodyMd,
             summary: draft.summary,
             modules: [cluster.suggestedModule || 'global'],
-            tags: [AUTO_LEARN_TAG],
+            tags: articleId ? [AUTO_LEARN_TAG, REVISION_TAG] : [AUTO_LEARN_TAG],
             status: 'PENDING_REVIEW',
             sourceSampleCount: cluster.hitCount,
             modelMeta: JSON.stringify({
@@ -309,8 +352,23 @@ async function precheck(
     return null;
 }
 
+/** Only a slug the model was shown may be revised; anything else becomes a new draft. */
+async function resolveRevisionTarget(
+    db: MainDb,
+    reviseSlug: string | undefined,
+    related: RelatedArticle[],
+): Promise<string | null> {
+    if (!reviseSlug || !related.some((a) => a.slug === reviseSlug)) return null;
+    const article = await db.helpArticle.findUnique({
+        where: { slug: reviseSlug },
+        select: { id: true },
+    });
+    return article?.id ?? null;
+}
+
 export async function draftForCluster(
     cluster: HelpQuestionCluster,
+    options: DraftOptions = {},
 ): Promise<DraftOutcome> {
     const db = getMainPrisma();
     const blocked = await precheck(db, cluster);
@@ -323,6 +381,7 @@ export async function draftForCluster(
         related,
         pendingTitles,
         cluster.suggestedModule || 'global',
+        options.disliked,
     );
     const decision = await requestDecision(prompt, cluster.id);
     if (!decision) return 'no_decision';
@@ -346,13 +405,30 @@ export async function draftForCluster(
         });
         return 'sensitive';
     }
-    await saveDraft(db, cluster, decision);
+    const articleId = await resolveRevisionTarget(
+        db,
+        decision.reviseSlug,
+        related,
+    );
+    await saveDraft(db, cluster, decision, articleId);
     return 'created';
+}
+
+/** A thumbs-down reopens a topic an existing article was thought to cover. */
+function isDraftable(
+    status: HelpQuestionCluster['status'],
+    options: DraftOptions,
+): boolean {
+    return (
+        status === 'OPEN' ||
+        (options.disliked === true && status === 'RESOLVED')
+    );
 }
 
 /** Fire-and-forget entry point from the chat audit: never throws. */
 export async function maybeDraftForClusterId(
     clusterId: string,
+    options: DraftOptions = {},
 ): Promise<DraftOutcome | null> {
     try {
         const db = getMainPrisma();
@@ -360,8 +436,8 @@ export async function maybeDraftForClusterId(
         const cluster = await db.helpQuestionCluster.findUnique({
             where: { id: clusterId },
         });
-        if (!cluster || cluster.status !== 'OPEN') return null;
-        return await draftForCluster(cluster);
+        if (!cluster || !isDraftable(cluster.status, options)) return null;
+        return await draftForCluster(cluster, options);
     } catch (error) {
         logger.error('Help auto-learn draft failed', {
             module: 'HelpLearning',

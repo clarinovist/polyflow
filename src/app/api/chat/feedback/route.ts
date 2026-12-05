@@ -1,17 +1,16 @@
 import { auth } from '@/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { getMainPrisma } from '@/lib/core/prisma';
+import { applyInteractionFeedback } from '@/lib/bot/interaction-feedback';
+
+const STATUS = { not_found: 404, forbidden: 403 } as const;
+const MESSAGE = {
+    not_found: 'Interaction not found.',
+    forbidden: 'Forbidden.',
+} as const;
 
 export async function POST(req: NextRequest) {
     const session = await auth();
-    if (!session?.user) {
-        return NextResponse.json(
-            { success: false, error: 'Unauthorized' },
-            { status: 401 },
-        );
-    }
-
-    const userId = (session.user as { id?: string }).id;
+    const userId = (session?.user as { id?: string } | undefined)?.id;
     if (!userId) {
         return NextResponse.json(
             { success: false, error: 'Unauthorized' },
@@ -26,7 +25,11 @@ export async function POST(req: NextRequest) {
 
     const { interactionId, feedback } = body || {};
 
-    if (!interactionId || !feedback || !['UP', 'DOWN'].includes(feedback)) {
+    if (
+        typeof interactionId !== 'string' ||
+        !interactionId ||
+        (feedback !== 'UP' && feedback !== 'DOWN')
+    ) {
         return NextResponse.json(
             {
                 success: false,
@@ -37,42 +40,17 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-        const mainDb = getMainPrisma();
-
-        const interaction = await mainDb.helpInteraction.findUnique({
-            where: { id: interactionId },
-            select: { id: true, userId: true, tenantId: true },
+        const result = await applyInteractionFeedback({
+            interactionId,
+            userId,
+            feedback,
         });
-
-        if (!interaction) {
+        if (result !== 'ok') {
             return NextResponse.json(
-                { success: false, error: 'Interaction not found.' },
-                { status: 404 },
+                { success: false, error: MESSAGE[result] },
+                { status: STATUS[result] },
             );
         }
-
-        // Strict ownership: null owner → 403 (no anonymous feedback)
-        if (!interaction.userId) {
-            return NextResponse.json(
-                {
-                    success: false,
-                    error: 'Forbidden. Anonymous feedback not allowed.',
-                },
-                { status: 403 },
-            );
-        }
-        if (interaction.userId !== userId) {
-            return NextResponse.json(
-                { success: false, error: 'Forbidden.' },
-                { status: 403 },
-            );
-        }
-
-        await mainDb.helpInteraction.update({
-            where: { id: interactionId },
-            data: { feedback },
-        });
-
         return NextResponse.json({ success: true });
     } catch (error) {
         console.error('[FEEDBACK] Failed:', error);

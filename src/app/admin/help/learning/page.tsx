@@ -426,6 +426,14 @@ export default function LearningQueuePage() {
                                                     >
                                                         {d.status}
                                                     </Badge>
+                                                    {d.articleId && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="text-xs"
+                                                        >
+                                                            Revisi artikel
+                                                        </Badge>
+                                                    )}
                                                     {d.modules.map((m) => (
                                                         <Badge
                                                             key={m}
