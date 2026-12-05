@@ -56,6 +56,23 @@ describe.skipIf(!enabled)('recipe executor on disposable PostgreSQL', () => {
         expect(result.rows).toEqual([{ hasil: '42', jumlah: '3' }]);
     });
 
+    it('maps bound date params and UTC columns onto WIB calendar days', async () => {
+        // Columns hold UTC without a zone; 17:00 UTC is already the next WIB day.
+        const result = await run(
+            "SELECT count(*) FILTER (WHERE (v.t AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta')::date " +
+                "BETWEEN (CAST(:dari AS timestamptz) AT TIME ZONE 'Asia/Jakarta')::date " +
+                "AND (CAST(:sampai AS timestamptz) AT TIME ZONE 'Asia/Jakarta')::date) AS masuk " +
+                "FROM (VALUES (timestamp '2026-10-31 16:59'), (timestamp '2026-10-31 17:00'), " +
+                "(timestamp '2026-11-30 16:59'), (timestamp '2026-11-30 17:00')) AS v(t)",
+            [
+                { name: 'dari', type: 'date', label: 'Dari', required: true },
+                { name: 'sampai', type: 'date', label: 'Sampai', required: true },
+            ] as never[],
+            { dari: '2026-11-01', sampai: '2026-11-30' },
+        );
+        expect(result.rows).toEqual([{ masuk: '2' }]);
+    });
+
     it('caps rows and reports truncation', async () => {
         const result = await run('SELECT g AS nomor FROM generate_series(1, 20) AS g');
         expect(result.rows).toHaveLength(5);
