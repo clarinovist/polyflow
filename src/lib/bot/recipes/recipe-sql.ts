@@ -136,6 +136,14 @@ const DENIED_TABLES = new Set([
 const PERSONAL_TABLE_PATTERN =
     /^(Employee\w*|Payroll\w*|Payslip\w*|AttendanceRecord|LeaveRequest|DisciplinaryAction)$/;
 
+export function isDeniedRecipeTable(name: string): boolean {
+    return DENIED_TABLES.has(name);
+}
+
+export function isPersonalRecipeTable(name: string): boolean {
+    return PERSONAL_TABLE_PATTERN.test(name);
+}
+
 export type RecipeSqlIssue = string;
 
 type ScanResult = {

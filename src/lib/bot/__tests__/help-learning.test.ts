@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     completionCreate: vi.fn(),
     loggerError: vi.fn(),
     loggerWarn: vi.fn(),
+    propose: vi.fn(),
 }));
 
 vi.mock('@/lib/core/prisma', () => ({
@@ -38,6 +39,7 @@ vi.mock('@/lib/config/logger', () => ({
 }));
 
 vi.mock('../help-articles', () => ({ searchHelpArticles: h.searchHelpArticles }));
+vi.mock('../recipes/recipe-proposer', () => ({ proposeRecipeForCluster: h.propose }));
 
 vi.mock('openai', () => ({
     default: class {
@@ -349,5 +351,41 @@ describe('parseDecision', () => {
         expect(parseDecision('{"action":"skip","reason":"bored"}')).toBeNull();
         expect(parseDecision('no json here')).toBeNull();
         expect(parseDecision('{"title": 1}')).toBeNull();
+    });
+});
+
+describe('data questions', () => {
+    const DATA_JSON = JSON.stringify({ action: 'skip', reason: 'data_question' });
+    const dataCluster = () =>
+        cluster({ canonicalQuestion: 'total penjualan bulan ini', sampleQuestions: ['total penjualan bulan ini'] });
+
+    it('accepts data_question as a skip reason', () => {
+        expect(parseDecision(DATA_JSON)).toEqual({ action: 'skip', reason: 'data_question' });
+    });
+
+    it('proposes a recipe instead of an article and marks the cluster drafted', async () => {
+        modelReplies(DATA_JSON);
+        h.propose.mockResolvedValue('proposed');
+
+        await expect(draftForCluster(dataCluster())).resolves.toBe('recipe_proposed');
+        expect(h.propose).toHaveBeenCalledWith(expect.objectContaining({ id: 'cluster-1' }));
+        expect(h.draftCreate).not.toHaveBeenCalled();
+        expect(h.clusterUpdate).toHaveBeenCalledWith({ where: { id: 'cluster-1' }, data: { status: 'DRAFTED' } });
+    });
+
+    it('ignores the cluster when no safe recipe could be proposed', async () => {
+        modelReplies(DATA_JSON);
+        h.propose.mockResolvedValue('skipped');
+
+        await expect(draftForCluster(dataCluster())).resolves.toBe('data_question');
+        expect(h.clusterUpdate).toHaveBeenCalledWith({ where: { id: 'cluster-1' }, data: { status: 'IGNORED' } });
+    });
+
+    it('leaves the cluster open at the recipe daily cap without stopping article sweeps', async () => {
+        modelReplies(DATA_JSON);
+        h.propose.mockResolvedValue('daily_cap');
+
+        await expect(draftForCluster(dataCluster())).resolves.toBe('data_question');
+        expect(h.clusterUpdate).not.toHaveBeenCalled();
     });
 });

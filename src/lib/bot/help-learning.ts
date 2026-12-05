@@ -4,22 +4,26 @@
  * Nothing is auto-published; drafts wait in PENDING_REVIEW for a super-admin.
  */
 
-import OpenAI from 'openai';
 import type { HelpQuestionCluster } from '@prisma/client';
 import { getMainPrisma } from '@/lib/core/prisma';
 import { logger } from '@/lib/config/logger';
 import { canonicalDocument } from './document-search';
 import { searchHelpArticles } from './help-articles';
 import { containsSensitiveData } from './help-sanitizer';
+import {
+    extractJsonObject,
+    getLearningLlmClient,
+    learningLlmModel,
+} from './learning-llm';
+import { proposeRecipeForCluster } from './recipes/recipe-proposer';
 
 const DEFAULT_MIN_CLUSTER = 1;
 const DEFAULT_MAX_DRAFTS = 10;
 const MAX_AUTO_DRAFTS_PER_DAY = 20;
-const LLM_TIMEOUT_MS = 60_000;
 const RELATED_ARTICLE_LIMIT = 3;
 const PENDING_TITLE_LIMIT = 50;
 const AUTO_LEARN_TAG = 'auto-learn';
-const PROMPT_VERSION = 'auto-learn-v2';
+const PROMPT_VERSION = 'auto-learn-v3';
 
 export interface DraftGenerationResult {
     created: number;
@@ -36,6 +40,8 @@ export type DraftOutcome =
     | 'covered'
     | 'pending'
     | 'not_guide'
+    | 'data_question'
+    | 'recipe_proposed'
     | 'sensitive'
     | 'no_decision';
 
@@ -62,18 +68,9 @@ type DraftDecision =
           bodyMd: string;
           reviseSlug?: string;
       }
-    | { action: 'skip'; reason: 'covered' | 'pending' | 'not_guide' };
+    | { action: 'skip'; reason: SkipReason };
 
 type MainDb = ReturnType<typeof getMainPrisma>;
-
-function getOpenAIClient() {
-    return new OpenAI({
-        apiKey: process.env.LLM_API_KEY || '',
-        baseURL: process.env.LLM_BASE_URL || 'http://localhost:11434/v1',
-        timeout: LLM_TIMEOUT_MS,
-        maxRetries: 1,
-    });
-}
 
 async function readSetting(db: MainDb, key: string): Promise<unknown> {
     try {
@@ -204,8 +201,9 @@ ${formatList(pendingTitles)}
 Putuskan satu:
 1. {"action":"skip","reason":"covered"} bila artikel terbit di atas sudah menjawab pertanyaan ini.
 2. {"action":"skip","reason":"pending"} bila salah satu draf yang menunggu review sudah membahas topik ini.
-3. {"action":"skip","reason":"not_guide"} bila ini bukan pertanyaan cara pakai/konsep Polyflow (misalnya cek status atau angka dokumen tertentu, sapaan, atau keluhan data spesifik).
-4. Selain itu: {"action":"draft","title":"...","summary":"...","bodyMd":"..."}.
+3. {"action":"skip","reason":"data_question"} bila ini permintaan angka/rekap data yang bisa dijawab dengan query (misalnya total penjualan bulan ini, stok produk tertentu, output produksi per mesin).
+4. {"action":"skip","reason":"not_guide"} bila ini bukan pertanyaan cara pakai/konsep Polyflow maupun rekap data (misalnya cek satu dokumen tertentu, sapaan, atau keluhan).
+5. Selain itu: {"action":"draft","title":"...","summary":"...","bodyMd":"..."}.
 
 Aturan draf:
 - Bahasa Indonesia santai-profesional; title singkat tanpa tanda kutip; summary satu kalimat.
@@ -215,27 +213,27 @@ Aturan draf:
 - Jawab JSON saja.`;
 }
 
-function extractJson(content: string): unknown {
-    const start = content.indexOf('{');
-    const end = content.lastIndexOf('}');
-    if (start < 0 || end <= start) return null;
-    return JSON.parse(content.slice(start, end + 1));
-}
+const SKIP_REASONS = [
+    'covered',
+    'pending',
+    'not_guide',
+    'data_question',
+] as const;
+type SkipReason = (typeof SKIP_REASONS)[number];
 
-const SKIP_REASONS = new Set(['covered', 'pending', 'not_guide']);
+function isSkipReason(value: unknown): value is SkipReason {
+    return (SKIP_REASONS as readonly unknown[]).includes(value);
+}
 
 export function parseDecision(content: string): DraftDecision | null {
     try {
-        const parsed = extractJson(content) as Record<string, unknown> | null;
+        const parsed = extractJsonObject(content) as Record<
+            string,
+            unknown
+        > | null;
         if (!parsed) return null;
-        if (
-            parsed.action === 'skip' &&
-            SKIP_REASONS.has(String(parsed.reason))
-        ) {
-            return {
-                action: 'skip',
-                reason: parsed.reason as 'covered' | 'pending' | 'not_guide',
-            };
+        if (parsed.action === 'skip' && isSkipReason(parsed.reason)) {
+            return { action: 'skip', reason: parsed.reason };
         }
         if (
             typeof parsed.title !== 'string' ||
@@ -266,17 +264,19 @@ async function requestDecision(
     clusterId: string,
 ): Promise<DraftDecision | null> {
     try {
-        const completion = await getOpenAIClient().chat.completions.create({
-            model: process.env.LLM_MODEL || 'deepseek-r1:7b',
-            messages: [
-                {
-                    role: 'system',
-                    content: 'Kamu technical writer ERP. Jawab JSON saja.',
-                },
-                { role: 'user', content: prompt },
-            ],
-            temperature: 0.3,
-        });
+        const completion = await getLearningLlmClient().chat.completions.create(
+            {
+                model: learningLlmModel(),
+                messages: [
+                    {
+                        role: 'system',
+                        content: 'Kamu technical writer ERP. Jawab JSON saja.',
+                    },
+                    { role: 'user', content: prompt },
+                ],
+                temperature: 0.3,
+            },
+        );
         const content = completion.choices[0]?.message?.content?.trim() || '';
         const decision = parseDecision(content);
         if (!decision) {
@@ -386,6 +386,9 @@ export async function draftForCluster(
     const decision = await requestDecision(prompt, cluster.id);
     if (!decision) return 'no_decision';
 
+    if (decision.action === 'skip' && decision.reason === 'data_question') {
+        return handleDataQuestion(db, cluster);
+    }
     if (decision.action === 'skip') {
         await setClusterStatus(
             db,
@@ -412,6 +415,27 @@ export async function draftForCluster(
     );
     await saveDraft(db, cluster, decision, articleId);
     return 'created';
+}
+
+/**
+ * Data questions get a recipe proposal instead of an article. The cluster
+ * stays OPEN only when the daily cap or the model call stopped us.
+ */
+async function handleDataQuestion(
+    db: MainDb,
+    cluster: HelpQuestionCluster,
+): Promise<DraftOutcome> {
+    const outcome = await proposeRecipeForCluster(cluster);
+    // Recipe cap is separate from the article cap: keep the cluster OPEN
+    // without stopping a backlog sweep of article drafts.
+    if (outcome === 'daily_cap') return 'data_question';
+    if (outcome === 'no_decision') return 'no_decision';
+    await setClusterStatus(
+        db,
+        cluster.id,
+        outcome === 'proposed' || outcome === 'exists' ? 'DRAFTED' : 'IGNORED',
+    );
+    return outcome === 'proposed' ? 'recipe_proposed' : 'data_question';
 }
 
 /** A thumbs-down reopens a topic an existing article was thought to cover. */
@@ -483,7 +507,8 @@ export async function runLearningDraftJob(
         if (result.created >= maxDrafts) break;
         try {
             const outcome = await draftForCluster(cluster);
-            if (outcome === 'created') result.created++;
+            if (outcome === 'created' || outcome === 'recipe_proposed')
+                result.created++;
             else result.skipped++;
             if (outcome === 'daily_cap') break;
         } catch (error) {
