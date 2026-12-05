@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransferForm } from '../TransferForm';
 import { AdjustmentForm } from '../AdjustmentForm';
 import { transferStockBulk, adjustStockBulk } from '@/actions/inventory/inventory';
+import { toast } from 'sonner';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/actions/inventory/inventory', () => ({ transferStockBulk: vi.fn(), adjustStockBulk: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/components/products/product-combobox', () => ({ ProductCombobox: ({ value, onValueChange, products }: { value: string; onValueChange: (id: string) => void; products: { id: string; name: string }[] }) => <select aria-label="Produk" value={value} onChange={(event) => onValueChange(event.target.value)}><option value="">Pilih produk</option>{products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}</select> }));
 vi.mock('@/components/ui/select', () => ({
     Select: ({ value, onValueChange, children }: { value: string; onValueChange: (id: string) => void; children: ReactNode }) => <select value={value} onChange={(event) => onValueChange(event.target.value)}>{children}</select>,
@@ -44,6 +46,36 @@ describe('stock forms keep drafts and server payload contracts', () => {
         confirm.mockReturnValue(true);
         fireEvent.change(source, { target: { value: 'b' } });
         expect(screen.queryByText('12 KG')).toBeNull();
+    });
+    it('transfer from a tab opened before a deploy asks for a reload and keeps the draft', async () => {
+        const stale = new Error('Server Action "abc" was not found on the server.');
+        stale.name = 'UnrecognizedActionError';
+        vi.mocked(transferStockBulk).mockRejectedValue(stale);
+        render(<TransferForm {...props} />);
+        const [source, destination] = screen.getAllByRole('combobox');
+        fireEvent.change(source, { target: { value: 'a' } });
+        fireEvent.change(destination, { target: { value: 'b' } });
+        fireEvent.change(screen.getByLabelText('Produk'), { target: { value: 'p' } });
+        fireEvent.change(screen.getByLabelText('Jumlah transfer'), { target: { value: '4' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Tambah ke Daftar' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Konfirmasi Transfer' }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+        const [message, options] = vi.mocked(toast.error).mock.calls[0];
+        expect(message).toContain('Muat ulang halaman');
+        expect(options).toEqual(expect.objectContaining({ action: expect.objectContaining({ label: 'Muat ulang' }) }));
+        expect(screen.getByText('4 KG')).toBeTruthy();
+    });
+    it('transfer with an unknown failure still warns to check movements first', async () => {
+        vi.mocked(transferStockBulk).mockRejectedValue(new Error('boom'));
+        render(<TransferForm {...props} />);
+        const [source, destination] = screen.getAllByRole('combobox');
+        fireEvent.change(source, { target: { value: 'a' } });
+        fireEvent.change(destination, { target: { value: 'b' } });
+        fireEvent.change(screen.getByLabelText('Produk'), { target: { value: 'p' } });
+        fireEvent.change(screen.getByLabelText('Jumlah transfer'), { target: { value: '4' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Tambah ke Daftar' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Konfirmasi Transfer' }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Periksa mutasi')));
     });
     it('adjustment preserves explicit IN default/fallback reason and requires confirmation to discard', async () => {
         vi.mocked(adjustStockBulk).mockResolvedValue({ success: false, error: 'Konflik', code: 'BUSINESS_RULE' });

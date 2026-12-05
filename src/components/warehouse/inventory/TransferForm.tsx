@@ -39,6 +39,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { ProductCombobox } from '@/components/products/product-combobox';
 import { warehouseLabels } from '@/lib/labels';
+import { toastIfStaleDeploy } from '@/lib/utils/server-action-toast';
 
 interface TransferFormProps {
     locations: { id: string; name: string }[];
@@ -187,7 +188,8 @@ export function TransferForm({
             } else {
                 toast.error(result.error || 'Gagal mentransfer stok');
             }
-        } catch {
+        } catch (error) {
+            if (toastIfStaleDeploy(error)) return;
             toast.error(
                 'Hasil transfer belum dapat dipastikan. Periksa mutasi sebelum mencoba lagi. Draft tetap disimpan.',
             );

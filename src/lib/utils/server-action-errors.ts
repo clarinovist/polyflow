@@ -12,13 +12,29 @@ export interface ServerActionFailure {
     isNetworkError: boolean;
 }
 
+// Server log: "Failed to find Server Action". Browser (Next 16): an
+// UnrecognizedActionError whose message says the action "was not found on the
+// server". Match both so a stale tab is recognised wherever it is caught.
+const STALE_DEPLOY_PATTERNS: readonly RegExp[] = [
+    /Failed to find Server Action/i,
+    /Server Action "[^"]*" was not found on the server/i,
+    /failed-to-find-server-action/i,
+];
+
+function isStaleDeployError(error: unknown, raw: string): boolean {
+    if (error instanceof Error && error.name === 'UnrecognizedActionError') {
+        return true;
+    }
+    return STALE_DEPLOY_PATTERNS.some((pattern) => pattern.test(raw));
+}
+
 export function describeServerActionFailure(
     error: unknown,
     fallback: string,
 ): ServerActionFailure {
     const raw = error instanceof Error ? error.message : String(error ?? '');
 
-    if (raw.includes('Failed to find Server Action')) {
+    if (isStaleDeployError(error, raw)) {
         return {
             message:
                 'Halaman ini masih memakai versi aplikasi lama karena baru ada pembaruan. Muat ulang halaman (F5) lalu coba lagi.',

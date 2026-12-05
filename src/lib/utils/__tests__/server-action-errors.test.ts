@@ -15,6 +15,25 @@ describe('describeServerActionFailure', () => {
         expect(result.message).toContain('Muat ulang halaman');
     });
 
+    it('recognises the browser-side UnrecognizedActionError from Next 16', () => {
+        const error = new Error(
+            'Server Action "7fec99c5d086bc197bb3d9526001af0813ee5db0d9" was not found on the server. \nRead more: https://nextjs.org/docs/messages/failed-to-find-server-action',
+        );
+        error.name = 'UnrecognizedActionError';
+
+        const result = describeServerActionFailure(error, 'Gagal menyimpan');
+
+        expect(result.isStaleDeploy).toBe(true);
+        expect(result.isNetworkError).toBe(false);
+    });
+
+    it('recognises an UnrecognizedActionError by name alone', () => {
+        const error = new Error('unexpected wording');
+        error.name = 'UnrecognizedActionError';
+
+        expect(describeServerActionFailure(error, 'Gagal').isStaleDeploy).toBe(true);
+    });
+
     it('reports a connectivity failure distinctly', () => {
         const result = describeServerActionFailure(
             new Error('TypeError: fetch failed'),

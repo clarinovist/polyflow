@@ -37,6 +37,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { getLocations } from '@/actions/inventory/locations';
 import { warehouseComponentLabels } from '@/lib/labels';
+import { toastIfStaleDeploy } from '@/lib/utils/server-action-toast';
 
 // Type definition for the items passed to the dialog
 interface InventoryItem {
@@ -164,8 +165,11 @@ export function BulkTransferDialog({
             } else {
                 toast.error(`Gagal: ${result.error}`);
             }
-        } catch (_error) {
-            toast.error('Hasil transfer belum dapat dipastikan. Periksa mutasi sebelum mencoba lagi; draft tetap disimpan.');
+        } catch (error) {
+            if (toastIfStaleDeploy(error)) return;
+            toast.error(
+                'Hasil transfer belum dapat dipastikan. Periksa mutasi sebelum mencoba lagi; draft tetap disimpan.',
+            );
         } finally {
             setIsSubmitting(false);
         }
