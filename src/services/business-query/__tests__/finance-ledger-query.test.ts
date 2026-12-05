@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+    documentKeywordVariants,
     extractFinanceKeywords,
     financeLedgerQuerySchema,
     queryFinanceLedger,
@@ -147,5 +148,52 @@ describe('finance ledger business query', () => {
         { dataset: 'ledger_lines', keywords: ['solar'], sql: 'SELECT 1' },
     ])('rejects unallowlisted or unbounded input %#', (input) => {
         expect(financeLedgerQuerySchema.safeParse(input).success).toBe(false);
+    });
+});
+
+describe('journal number spacing', () => {
+    it('spells every dash of a document-shaped keyword with and without spaces', () => {
+        const variants = documentKeywordVariants('je-2026-09122');
+        expect(variants).toHaveLength(16);
+        expect(variants).toContain('je - 2026 -09122');
+        expect(variants).toContain('je-2026-09122');
+    });
+
+    it('leaves ordinary keywords and dash words without digits alone', () => {
+        expect(documentKeywordVariants('solar')).toEqual(['solar']);
+        expect(documentKeywordVariants('bahan-baku')).toEqual(['bahan-baku']);
+    });
+
+    it('matches stored spaced journal numbers from a compact keyword', async () => {
+        journalLine.findMany.mockResolvedValue([
+            {
+                id: 'line-2',
+                journalEntryId: 'journal-2',
+                accountId: 'a-1',
+                description: 'Saldo awal',
+                debit: 100,
+                credit: 0,
+                account: { code: '1101', name: 'Kas', description: null, type: 'ASSET' },
+                journalEntry: {
+                    entryNumber: 'JE - 2026 -09122',
+                    entryDate: new Date('2026-12-01T00:00:00Z'),
+                    description: 'Saldo awal',
+                    reference: null,
+                    referenceId: null,
+                    referenceType: null,
+                    details: [],
+                },
+            },
+        ]);
+
+        const result = await queryFinanceLedger(
+            { keywords: ['JE-2026-09122'], datePreset: 'CURRENT_YEAR' },
+            { db, now: new Date('2026-12-05T00:00:00Z') },
+        );
+
+        const where = journalLine.count.mock.calls[0][0].where;
+        const entryFilters = JSON.stringify(where);
+        expect(entryFilters).toContain('"entryNumber":{"contains":"je - 2026 -09122","mode":"insensitive"}');
+        expect(result.rows[0].matchedOn).toContain('nomor jurnal');
     });
 });

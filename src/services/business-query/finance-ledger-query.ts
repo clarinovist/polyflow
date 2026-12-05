@@ -196,6 +196,41 @@ function contains(value: string): Prisma.StringFilter {
     return { contains: value, mode: 'insensitive' };
 }
 
+const DOCUMENT_KEYWORD = /^[\p{L}]{1,8}(?:-[\p{L}\p{N}]+){1,3}$/u;
+const DASH_SPELLINGS = ['-', ' - ', ' -', '- '] as const;
+
+/**
+ * Stored journal/bill numbers often carry spaces around dashes
+ * ("JE - 2026 -09122") while people type "JE-2026-09122". For a
+ * document-shaped keyword, return every spacing of its dashes (bounded:
+ * at most 3 dashes, 64 variants) so the literal ILIKE still matches.
+ */
+export function documentKeywordVariants(keyword: string): string[] {
+    if (!DOCUMENT_KEYWORD.test(keyword) || !/\p{N}/u.test(keyword))
+        return [keyword];
+    const [head, ...rest] = keyword.split('-');
+    return rest.reduce<string[]>(
+        (variants, part) =>
+            variants.flatMap((prefix) =>
+                DASH_SPELLINGS.map((dash) => prefix + dash + part),
+            ),
+        [head],
+    );
+}
+
+function documentFieldWhere(
+    field: 'entryNumber' | 'reference',
+    keyword: string,
+): Prisma.JournalEntryWhereInput[] {
+    return documentKeywordVariants(keyword).map((variant) => ({
+        [field]: contains(variant),
+    }));
+}
+
+function normalizeDashSpacing(value: string): string {
+    return value.replace(/\s*-\s*/g, '-');
+}
+
 function keywordWhere(keyword: string): Prisma.JournalLineWhereInput {
     return {
         OR: [
@@ -215,9 +250,9 @@ function keywordWhere(keyword: string): Prisma.JournalLineWhereInput {
                 journalEntry: {
                     is: {
                         OR: [
-                            { entryNumber: contains(keyword) },
+                            ...documentFieldWhere('entryNumber', keyword),
                             { description: contains(keyword) },
-                            { reference: contains(keyword) },
+                            ...documentFieldWhere('reference', keyword),
                             { referenceId: contains(keyword) },
                             {
                                 details: {
@@ -328,7 +363,9 @@ function matchedFields(
     return fields
         .filter(([, value]) =>
             keywords.some((keyword) =>
-                value.toLocaleLowerCase('id-ID').includes(keyword),
+                normalizeDashSpacing(value.toLocaleLowerCase('id-ID')).includes(
+                    normalizeDashSpacing(keyword),
+                ),
             ),
         )
         .map(([label]) => label);
