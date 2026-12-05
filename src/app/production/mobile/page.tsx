@@ -15,6 +15,7 @@ import {
 } from '@/components/mobile';
 import type { ProductionMobileSection } from '@/services/production/production-mobile-dashboard-service';
 import { PendingApprovalsCard } from './PendingApprovalsCard';
+import { ExecutiveAttendanceSection } from './ExecutiveAttendanceSection';
 
 const PROCESS_LABEL: Record<string, string> = {
     MIXING: 'Mixing',
@@ -352,6 +353,7 @@ export default async function ProductionMobilePage() {
             ) : executiveRes && !executiveRes.success ? (
                 <SectionUnavailable label="Ringkasan eksekutif Kepala Pabrik" />
             ) : null}
+            <ExecutiveAttendanceSection audience={overview.audience} />
             <MobileInsightsLink href="/production/mobile/insights" />
         </div>
     );

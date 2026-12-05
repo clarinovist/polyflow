@@ -19,6 +19,13 @@ import { HrdAttendanceOverview } from '../HrdAttendanceOverview';
 import { formatRate, formatShortDate, rateToneClass } from '../attendance-overview-format';
 
 const mocked = vi.mocked(getHrdAttendanceOverview);
+const TABLE_NAME = 'Persentase masuk per karyawan';
+const MOBILE_LIST_NAME = 'Persentase masuk per karyawan (ringkas)';
+const EMPTY_TEXT = 'Tidak ada karyawan yang cocok.';
+
+async function findMobileList() {
+    return screen.findByRole('list', { name: MOBILE_LIST_NAME });
+}
 
 function employee(i: number, rate: number | null) {
     return {
@@ -62,16 +69,40 @@ describe('HrdAttendanceOverview', () => {
         expect(within(table).getAllByRole('row')).toHaveLength(13);
     });
 
-    it('filters employees by name or code', async () => {
+    it('collapses the mobile list to ten employees until "Tampilkan semua" is pressed', async () => {
+        mocked.mockResolvedValue({ success: true, data: overview });
+        render(<HrdAttendanceOverview />);
+
+        const list = await findMobileList();
+        expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+        fireEvent.click(screen.getByRole('button', { name: 'Tampilkan semua (12 karyawan)' }));
+        expect(within(list).getAllByRole('listitem')).toHaveLength(12);
+    });
+
+    it('shows only the non-zero attendance chips in the mobile list', async () => {
+        const withCounts = { ...employee(1, 40), late: 1, onLeave: 1, absent: 2, noRecord: 0 };
+        mocked.mockResolvedValue({ success: true, data: { ...overview, employees: [withCounts] } });
+        render(<HrdAttendanceOverview />);
+
+        const list = await findMobileList();
+        expect(within(list).getByText('Terlambat 1')).toBeDefined();
+        expect(within(list).getByText('Izin 1')).toBeDefined();
+        expect(within(list).getByText('Alpa 2')).toBeDefined();
+        expect(within(list).queryByText(/Tanpa catatan/)).toBeNull();
+        expect(within(list).queryByText(/(Terlambat|Izin|Alpa) 0/)).toBeNull();
+    });
+
+    it('filters employees by name or code in both layouts', async () => {
         mocked.mockResolvedValue({ success: true, data: overview });
         render(<HrdAttendanceOverview />);
         await screen.findByTestId('chart');
 
         fireEvent.change(screen.getByLabelText('Cari karyawan'), { target: { value: 'k-12' } });
-        expect(screen.getByText('Karyawan 12')).toBeDefined();
+        expect(screen.getAllByText('Karyawan 12')).toHaveLength(2);
         expect(screen.queryByText('Karyawan 01')).toBeNull();
         fireEvent.change(screen.getByLabelText('Cari karyawan'), { target: { value: 'zzz' } });
-        expect(screen.getByText('Tidak ada karyawan yang cocok.')).toBeDefined();
+        expect(screen.getByText(EMPTY_TEXT, { selector: 'p' })).toBeDefined();
+        expect(within(screen.getByRole('table', { name: TABLE_NAME })).getByText(EMPTY_TEXT)).toBeDefined();
     });
 
     it('reloads when another range is chosen', async () => {
@@ -81,6 +112,7 @@ describe('HrdAttendanceOverview', () => {
 
         fireEvent.click(screen.getByRole('button', { name: '7 hari' }));
         await waitFor(() => expect(mocked).toHaveBeenLastCalledWith({ days: 7 }));
+        expect(screen.getByRole('button', { name: '7 hari' }).getAttribute('aria-pressed')).toBe('true');
     });
 
     it('shows an honest error with retry', async () => {

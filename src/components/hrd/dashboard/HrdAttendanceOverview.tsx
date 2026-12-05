@@ -75,12 +75,13 @@ export function HrdAttendanceOverview({ showRecapLink = true }: { showRecapLink?
                                 : 'Senin–Sabtu, s.d. kemarin'}
                         </p>
                     </div>
-                    <div className="flex gap-1" role="group" aria-label="Rentang hari">
+                    <div className="grid grid-cols-3 gap-1 sm:flex" role="group" aria-label="Rentang hari">
                         {OVERVIEW_RANGE_PRESETS.map((preset) => (
                             <Button
                                 key={preset}
                                 type="button"
                                 size="sm"
+                                className="min-h-11 sm:min-h-8"
                                 variant={preset === days ? 'default' : 'outline'}
                                 aria-pressed={preset === days}
                                 onClick={() => setDays(preset)}

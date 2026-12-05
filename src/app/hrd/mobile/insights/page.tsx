@@ -7,6 +7,7 @@ import {
 } from '@/components/hrd/mobile/HealthCards';
 import { HrdReadError } from '@/components/hrd/mobile/HrdReadError';
 import { MobileDataFreshness, MobileSectionHeader } from '@/components/mobile';
+import { HrdAttendanceOverview } from '@/components/hrd/dashboard/HrdAttendanceOverview';
 
 export default async function HrdInsightsPage() {
     const response = await getHrdMobileHealth();
@@ -30,6 +31,7 @@ export default async function HrdInsightsPage() {
                 workDate={workDate}
             />
             <HrdFollowUpCard followUp={health.employmentFollowUp} />
+            <HrdAttendanceOverview showRecapLink={false} />
 
             <section
                 aria-labelledby="hrd-mobile-drivers"
@@ -48,8 +50,8 @@ export default async function HrdInsightsPage() {
                     description="Peringkat penyebab menunggu kontrak organisasi dan penjadwalan yang disetujui; hitungan mentah tidak diperlakukan sebagai sebab."
                 />
                 <p className="text-xs text-muted-foreground">
-                    Tingkat kehadiran, perputaran karyawan, tren lembur, dan
-                    produktivitas ditahan sampai definisinya disetujui.
+                    Perputaran karyawan, tren lembur, dan produktivitas ditahan
+                    sampai definisinya disetujui.
                 </p>
             </section>
         </div>

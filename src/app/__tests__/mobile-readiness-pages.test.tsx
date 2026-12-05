@@ -48,6 +48,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh, push
 vi.mock('@/components/layout/mobile-account-menu-server', () => ({ MobileAccountMenuServer: () => null }));
 vi.mock('@/components/ui/barcode-scanner', () => ({ BarcodeScanner: () => null }));
 vi.mock('@/components/sales/mobile/VisitSyncBanner', () => ({ VisitSyncBanner: () => null }));
+vi.mock('@/components/hrd/dashboard/HrdAttendanceOverview', () => ({
+    HrdAttendanceOverview: ({ showRecapLink }: { showRecapLink?: boolean }) => (
+        <div data-testid="attendance-overview" data-recap-link={String(showRecapLink)} />
+    ),
+}));
 vi.mock('@/components/field/RouteTodaySection', () => ({ RouteTodaySection: () => null }));
 vi.mock('@/components/field/PipelineSummaryCard', () => ({ PipelineSummaryCard: () => null }));
 vi.mock('@/components/field/FollowUpTodaySection', () => ({ FollowUpTodaySection: () => null }));
@@ -104,6 +109,7 @@ describe('mobile read states', () => {
 
         render(await ProductionHome());
         expect(screen.getByText('12')).toBeTruthy();
+        expect(screen.queryByTestId('attendance-overview')).toBeNull();
         expect(screen.getByText('KG')).toBeTruthy();
         expect(screen.getByText('5')).toBeTruthy();
         expect(screen.getByText('PCS')).toBeTruthy();
@@ -165,6 +171,8 @@ describe('mobile read states', () => {
         render(await ProductionHome());
 
         expect(screen.getByText(/Ringkasan stok tidak tersedia/)).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Kehadiran Tim' })).toBeTruthy();
+        expect(screen.getByTestId('attendance-overview').getAttribute('data-recap-link')).toBe('false');
         expect(screen.getByText('PO Menunggu Terima')).toBeTruthy();
         expect(screen.getByText('Karyawan Aktif')).toBeTruthy();
         expect(screen.getByText('Hadir Tercatat')).toBeTruthy();
@@ -335,7 +343,8 @@ describe('mobile read states', () => {
         cleanup();
         render(await HrdInsights());
         expect(screen.getByText('Faktor per unit/shift belum dikonfigurasi')).toBeTruthy();
-        expect(screen.getByText(/Tingkat kehadiran, perputaran karyawan/)).toBeTruthy();
+        expect(screen.getByText(/Perputaran karyawan, tren lembur, dan produktivitas ditahan/)).toBeTruthy();
+        expect(screen.getByTestId('attendance-overview').getAttribute('data-recap-link')).toBe('false');
     });
 
     it('shows only the aggregate pending-leave count without exposing a desktop route', async () => {
