@@ -19,6 +19,10 @@ import type { AssistantBrokerClient } from './broker-client';
 import { evidenceToText } from '../evidence';
 import { checkToolAuthorization } from '../tool-authorization';
 import { getToolByName, toolRegistry } from '../tool-registry';
+import {
+    getQueryRecipeToolByName,
+    queryRecipeToolRegistry,
+} from '../recipes/recipe-tools';
 import { assertBoundAuthority, withBoundAuthority } from './authority';
 import { AuthorityDoc, type ToolEvidenceDetail } from './documents';
 import {
@@ -47,9 +51,26 @@ function proposalToolForWorker(
     };
 }
 
+/**
+ * Worker-side view of an approved-query recipe tool: it runs SQL it did not
+ * write, so it exists only inside the broker on the read-only datasource.
+ */
+function recipeToolForWorker(
+    tool: AssistantToolDefinition,
+): AssistantToolDefinition {
+    return {
+        ...tool,
+        execute: async () => {
+            throw new Error('ASSISTANT_RECIPE_REQUIRES_BROKER');
+        },
+    };
+}
+
 function getRegisteredTool(name: string): AssistantToolDefinition | undefined {
     const readOnly = getToolByName(name);
     if (readOnly) return readOnly;
+    const recipe = getQueryRecipeToolByName(name);
+    if (recipe) return recipeToolForWorker(recipe);
     const proposal = getProposalToolByName(name);
     return proposal ? proposalToolForWorker(proposal) : undefined;
 }
@@ -317,8 +338,11 @@ export function createPolyflowReadOnlyTools(
     const proposalTools = proposalToolRegistry
         .filter((tool) => options.broker?.toolNames.has(tool.name))
         .map(proposalToolForWorker);
-    const tools = [...toolRegistry, ...proposalTools].map((tool) =>
-        createDurableAssistantTool(tool, options),
+    const recipeTools = queryRecipeToolRegistry
+        .filter((tool) => options.broker?.toolNames.has(tool.name))
+        .map(recipeToolForWorker);
+    const tools = [...toolRegistry, ...proposalTools, ...recipeTools].map(
+        (tool) => createDurableAssistantTool(tool, options),
     );
     const durableToolNames = new Set(tools.map((tool) => tool.name));
     return defineExtension({

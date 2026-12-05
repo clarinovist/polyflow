@@ -183,6 +183,11 @@ export default async function AdminHelpPage() {
                         <Settings className="h-3.5 w-3.5" /> Settings
                     </Button>
                 </Link>
+                <Link href="/admin/help/recipes">
+                    <Button variant="outline" size="sm" className="gap-1.5">
+                        <ScrollText className="h-3.5 w-3.5" /> Resep Query
+                    </Button>
+                </Link>
                 <Link href="/admin/help/learning">
                     <Button variant="outline" size="sm" className="gap-1.5">
                         <Lightbulb className="h-3.5 w-3.5" /> Learning{' '}

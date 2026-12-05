@@ -31,6 +31,7 @@ import {
 } from '../assistant-jev';
 import { detectAssistantIntent } from '../assistant-intent';
 import { getAvailableAssistantTools } from '../assistant-tool-access';
+import { RUN_APPROVED_QUERY_TOOL } from '../recipes/recipe-tool-names';
 import { evaluateDurableFastPath, submitDurableFastPath } from './fast-path';
 
 export class DurableAssistantRuntime {
@@ -234,6 +235,9 @@ export class DurableAssistantRuntime {
                 verified.assistantContext,
                 true,
             );
+            // Broker-only recipe tool is not in toolRegistry; it follows the
+            // data-tool routing below and re-checks recipe access itself.
+            let offerRecipeTool = true;
             if (!fastPath) {
                 const deterministicIntent = detectAssistantIntent(
                     input.question,
@@ -259,16 +263,19 @@ export class DurableAssistantRuntime {
                         offeredTools = offeredTools.filter(
                             (tool) => tool.name === 'search_help_articles',
                         );
+                        offerRecipeTool = false;
                     } else if (
                         preflight.data.route === 'clarify' &&
                         preflight.data.needsClarification >= 0.7
                     ) {
                         offeredTools = [];
+                        offerRecipeTool = false;
                     }
                 }
                 const allowedNames = new Set(
                     offeredTools.map((tool) => tool.name),
                 );
+                if (offerRecipeTool) allowedNames.add(RUN_APPROVED_QUERY_TOOL);
                 await lease.conversation.configure(
                     {
                         tools: (lease.tools.tools ?? []).filter((tool) =>

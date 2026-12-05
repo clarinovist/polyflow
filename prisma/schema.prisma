@@ -4706,6 +4706,43 @@ model HelpLearningDraft {
   @@index([clusterId])
 }
 
+enum AssistantQueryRecipeStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  RETIRED
+}
+
+// Admin-approved read-only SQL the assistant may run by name (main DB only).
+// The model never supplies SQL at runtime; sqlHash pins what was approved.
+model AssistantQueryRecipe {
+  id               String                     @id @default(cuid())
+  name             String                     @unique
+  title            String
+  description      String                     @db.Text
+  sqlTemplate      String                     @db.Text
+  paramsSchema     Json                       @default("[]")
+  requiredResource String
+  sensitivity      String                     @default("normal")
+  maxRows          Int                        @default(50)
+  status           AssistantQueryRecipeStatus @default(DRAFT)
+  sqlHash          String?
+  source           String                     @default("ADMIN") // ADMIN | AUTO_LEARN
+  sourceQuestion   String?                    @db.Text // redacted
+  clusterId        String?
+  modelMeta        String?                    @db.Text
+  createdBy        String?
+  reviewedBy       String?
+  reviewNote       String?                    @db.Text
+  reviewedAt       DateTime?
+  version          Int                        @default(1)
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  @@index([status, updatedAt])
+}
+
 // ─── Phase 4: Feature request pipeline ─────────────────────
 // Signals of unmet needs from assistant conversations. Mirrors the
 // help-learning pattern: cluster -> proposal draft -> super-admin review.

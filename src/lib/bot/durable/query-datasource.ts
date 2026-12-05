@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { getMainPrisma, getTenantDb, tenantContext } from '@/lib/core/prisma';
 
 const ASSISTANT_QUERY_DATASOURCE_ENV = 'ASSISTANT_QUERY_DATABASE_URLS';
@@ -88,12 +89,24 @@ export function resolveTenantQueryDatasource(
     return datasources.get(tenantId);
 }
 
+const queryDatasourceMarker = new AsyncLocalStorage<true>();
+
 /** Route only tenant Prisma reads to the query role; other ALS stores stay. */
 export function runWithQueryDatasource<T>(
     datasourceUrl: string,
     operation: () => Promise<T>,
 ): Promise<T> {
-    return tenantContext.run(getTenantDb(datasourceUrl), operation);
+    return tenantContext.run(getTenantDb(datasourceUrl), () =>
+        queryDatasourceMarker.run(true, operation),
+    );
+}
+
+/**
+ * True only inside runWithQueryDatasource. Code that runs SQL it did not
+ * write itself (approved recipes) refuses to run on any other connection.
+ */
+export function isRunningOnQueryDatasource(): boolean {
+    return queryDatasourceMarker.getStore() === true;
 }
 
 export type TenantQueryDatasourceResolver = (

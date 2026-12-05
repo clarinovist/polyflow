@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RUN_APPROVED_QUERY_TOOL } from '../recipes/recipe-tool-names';
 import { PROPOSE_COLLECTION_FOLLOWUP_TOOL } from './proposal-tool-names';
 
 const emptyStringAsUndefined = (value: unknown) =>
@@ -13,6 +14,7 @@ const ASSISTANT_BROKER_CANARY_TOOL = 'get_daily_production_output' as const;
 const ASSISTANT_BROKERABLE_TOOLS = [
     ASSISTANT_BROKER_CANARY_TOOL,
     PROPOSE_COLLECTION_FOLLOWUP_TOOL,
+    RUN_APPROVED_QUERY_TOOL,
 ] as const;
 const brokerCanaryAllowlistSchema = z.string().refine(
     (value) => {

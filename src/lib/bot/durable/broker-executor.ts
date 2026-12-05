@@ -1,6 +1,7 @@
 import type { AssistantToolDefinition, ToolEvidence } from '../assistant-types';
 import { checkToolAuthorization } from '../tool-authorization';
 import { getToolByName } from '../tool-registry';
+import { getQueryRecipeToolByName } from '../recipes/recipe-tools';
 import { withBoundAuthority } from './authority';
 import {
     createTenantQueryDatasourceResolver,
@@ -64,7 +65,7 @@ export type AssistantBrokerExecutorDependencies = {
 };
 
 const defaultDependencies: AssistantBrokerExecutorDependencies = {
-    getTool: getToolByName,
+    getTool: (name) => getToolByName(name) ?? getQueryRecipeToolByName(name),
     getProposalTool: getProposalToolByName,
     withAuthority: (authority, operation) =>
         withBoundAuthority(authority, ({ assistantContext }) =>

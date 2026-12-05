@@ -273,6 +273,7 @@ jobs:
         run: >-
           npx vitest run --maxWorkers=1 --no-file-parallelism
           src/lib/bot/durable/__tests__
+          src/lib/bot/recipes/__tests__/recipe-executor-postgres.test.ts
           src/services/admin/__tests__/product-learning-postgres.test.ts
           src/services/admin/__tests__/owner-learning-postgres.test.ts
       - name: Build worker artifact
