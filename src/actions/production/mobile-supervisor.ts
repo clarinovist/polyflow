@@ -12,8 +12,8 @@ import { requireAuth } from '@/lib/tools/auth-checks';
 import { serializeData } from '@/lib/utils/utils';
 import { toBusinessDateString, parseBusinessDate } from '@/lib/utils/timezone';
 import { hasAnyRole, hasRole } from '@/lib/auth/roles';
-import { isPathAllowedByResources } from '@/lib/auth/access-policy';
 import { requireMobilePortalAccess } from '@/lib/mobile/mobile-portal-access';
+import { assertFactoryMonitorAccess } from '@/lib/production/factory-monitor-access';
 import { canSeeNavHref } from '@/lib/auth/permission-match';
 import { readProductionMobileOverview } from '@/services/production/production-mobile-dashboard-service';
 import { readWarehouseInventoryThresholdSnapshot } from '@/services/inventory/warehouse-dashboard-service';
@@ -124,34 +124,6 @@ function assertSupervisorAccess(user: MobileSupervisorUser) {
     if (!operational && !hasRole(user, 'FACTORY_MANAGER')) {
         throw new AuthorizationError(
             'Hanya supervisor produksi, planning, kepala pabrik berizin, atau admin yang dapat mengakses data ini.',
-        );
-    }
-}
-
-function assertFactoryManagerExecutiveAccess(
-    user: MobileSupervisorUser,
-    permissions: string[] | 'ALL',
-) {
-    if (hasRole(user, 'ADMIN')) return;
-    if (!hasRole(user, 'FACTORY_MANAGER')) {
-        throw new AuthorizationError(
-            'Hanya kepala pabrik atau admin yang dapat melihat ringkasan eksekutif.',
-        );
-    }
-
-    const requiredResources = [
-        '/production/daily',
-        '/warehouse/inventory',
-        '/purchasing/requests',
-        '/purchasing/orders',
-    ];
-    if (
-        requiredResources.some(
-            (resource) => !isPathAllowedByResources(resource, permissions),
-        )
-    ) {
-        throw new AuthorizationError(
-            'Izin monitoring eksekutif kepala pabrik belum lengkap.',
         );
     }
 }
@@ -830,7 +802,7 @@ export const getFactoryManagerExecutiveOverview = withTenant(
             );
             const permissions =
                 access.permissions === 'ALL' ? 'ALL' : [...access.permissions];
-            assertFactoryManagerExecutiveAccess(
+            assertFactoryMonitorAccess(
                 session.user as MobileSupervisorUser,
                 permissions,
             );

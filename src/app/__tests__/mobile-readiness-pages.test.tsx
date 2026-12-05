@@ -53,6 +53,12 @@ vi.mock('@/components/hrd/dashboard/HrdAttendanceOverview', () => ({
         <div data-testid="attendance-overview" data-recap-link={String(showRecapLink)} />
     ),
 }));
+vi.mock('@/components/production/factory-monitor/FactoryMonitorTrends', () => ({
+    FactoryMonitorTrends: () => <div data-testid="factory-monitor-trends" />,
+}));
+vi.mock('@/components/production/factory-monitor/FactoryCostTrends', () => ({
+    FactoryCostTrends: () => <div data-testid="factory-cost-trends" />,
+}));
 vi.mock('@/components/field/RouteTodaySection', () => ({ RouteTodaySection: () => null }));
 vi.mock('@/components/field/PipelineSummaryCard', () => ({ PipelineSummaryCard: () => null }));
 vi.mock('@/components/field/FollowUpTodaySection', () => ({ FollowUpTodaySection: () => null }));
@@ -160,6 +166,55 @@ describe('mobile read states', () => {
         expect(screen.getByTestId('attendance-overview')).toBeTruthy();
     });
 
+    function insightsOverview(audience: 'OPERATIONAL' | 'EXECUTIVE') {
+        return {
+            generatedAt: '2026-10-09T00:00:00.000Z',
+            audience,
+            links: { maintenance: null, attendance: null, quickSpk: null },
+            health: {
+                outputToday: { status: 'AVAILABLE', data: { processTotals: [] } },
+                activeSpk: { status: 'AVAILABLE', data: { count: 0 } },
+                qcPending: { status: 'AVAILABLE', data: { count: 0 } },
+                downtime: { status: 'UNAVAILABLE', data: null },
+                targetAttainment: { status: 'NOT_CONFIGURED', data: null },
+                scrapSeverity: { status: 'NOT_CONFIGURED', data: null },
+            },
+        };
+    }
+
+    it('keeps supervisor insights without the factory monitor and still shows withheld metrics', async () => {
+        m.auth.mockResolvedValue({ user: { id: 'production', role: 'PRODUCTION' } });
+        m.production.mockResolvedValue({ success: true, data: insightsOverview('OPERATIONAL') });
+
+        render(await ProductionInsights());
+
+        expect(screen.queryByTestId('factory-monitor-trends')).toBeNull();
+        expect(screen.queryByTestId('factory-cost-trends')).toBeNull();
+        expect(screen.getByText(/Target produksi, attainment, dan efisiensi output ditahan/)).toBeTruthy();
+    });
+
+    it('shows Kepala Pabrik the factory monitor but never the rupiah cost card', async () => {
+        m.auth.mockResolvedValue({ user: { id: 'manager', role: 'FACTORY_MANAGER' } });
+        m.production.mockResolvedValue({ success: true, data: insightsOverview('EXECUTIVE') });
+
+        render(await ProductionInsights());
+
+        expect(screen.getByTestId('factory-monitor-trends')).toBeTruthy();
+        expect(screen.queryByTestId('factory-cost-trends')).toBeNull();
+        expect(screen.queryByText(/Target produksi, attainment, dan efisiensi output ditahan/)).toBeNull();
+    });
+
+    it('shows Admin the factory monitor and the cost card', async () => {
+        m.auth.mockResolvedValue({ user: { id: 'admin', role: 'ADMIN' } });
+        m.production.mockResolvedValue({ success: true, data: insightsOverview('OPERATIONAL') });
+
+        render(await ProductionInsights());
+
+        expect(screen.getByTestId('factory-monitor-trends')).toBeTruthy();
+        expect(screen.getByTestId('factory-cost-trends')).toBeTruthy();
+        expect(screen.queryByText(/Target produksi, attainment, dan efisiensi output ditahan/)).toBeNull();
+    });
+
     it('renders Factory Manager canonical section states without NO_RECORD or personal/nominal fields', async () => {
         m.production.mockResolvedValue({
             success: true,
@@ -216,6 +271,7 @@ describe('mobile read states', () => {
         expect(screen.getByText('Absen Tercatat')).toBeTruthy();
         expect(screen.getByText('Cuti Tercatat')).toBeTruthy();
         expect(screen.queryByText(/Tanpa Catatan|NO_RECORD/i)).toBeNull();
+        expect(screen.queryByText(/Target, attainment, dan efisiensi output belum dikonfigurasi/)).toBeNull();
         expect(document.body.textContent).not.toMatch(
             /payroll|loan|salary|customer|employee id|harga|biaya/i,
         );

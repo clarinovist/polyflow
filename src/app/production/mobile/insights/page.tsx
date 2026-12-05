@@ -6,6 +6,10 @@ import {
     MobileSectionHeader,
     MobileInsightCard,
 } from '@/components/mobile';
+import { auth } from '@/auth';
+import { hasRole } from '@/lib/auth/roles';
+import { FactoryMonitorTrends } from '@/components/production/factory-monitor/FactoryMonitorTrends';
+import { FactoryCostTrends } from '@/components/production/factory-monitor/FactoryCostTrends';
 
 const PROCESS_LABEL: Record<string, string> = {
     MIXING: 'Mixing',
@@ -28,6 +32,9 @@ export default async function ProductionInsightsPage() {
         return <MobileReadError title="Insight produksi belum tersedia" />;
     }
     const overview = response.data;
+    const session = await auth();
+    const isAdmin = hasRole(session?.user, 'ADMIN');
+    const showMonitor = overview.audience === 'EXECUTIVE' || isAdmin;
 
     return (
         <div className="space-y-6">
@@ -113,17 +120,23 @@ export default async function ProductionInsightsPage() {
                 )}
             </section>
 
-            <section className="space-y-3">
-                <MobileSectionHeader title="Belum Dikonfigurasi" />
-                <Withheld>
-                    Target produksi, attainment, dan efisiensi output ditahan
-                    sampai definisi owner dan cohort yang comparable tersedia.
-                </Withheld>
-                <Withheld>
-                    Scrap rate dan severity quantity ditahan karena agregasi
-                    lintas proses/satuan belum mempunyai denominator yang sah.
-                </Withheld>
-            </section>
+            {showMonitor && <FactoryMonitorTrends />}
+            {showMonitor && isAdmin && <FactoryCostTrends />}
+            {!showMonitor && (
+                <section className="space-y-3">
+                    <MobileSectionHeader title="Belum Dikonfigurasi" />
+                    <Withheld>
+                        Target produksi, attainment, dan efisiensi output
+                        ditahan sampai definisi owner dan cohort yang comparable
+                        tersedia.
+                    </Withheld>
+                    <Withheld>
+                        Scrap rate dan severity quantity ditahan karena agregasi
+                        lintas proses/satuan belum mempunyai denominator yang
+                        sah.
+                    </Withheld>
+                </section>
+            )}
         </div>
     );
 }

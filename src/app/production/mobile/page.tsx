@@ -340,18 +340,21 @@ export default async function ProductionMobilePage() {
                 )}
             </section>
 
-            <section className="space-y-2">
-                <MobileSectionHeader title="Metrik yang Ditahan" />
-                <NotConfigured>
-                    Target, attainment, dan efisiensi output belum
-                    dikonfigurasi; tidak ada persentase atau target sintetis
-                    yang ditampilkan.
-                </NotConfigured>
-                <NotConfigured>
-                    Severity scrap rate/quantity belum dikonfigurasi karena
-                    denominator dan satuan global belum ditandatangani owner.
-                </NotConfigured>
-            </section>
+            {!showExecutive && (
+                <section className="space-y-2">
+                    <MobileSectionHeader title="Metrik yang Ditahan" />
+                    <NotConfigured>
+                        Target, attainment, dan efisiensi output belum
+                        dikonfigurasi; tidak ada persentase atau target sintetis
+                        yang ditampilkan.
+                    </NotConfigured>
+                    <NotConfigured>
+                        Severity scrap rate/quantity belum dikonfigurasi karena
+                        denominator dan satuan global belum ditandatangani
+                        owner.
+                    </NotConfigured>
+                </section>
+            )}
 
             {executive ? (
                 <ExecutiveSections executive={executive} />
