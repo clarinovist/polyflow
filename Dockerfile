@@ -1,5 +1,7 @@
 
-FROM node:26-alpine AS base
+# Dipin ke digest build sukses terakhir: rilis node:26-alpine yang lebih baru
+# (Alpine baru) tidak lagi menyediakan postgresql16-client untuk pg_dump.
+FROM node:26-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS base
 RUN apk add --no-cache libc6-compat openssl
 
 # Install dependencies only when needed
