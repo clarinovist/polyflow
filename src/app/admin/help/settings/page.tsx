@@ -68,7 +68,7 @@ const SETTING_META: Record<
     },
     channels: {
         label: 'Channels',
-        desc: 'Channel aktif (web, telegram)',
+        desc: 'Channel aktif (web)',
         type: 'json',
     },
     maxQuestionLength: {

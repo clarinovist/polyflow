@@ -6,7 +6,6 @@ import {
     getMainPrisma,
 } from '@/lib/core/prisma';
 import { actorContext } from '@/lib/core/actor-context';
-import { alertCrossTenantContextLeak } from '@/lib/core/tenant-context-leak-alert';
 import { PrismaClient } from '@prisma/client';
 import type { Session } from 'next-auth';
 import { headers } from 'next/headers';
@@ -174,15 +173,12 @@ const resolveTenantBySubdomain = cache(async function resolveTenantBySubdomain(
     ) {
         // Same-tenant nested resolution is benign (see comment above); only
         // a mismatched tenant ID is a real leak worth waking someone up for.
-        console.warn(
-            `[resolveTenantContext] LEAKED cross-tenant context for subdomain="${subdomain}" ` +
+        // console.error with "error" so the VPS log monitor (audit_monitor.py)
+        // forwards it to the ops Telegram group.
+        console.error(
+            `[TenantContextLeak] error: LEAKED cross-tenant context for subdomain="${subdomain}" ` +
                 `(leakedFrom=${leakedTenantIdAtEntry}, resolved=${resolvedTenantId}) — tenant lookup used mainPrisma`,
         );
-        alertCrossTenantContextLeak({
-            subdomain,
-            leakedFromTenantId: leakedTenantIdAtEntry,
-            resolvedTenantId,
-        });
     }
 
     const tenantDb = getTenantDb(targetDbUrl);

@@ -7,7 +7,6 @@ import { guardedClient, seedFinance, target, period, databaseFingerprint, sqlObs
 import { withFinanceDryRunTenant, requireFinanceDryRunSnapshot } from '../finance-dry-run-tenant';
 import { runFinanceDryRun } from '../finance-dry-run-service';
 import { getMainPrisma, disconnectAllTenants, prisma, tenantContext, tenantIdContext } from '@/lib/core/prisma';
-import { isFeatureEnabled } from '@/lib/bot/feature-flags';
 import { evidenceToText } from '@/lib/bot/evidence';
 
 const enabled = !!process.env.TEST_DATABASE_URL && !!process.env.TEST_REGISTRY_URL;
@@ -54,10 +53,8 @@ describe.skipIf(!enabled)('finance dry-run real PostgreSQL boundary', () => {
         const text = evidenceToText(result.reconciliation);
         expect(text).toContain('Rp 1.025,00'); expect(text).toContain('Payment Rp 80,00');
         expect(text).toContain('BUKAN tambahan laba'); expect(text).toContain('Reference NULL');
-        expect(result.recipients.candidates[0].eligible).toBe(true);
         expect(result.rollout.allowed).toBe(false);
         expect(fetchSpy).not.toHaveBeenCalled(); expect(httpSpy).not.toHaveBeenCalled(); expect(httpsSpy).not.toHaveBeenCalled();
-        expect(isFeatureEnabled('assistant.proactiveDigest')).toBe(false);
         if (process.env.DRY_RUN_EVIDENCE_PATH) writeFileSync(process.env.DRY_RUN_EVIDENCE_PATH, JSON.stringify({ result, proof: { before, after, observations, externalDeliveryAttempts: fetchSpy.mock.calls.length + httpSpy.mock.calls.length + httpsSpy.mock.calls.length } }, null, 2), { mode: 0o600 });
     });
     it('proves SQL observation catches a real fixture CTE mutation', async () => {
@@ -96,12 +93,10 @@ describe.skipIf(!enabled)('finance dry-run real PostgreSQL boundary', () => {
         expect(evidenceToText(result.reconciliation)).toContain('502 invoice');
         expect(await databaseFingerprint(db)).toEqual(before);
     });
-    it('repeated runs never consume dedup or create lifecycle records and preserve recipient exclusions', async () => {
-        await db.user.update({ where: { id: 'finance-user' }, data: { isActive: false } });
+    it('repeated runs never create lifecycle records', async () => {
         const before = await databaseFingerprint(db);
         const first = await run(); const second = await run();
-        expect(first.recipients.candidates[0].reasons).toContain('USER_INACTIVE');
-        expect(second.recipients).toEqual(first.recipients);
+        expect(second.journals).toEqual(first.journals);
         expect(await databaseFingerprint(db)).toEqual(before);
     });
     it('detects duplicate posted and invalid document states without changing closed periods', async () => {

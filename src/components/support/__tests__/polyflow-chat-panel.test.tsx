@@ -210,11 +210,11 @@ describe('PolyflowChatPanel persistent contextual history', () => {
 
     it('shows delivery status separately and retains useful clarification suggestions on JSON fallback', async () => {
         chatHandler = async (url) => url.endsWith('/stream') ? json({}, 500) : json({ success: true, data: {
-            answer: 'Dugaan bug perlu diperiksa.', bugReportNotice: 'Telegram belum tersedia.', suggestions: ['Field mana yang berubah?'],
+            answer: 'Dugaan bug perlu diperiksa.', bugReportNotice: 'Laporan tercatat untuk admin.', suggestions: ['Field mana yang berubah?'],
         } });
         renderPanel();
         await ask();
-        expect(await screen.findByText('Telegram belum tersedia.')).toBeTruthy();
+        expect(await screen.findByText('Laporan tercatat untuk admin.')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Field mana yang berubah?' })).toBeTruthy();
     });
     it('shows SSE delivery metadata without changing the diagnosis', async () => {

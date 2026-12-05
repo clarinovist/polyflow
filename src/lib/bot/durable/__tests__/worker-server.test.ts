@@ -27,20 +27,6 @@ function fixtures() {
         wait: vi.fn(),
         abort: vi.fn(),
     };
-    const restrictedTelegram = {
-        inspect: vi.fn(async () => ({ ready: true, blockedTasks: 0 })),
-        submit: vi.fn(async (body) => ({
-            requestId: body.requestId,
-            status: 'done',
-            accepted: true,
-            response: {
-                requestId: body.requestId,
-                answer: 'public kb only',
-                citations: ['kb:public-only'],
-                safety: { allowed: true },
-            },
-        })),
-    };
     const manager = {
         inspect: vi.fn(async () => ({
             ready: true,
@@ -48,7 +34,7 @@ function fixtures() {
             blockedTasks: 0,
         })),
     };
-    return { runtime, manager, restrictedTelegram };
+    return { runtime, manager };
 }
 
 const request = {
@@ -67,7 +53,6 @@ function serverFixture() {
         runtime: fixture.runtime as never,
         manager: fixture.manager as never,
         token: 'x'.repeat(32),
-        restrictedTelegram: fixture.restrictedTelegram as never,
     });
     servers.push(server);
     return { fixture, server };
@@ -120,74 +105,24 @@ describe('assistant worker HTTP boundary', () => {
         expect(tooLarge.status).toBe(413);
     });
 
-    it('fails readiness when restricted Telegram has blocked tasks', async () => {
-        const { fixture, server } = serverFixture();
-        fixture.restrictedTelegram.inspect = vi.fn(async () => ({
-            ready: false,
-            blockedTasks: 1,
-        }));
-        const { port } = await listenAssistantWorker(server, '127.0.0.1', 0);
-        const response = await fetch(
-            `http://127.0.0.1:${port}/health/ready`,
-        );
-        expect(response.status).toBe(503);
-        expect(await response.json()).toMatchObject({
-            ready: false,
-            restrictedBlockedTasks: 1,
-        });
-    });
-
-    it('isolates restricted Telegram and rejects Telegram on generic authority', async () => {
+    it('rejects the removed Telegram channels on the submission route', async () => {
         const { fixture, server } = serverFixture();
         const { port } = await listenAssistantWorker(server, '127.0.0.1', 0);
         const headers = {
             Authorization: `Bearer ${'x'.repeat(32)}`,
             'Content-Type': 'application/json',
         };
+        const telegram = await fetch(`http://127.0.0.1:${port}/v1/submissions`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ...request, channel: 'telegram' }),
+        });
+        expect(telegram.status).toBe(400);
         const restricted = await fetch(
             `http://127.0.0.1:${port}/v1/restricted-telegram/submissions`,
-            {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                    protocolVersion: 1,
-                    requestId: request.requestId,
-                    integrationScope: 'a'.repeat(64),
-                    question: 'cara stok opname',
-                }),
-            },
+            { method: 'POST', headers, body: JSON.stringify(request) },
         );
-        expect(restricted.status).toBe(200);
-        expect(fixture.restrictedTelegram.submit).toHaveBeenCalledTimes(1);
-
-        const genericTelegram = await fetch(
-            `http://127.0.0.1:${port}/v1/submissions`,
-            {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ ...request, channel: 'telegram' }),
-            },
-        );
-        expect(genericTelegram.status).toBe(403);
+        expect(restricted.status).toBe(404);
         expect(fixture.runtime.submit).not.toHaveBeenCalled();
-
-        const malformed = await fetch(
-            `http://127.0.0.1:${port}/v1/restricted-telegram/submissions`,
-            {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                    protocolVersion: 1,
-                    requestId: 'not-a-uuid',
-                    integrationScope: 'not-a-hash',
-                    question: 'x',
-                    tenantId: 'must-be-rejected',
-                }),
-            },
-        );
-        expect(malformed.status).toBe(400);
-        expect(await malformed.json()).toMatchObject({
-            error: { code: 'INVALID_REQUEST' },
-        });
     });
 });

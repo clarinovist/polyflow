@@ -124,11 +124,11 @@ describe('POST /api/chat', () => {
     it('passes only persisted server response and verified identity to the reporter after audit', async () => {
         const result = { answer: 'Dugaan bug', citations: [], disposition: 'ESCALATE', conversationId: 'authorized', historySaved: true, safety: { allowed: true } };
         generate.mockResolvedValueOnce(result);
-        bugNotice.mockResolvedValueOnce('Telegram belum tersedia.');
+        bugNotice.mockResolvedValueOnce('Laporan tercatat untuk admin.');
         const response = await (POST as unknown as (req: unknown) => Promise<ResponseLike>)(request({ requestId: '11111111-1111-4111-8111-111111111111', question: 'error input', tenantId: 'forged', userId: 'forged', disposition: 'ESCALATE' }));
         expect(bugNotice).toHaveBeenCalledWith(result, 'interaction-1', { tenantId: 'tenant-1', userId: 'user-1' });
         expect(audit.mock.invocationCallOrder[0]).toBeLessThan(bugNotice.mock.invocationCallOrder[0]);
-        expect((await response.json()).data).toMatchObject({ bugReportNotice: 'Telegram belum tersedia.' });
+        expect((await response.json()).data).toMatchObject({ bugReportNotice: 'Laporan tercatat untuk admin.' });
     });
     it('fails closed when the session user cannot be verified in tenant DB', async () => {
         verify.mockResolvedValue(null);

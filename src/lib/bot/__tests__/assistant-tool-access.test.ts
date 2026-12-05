@@ -15,22 +15,21 @@ const context: AssistantUserContext = {
 };
 
 describe('assistant tool execution allowlist', () => {
-    it('offers stock only to a reverified inventory resource, including Telegram', () => {
-        const telegram = {
+    it('offers stock only to a reverified inventory resource', () => {
+        const warehouse = {
             ...context,
             userId: 'warehouse-user',
             roles: ['WAREHOUSE'],
             activeRole: 'WAREHOUSE',
             tenantId: 'tenant-a',
-            channel: 'telegram' as const,
             allowedResources: ['/warehouse/inventory'],
         };
         expect(
-            getAvailableAssistantTools(telegram, true).map((tool) => tool.name),
+            getAvailableAssistantTools(warehouse, true).map((tool) => tool.name),
         ).toContain('get_product_stock');
         expect(
             getAvailableAssistantTools(
-                { ...telegram, allowedResources: ['/sales/orders'] },
+                { ...warehouse, allowedResources: ['/sales/orders'] },
                 true,
             ).map((tool) => tool.name),
         ).not.toContain('get_product_stock');

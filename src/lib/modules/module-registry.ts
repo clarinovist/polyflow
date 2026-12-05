@@ -79,7 +79,6 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
         apiRoutes: [
             '/api/auth',
             '/api/analytics/track',
-            '/api/bot/query',
             '/api/chat',
             '/api/cron/cleanup',
             '/api/health',
@@ -148,10 +147,7 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
         landingPath: '/sales',
         requiredModules: [],
         capabilities: [],
-        apiRoutes: [
-            '/api/upload/delivery-photo',
-            '/api/products/variants',
-        ],
+        apiRoutes: ['/api/upload/delivery-photo', '/api/products/variants'],
         actionPrefixes: [
             'sales/',
             'product/product-queries',

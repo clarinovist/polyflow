@@ -17,7 +17,7 @@ export type ConversationContext = {
     summary?: string;
     resolvedEntities: Map<string, { type: string; id: string; label: string }>;
 };
-export type AllowedChannel = 'web' | 'telegram' | 'telegram_mini_app';
+export type AllowedChannel = 'web';
 
 async function createConversation(input: {
     tenantId: string;

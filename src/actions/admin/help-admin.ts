@@ -284,7 +284,7 @@ const DEFAULT_SETTINGS: Record<string, unknown> = {
     feedbackThumbsEnabled: true,
     guardrailMode: 'intent_v2',
     maxAgentToolLoops: 4,
-    channels: ['web', 'telegram'],
+    channels: ['web'],
     maxQuestionLength: 2000,
 };
 

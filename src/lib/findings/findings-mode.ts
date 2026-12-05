@@ -3,7 +3,7 @@
  *
  * - off:     nothing runs for the tenant (default).
  * - observe: detectors sync into Finding as baseline (no SLA) — no
- *            notifications, escalations, or Telegram messages.
+ *            notifications or escalations.
  * - notify:  new findings get an SLA. Delivery side-effects (inbox, digest,
  *            escalation) arrive in later phases of
  *            docs/plan/2026-10-31-finding-digest.md.

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -7,9 +6,6 @@ const sourceRoot = process.env.ASSISTANT_STORAGE_ROOT ?? '/data/tenants';
 const backupRoot = process.env.ASSISTANT_BACKUP_ROOT ?? '/backups';
 const mismatchMarker = path.join(backupRoot, '.assistant-registry-mismatch');
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const RESTRICTED_TELEGRAM_STORAGE_KEY = createHash('sha256')
-    .update('polyflow:restricted-telegram-public:v1')
-    .digest('hex');
 await mkdir(backupRoot, { recursive: true, mode: 0o700 });
 const tenants = await readdir(sourceRoot, { withFileTypes: true }).catch(
     () => [],
@@ -54,12 +50,6 @@ for (const tenant of tenants) {
     }
 }
 const registryKeys = await registryStorageKeys();
-if (!sourceKeys.includes(RESTRICTED_TELEGRAM_STORAGE_KEY)) {
-    console.error(
-        `assistant_restricted_storage_missing sources=${sourceKeys.length}`,
-    );
-    process.exit(1);
-}
 if (registryKeys !== null) {
     const sourceSet = new Set(sourceKeys);
     const snapshotSet = new Set(snapshotKeys);

@@ -115,7 +115,7 @@ export function buildTroubleshootingResponse(
             ? '\n\nUntuk keamanan, **jangan simpan, post, atau lanjutkan transaksi jika nilainya berubah dari input Anda**.'
             : '';
         return {
-            answer: `Detail Anda menunjukkan hasil yang berbeda dari harapan dan dilaporkan berulang. Ini layak ditinjau sebagai **dugaan bug**, bukan bug terkonfirmasi; saya belum mereproduksinya secara independen.${warning}\n\nLangkah berikutnya: review oleh tim support. Pada chat web terverifikasi, laporan yang tersimpan dapat memicu notifikasi Telegram support jika fitur aktif. Notifikasi hanya memuat kategori dan referensi laporan, bukan isi chat atau data transaksi; status pengiriman ditampilkan terpisah.`,
+            answer: `Detail Anda menunjukkan hasil yang berbeda dari harapan dan dilaporkan berulang. Ini layak ditinjau sebagai **dugaan bug**, bukan bug terkonfirmasi; saya belum mereproduksinya secara independen.${warning}\n\nLangkah berikutnya: review oleh tim support. Pada chat web terverifikasi, laporan yang tersimpan dapat ditinjau admin di halaman Help; isi chat tidak dikirim ke kanal luar.`,
             citations: [],
             disposition: 'ESCALATE',
             needsClarification: false,

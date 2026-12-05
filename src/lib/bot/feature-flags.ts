@@ -9,7 +9,6 @@ export type AssistantFeatureFlag =
     | 'assistant.tenantKnowledge'
     | 'assistant.crossModuleDiagnosis'
     | 'assistant.sensitiveDomains'
-    | 'assistant.proactiveDigest'
     | 'assistant.contextualWorkProfiles';
 
 const FEATURE_FLAGS: Record<
@@ -36,11 +35,6 @@ const FEATURE_FLAGS: Record<
         enabled: false,
         description:
             'Enable HRD and sensitive data access (requires security review)',
-    },
-    'assistant.proactiveDigest': {
-        enabled: false,
-        description:
-            'Enable proactive daily exception digest via Telegram cron',
     },
     'assistant.contextualWorkProfiles': {
         enabled: false,

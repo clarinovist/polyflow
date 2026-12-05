@@ -10,7 +10,7 @@ export function guardedClient(connection: string | undefined, database: string) 
     return new PrismaClient({ datasources: { db: { url: connection } } });
 }
 export async function seedFinance(db: PrismaClient, label = 'fixture') {
-    await db.$executeRaw`TRUNCATE "User", "RolePermission", "JournalLine", "JournalEntry", "Payment", "Invoice", "SalesOrder", "Customer", "Account", "FiscalPeriod", "Finding", "CeoNote", "TelegramIdentity", "TelegramNotificationPreference", "TelegramNotificationLog" CASCADE`;
+    await db.$executeRaw`TRUNCATE "User", "RolePermission", "JournalLine", "JournalEntry", "Payment", "Invoice", "SalesOrder", "Customer", "Account", "FiscalPeriod", "Finding", "CeoNote" CASCADE`;
     await db.account.createMany({ data: [
         { id: 'ar', code: '11210', name: 'AR candidate', type: 'ASSET', category: 'CURRENT_ASSET' },
         { id: 'revenue', code: 'CUSTOM-R', name: 'Revenue', type: 'REVENUE', category: 'OPERATING_REVENUE' },
@@ -29,8 +29,6 @@ export async function seedFinance(db: PrismaClient, label = 'fixture') {
     await entry(db, 'COGS-CLOSING', 'cogs', 999, { reference: 'CLOSING-TEST' });
     await db.user.create({ data: { id: 'finance-user', email: 'fixture@example.invalid', password: randomBytes(24).toString('hex'), role: 'FINANCE' } });
     await db.rolePermission.create({ data: { role: 'FINANCE', resource: '/finance', canAccess: true } });
-    await db.telegramIdentity.create({ data: { id: 'identity', tenantId: target.tenantId, userId: 'finance-user', telegramUserId: 'synthetic-user', telegramChatId: 'synthetic-chat' } });
-    await db.telegramNotificationPreference.create({ data: { tenantId: target.tenantId, userId: 'finance-user', enabled: true, dailyDigest: true } });
 }
 export async function entry(db: PrismaClient, id: string, accountId: string, net: number, overrides: Partial<Prisma.JournalEntryCreateInput> = {}) {
     await db.journalEntry.create({ data: { id, entryNumber: id, entryDate: new Date('2026-08-15T00:00:00Z'), description: 'Synthetic fixture', reference: id, status: 'POSTED',

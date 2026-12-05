@@ -6,14 +6,11 @@ import {
     POLYFLOW_MODEL_PROVIDER,
 } from '../../src/lib/bot/durable/model';
 import { DurableAssistantRuntime } from '../../src/lib/bot/durable/runtime';
-import { RestrictedTelegramRuntime } from '../../src/lib/bot/durable/restricted-telegram';
 import { loadAssistantWorkerRuntimeConfig } from '../../src/lib/bot/durable/runtime-config';
 import {
     createAssistantWorkerServer,
     listenAssistantWorker,
 } from '../../src/lib/bot/durable/worker-server';
-import { loadTelegramAssistantConfig } from '../../src/lib/telegram/assistant-config';
-import { consumeTelegramAssistantBatch } from '../../src/lib/telegram/assistant-consumer';
 
 async function main() {
     const config = loadAssistantWorkerRuntimeConfig();
@@ -61,17 +58,10 @@ async function main() {
         },
     });
     const runtime = new DurableAssistantRuntime(manager);
-    const restrictedTelegram = new RestrictedTelegramRuntime({
-        root: config.ASSISTANT_STORAGE_ROOT,
-        models,
-        model: { provider: POLYFLOW_MODEL_PROVIDER, modelId: config.LLM_MODEL },
-    });
-    await restrictedTelegram.inspect();
     const server = createAssistantWorkerServer({
         runtime,
         manager,
         token: config.ASSISTANT_WORKER_TOKEN,
-        restrictedTelegram,
     });
     const address = await listenAssistantWorker(
         server,
@@ -81,41 +71,10 @@ async function main() {
     console.log(`[ASSISTANT_WORKER_READY] port=${address.port}`);
 
     let shuttingDown = false;
-    let telegramTimer: NodeJS.Timeout | undefined;
-    try {
-        const telegramConfig = loadTelegramAssistantConfig();
-        const tick = async () => {
-            try {
-                await consumeTelegramAssistantBatch({
-                    config: telegramConfig,
-                    shouldClaim: () => !shuttingDown,
-                });
-            } catch (error) {
-                console.error('[TELEGRAM_ASSISTANT_CONSUMER_FAILED]', {
-                    code:
-                        error && typeof error === 'object' && 'code' in error
-                            ? String(error.code)
-                            : 'UNKNOWN',
-                });
-            } finally {
-                if (!shuttingDown) {
-                    telegramTimer = setTimeout(
-                        () => void tick(),
-                        config.TELEGRAM_ASSISTANT_CONSUMER_INTERVAL_MS,
-                    );
-                    telegramTimer.unref();
-                }
-            }
-        };
-        void tick();
-    } catch {
-        console.log('[TELEGRAM_ASSISTANT_CONSUMER_DISABLED]');
-    }
 
     async function shutdown(signal: string) {
         if (shuttingDown) return;
         shuttingDown = true;
-        if (telegramTimer) clearTimeout(telegramTimer);
         console.log(`[ASSISTANT_WORKER_SHUTDOWN] signal=${signal}`);
         server.closeIdleConnections();
         await new Promise<void>((resolve) => {
@@ -129,7 +88,7 @@ async function main() {
                 resolve();
             });
         });
-        await Promise.all([manager.close(), restrictedTelegram.close()]);
+        await manager.close();
         await disconnectAllTenants();
         process.exit(0);
     }

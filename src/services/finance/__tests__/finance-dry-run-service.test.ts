@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../finance-dry-run-tenant', () => ({ requireFinanceDryRunSnapshot: vi.fn() }));
 vi.mock('../finance-reconciliation-service', () => ({ reconcileFinance: vi.fn() }));
-vi.mock('../finance-dry-run-recipients', () => ({ previewFinanceRecipients: vi.fn() }));
 vi.mock('@/lib/findings/detectors/detectors', () => ({ detectMissingFinanceJournals: vi.fn() }));
 import { runFinanceDryRun } from '../finance-dry-run-service';
 import { requireFinanceDryRunSnapshot } from '../finance-dry-run-tenant';
 import { reconcileFinance } from '../finance-reconciliation-service';
-import { previewFinanceRecipients } from '../finance-dry-run-recipients';
 import { detectMissingFinanceJournals } from '@/lib/findings/detectors/detectors';
 import type { Prisma } from '@prisma/client';
 import { evidenceToText } from '@/lib/bot/evidence';
@@ -21,7 +19,6 @@ beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(requireFinanceDryRunSnapshot).mockReturnValue({ tenant, tx, checkedAt: now });
     vi.mocked(detectMissingFinanceJournals).mockResolvedValue(detector);
-    vi.mocked(previewFinanceRecipients).mockResolvedValue({ candidates: [], truncated: false });
     vi.mocked(reconcileFinance).mockResolvedValue({ range: { ...range, start: now, end: now }, report,
         cogs: { rows: [], count: 0, total: 0, truncated: false }, invoices: { rows: [], count: 0, total: 0, truncated: false }, cogsDifference: 0 });
 });
@@ -35,7 +32,7 @@ describe('finance dry-run orchestration', () => {
         expect(result.rollout).toMatchObject({ allowed: false, picVerified: false });
         expect(detectMissingFinanceJournals).toHaveBeenCalledWith(tx);
         expect(reconcileFinance).toHaveBeenCalledWith(tx, range);
-        expect(previewFinanceRecipients).toHaveBeenCalledWith(tx, tenant.tenantId, ['/finance/journals', '/finance/reports/income-statement'], now);
+        expect(result).not.toHaveProperty('recipients');
         const text = evidenceToText(result.reconciliation);
         expect(text).toContain('BUKAN tambahan laba'); expect(text).toContain('Reference NULL');
         expect(result.limitations.join(' ')).toMatch(/kandidat.*mapping/i);
@@ -58,11 +55,10 @@ describe('finance dry-run orchestration', () => {
     it('does not convert failed detection to an empty healthy result or expose errors', async () => {
         vi.mocked(detectMissingFinanceJournals).mockResolvedValueOnce({ ...detector, status: 'failed', error: 'secret SQL' });
         await expect(runFinanceDryRun(range)).rejects.toThrow(/^Pemeriksaan finance dry-run gagal\.$/);
-        expect(previewFinanceRecipients).not.toHaveBeenCalled();
+        expect(reconcileFinance).not.toHaveBeenCalled();
     });
-    it.each(['reconcile', 'recipients'])('sanitizes %s errors', async where => {
-        if (where === 'reconcile') vi.mocked(reconcileFinance).mockRejectedValueOnce(new Error('private data'));
-        else vi.mocked(previewFinanceRecipients).mockRejectedValueOnce(new Error('private data'));
+    it('sanitizes reconcile errors', async () => {
+        vi.mocked(reconcileFinance).mockRejectedValueOnce(new Error('private data'));
         await expect(runFinanceDryRun(range)).rejects.toThrow(/^Pemeriksaan finance dry-run gagal\.$/);
     });
 });

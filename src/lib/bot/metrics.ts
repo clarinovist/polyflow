@@ -1,4 +1,4 @@
-type Channel = 'telegram' | 'web' | 'telegram_mini_app';
+type Channel = 'web';
 
 type Counter = {
     allowed: number;
@@ -26,9 +26,7 @@ const state: Snapshot = {
     since: since.toISOString(),
     total: makeCounter(),
     byChannel: {
-        telegram: makeCounter(),
         web: makeCounter(),
-        telegram_mini_app: makeCounter(),
     },
 };
 
@@ -58,9 +56,7 @@ export function getVirtualCsMetrics(): Snapshot {
         since: state.since,
         total: { ...state.total },
         byChannel: {
-            telegram: { ...state.byChannel.telegram },
             web: { ...state.byChannel.web },
-            telegram_mini_app: { ...state.byChannel.telegram_mini_app },
         },
     };
 }

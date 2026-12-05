@@ -7,7 +7,7 @@ import type { AssistantDisposition } from './assistant-types';
 import { hasUnresolvedAnswer, isKnowledgeGap } from './answer-quality';
 
 export type VirtualCsAuditInput = {
-    channel: 'telegram' | 'web' | 'telegram_mini_app';
+    channel: 'web';
     product: 'polyflow';
     question: string;
     answer?: string;

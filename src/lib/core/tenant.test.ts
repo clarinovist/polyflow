@@ -8,7 +8,6 @@ const {
     mockGetMainPrisma,
     mockTenantContext,
     mockTenantIdContext,
-    mockAlertCrossTenantLeak,
 } = vi.hoisted(() => {
     const mockPrismaInstance = {
         tenant: {
@@ -27,7 +26,6 @@ const {
             run: vi.fn((_id, cb) => cb()),
             getStore: vi.fn(),
         },
-        mockAlertCrossTenantLeak: vi.fn(),
     };
 });
 
@@ -39,17 +37,12 @@ vi.mock('@/lib/core/prisma', () => ({
     tenantIdContext: mockTenantIdContext,
 }));
 
-vi.mock('@/lib/core/tenant-context-leak-alert', () => ({
-    alertCrossTenantContextLeak: mockAlertCrossTenantLeak,
-}));
-
 const ORIGINAL_ROOT_DOMAIN = process.env.NEXT_PUBLIC_ROOT_DOMAIN;
 
 afterEach(() => {
     process.env.NEXT_PUBLIC_ROOT_DOMAIN = ORIGINAL_ROOT_DOMAIN;
     mockTenantContext.getStore.mockReset();
     mockTenantIdContext.getStore.mockReset();
-    mockAlertCrossTenantLeak.mockReset();
     vi.clearAllMocks();
     vi.restoreAllMocks();
 });
@@ -145,8 +138,8 @@ describe('resolveTenantContext', () => {
         });
     });
 
-    it('does not warn for a same-tenant nested resolution', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    it('does not report a same-tenant nested resolution', async () => {
+        const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
         mockTenantContext.getStore.mockReturnValue({ isMockTenantDb: true } as never);
         mockTenantIdContext.getStore.mockReturnValue('tenant-123');
         mockPrisma.tenant.findUnique.mockResolvedValue({
@@ -162,11 +155,10 @@ describe('resolveTenantContext', () => {
 
         expect(result).toMatchObject({ type: 'RESOLVED', tenantId: 'tenant-123' });
         expect(warn).not.toHaveBeenCalled();
-        expect(mockAlertCrossTenantLeak).not.toHaveBeenCalled();
     });
 
-    it('warns and alerts when the active context belongs to another tenant', async () => {
-        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    it('logs an error line the VPS monitor forwards when the context belongs to another tenant', async () => {
+        const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
         mockTenantContext.getStore.mockReturnValue({ isMockTenantDb: true } as never);
         mockTenantIdContext.getStore.mockReturnValue('other-tenant');
         mockPrisma.tenant.findUnique.mockResolvedValue({
@@ -185,10 +177,8 @@ describe('resolveTenantContext', () => {
                 'LEAKED cross-tenant context for subdomain="cross-tenant"',
             ),
         );
-        expect(mockAlertCrossTenantLeak).toHaveBeenCalledWith({
-            subdomain: 'cross-tenant',
-            leakedFromTenantId: 'other-tenant',
-            resolvedTenantId: 'tenant-456',
-        });
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringMatching(/^\[TenantContextLeak\] error: /),
+        );
     });
 });

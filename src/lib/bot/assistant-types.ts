@@ -11,7 +11,7 @@ export type AssistantUserContext = {
     roles: string[];
     allowedResources: string[] | 'ALL';
     tenantId: string;
-    channel: 'web' | 'telegram' | 'telegram_mini_app';
+    channel: 'web';
     locale: string;
 };
 

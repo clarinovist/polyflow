@@ -63,7 +63,7 @@ const AGENTIC_DEBUG = process.env.AGENTIC_DEBUG === 'true';
 // Re-export legacy types for backward compat
 export type VirtualCsRequest = {
     question: string;
-    channel: 'telegram' | 'web' | 'telegram_mini_app';
+    channel: 'web';
     requesterName?: string;
 };
 
@@ -143,12 +143,7 @@ export async function generateVirtualCsReply(
     }> = [];
 
     if (context?.tenantId && context?.sessionUser?.id) {
-        const channelValue =
-            input.channel === 'telegram_mini_app'
-                ? 'telegram_mini_app'
-                : input.channel === 'telegram'
-                  ? 'telegram'
-                  : 'web';
+        const channelValue = 'web';
         const conversation = await getOrCreateConversation({
             tenantId: context.tenantId,
             userId: context.sessionUser.id,
@@ -441,10 +436,7 @@ Utamakan jawaban ringkas dan langkah lanjutan yang relevan, tanpa penutup berula
                     );
                 }
 
-                const toolDef = findAllowedAssistantTool(
-                    routedTools,
-                    toolName,
-                );
+                const toolDef = findAllowedAssistantTool(routedTools, toolName);
                 if (!toolDef) {
                     messages.push({
                         role: 'tool',
@@ -589,8 +581,11 @@ Utamakan jawaban ringkas dan langkah lanjutan yang relevan, tanpa penutup berula
                         outcome: 'ERROR',
                         durationMs,
                         searchMeta: documentSearchMeta(
-                            typeof parseResult.data === 'object' && parseResult.data !== null && 'searchTerm' in parseResult.data
-                                ? parseResult.data.searchTerm : undefined,
+                            typeof parseResult.data === 'object' &&
+                                parseResult.data !== null &&
+                                'searchTerm' in parseResult.data
+                                ? parseResult.data.searchTerm
+                                : undefined,
                             null,
                         ),
                     });
@@ -867,7 +862,8 @@ function logToolExecution(entry: {
                 allowed: entry.allowed,
                 outcome: entry.outcome,
                 durationMs: entry.durationMs,
-                evidenceMetaJson: entry.searchMeta ?? documentSearchMeta(undefined, null),
+                evidenceMetaJson:
+                    entry.searchMeta ?? documentSearchMeta(undefined, null),
             },
         })
         .catch(() => {

@@ -74,7 +74,13 @@ describe('retired feature boundary', () => {
         expect(retiredFeatureResponse(request('/api/telegram/webhook'))!.status).toBe(410);
     });
 
-    it.each(['/dashboard', '/api/chat', '/api/bot/query', '/api/cron/digest', '/api/auth/session', '/api/integrations/telegram/webhook', '/api/integrations/telegram/link-token', '/telegram-other', '/ceo-notes-other', '/api/telegram/mini-app-other'])('leaves live routes and similar prefixes untouched: %s', (path) => {
+    it('acknowledges late deliveries to the removed assistant webhook and retires its API', () => {
+        const ack = retiredFeatureResponse(request('/api/integrations/telegram/webhook', 'POST'))!;
+        expect(ack.status).toBe(200);
+        expect(retiredFeatureResponse(request('/api/integrations/telegram/link-token', 'POST'))!.status).toBe(410);
+    });
+
+    it.each(['/dashboard', '/api/chat', '/api/cron/digest', '/api/auth/session', '/api/integrations/telegram-other', '/telegram-other', '/ceo-notes-other', '/api/telegram/mini-app-other'])('leaves live routes and similar prefixes untouched: %s', (path) => {
         expect(retiredFeatureResponse(request(path))).toBeNull();
     });
 

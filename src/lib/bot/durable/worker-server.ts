@@ -7,13 +7,11 @@ import type { AddressInfo } from 'node:net';
 import { ZodError } from 'zod';
 import {
     assistantSubmissionEnvelopeSchema,
-    restrictedTelegramEnvelopeSchema,
     AssistantWorkerProtocolError,
 } from './protocol';
 import { verifyAssistantServiceAuthorization } from './service-auth';
 import { DurableAssistantRuntime } from './runtime';
 import type { TenantHarnessManager } from './harness-manager';
-import type { RestrictedTelegramRuntime } from './restricted-telegram';
 
 const MAX_BODY_BYTES = 16 * 1024;
 const PRIVATE_HEADERS = {
@@ -25,7 +23,6 @@ export function createAssistantWorkerServer(input: {
     runtime: DurableAssistantRuntime;
     manager: TenantHarnessManager;
     token: string;
-    restrictedTelegram?: RestrictedTelegramRuntime;
 }) {
     const server = createServer(async (request, response) => {
         response.setHeader('Cache-Control', PRIVATE_HEADERS['Cache-Control']);
@@ -76,7 +73,6 @@ async function route(
         runtime: DurableAssistantRuntime;
         manager: TenantHarnessManager;
         token: string;
-        restrictedTelegram?: RestrictedTelegramRuntime;
     },
 ) {
     const url = new URL(request.url ?? '/', 'http://assistant-worker.internal');
@@ -84,17 +80,8 @@ async function route(
         return json(response, 200, { status: 'ok' });
     }
     if (request.method === 'GET' && url.pathname === '/health/ready') {
-        const [inspection, restricted] = await Promise.all([
-            input.manager.inspect(),
-            input.restrictedTelegram?.inspect() ??
-                Promise.resolve({ ready: true, blockedTasks: 0 }),
-        ]);
-        const ready = inspection.ready && restricted.ready;
-        return json(response, ready ? 200 : 503, {
-            ...inspection,
-            ready,
-            restrictedBlockedTasks: restricted.blockedTasks,
-        });
+        const inspection = await input.manager.inspect();
+        return json(response, inspection.ready ? 200 : 503, inspection);
     }
     if (
         !verifyAssistantServiceAuthorization(
@@ -107,24 +94,6 @@ async function route(
             'Invalid service authorization.',
             401,
         );
-    }
-
-    if (
-        request.method === 'POST' &&
-        url.pathname === '/v1/restricted-telegram/submissions'
-    ) {
-        if (!input.restrictedTelegram) {
-            throw new AssistantWorkerProtocolError(
-                'UNAVAILABLE',
-                'Restricted Telegram runtime is unavailable.',
-                503,
-                true,
-            );
-        }
-        const body = restrictedTelegramEnvelopeSchema.parse(
-            await readJsonBody(request, MAX_BODY_BYTES),
-        );
-        return json(response, 200, await input.restrictedTelegram.submit(body));
     }
 
     const match = url.pathname.match(
@@ -140,25 +109,7 @@ async function route(
     const routeRequestId = match[1];
     const operation = match[2];
     const rawBody = await readJsonBody(request, MAX_BODY_BYTES);
-    if (
-        isRecord(rawBody) &&
-        rawBody.channel === 'telegram' &&
-        !isRecord(rawBody.telegramAuthority)
-    ) {
-        throw new AssistantWorkerProtocolError(
-            'PERMISSION_DENIED',
-            'Tenant-aware Telegram requires bound authority.',
-            403,
-        );
-    }
     const body = assistantSubmissionEnvelopeSchema.parse(rawBody);
-    if (body.channel === 'telegram_mini_app') {
-        throw new AssistantWorkerProtocolError(
-            'PERMISSION_DENIED',
-            'This assistant endpoint does not accept Mini App authority.',
-            403,
-        );
-    }
     if (routeRequestId && body.requestId !== routeRequestId) {
         throw new AssistantWorkerProtocolError(
             'INVALID_REQUEST',
@@ -242,10 +193,6 @@ async function readJsonBody(request: IncomingMessage, maxBytes: number) {
             400,
         );
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function writeSse(response: ServerResponse, event: unknown) {
