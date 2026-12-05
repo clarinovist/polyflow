@@ -41,6 +41,7 @@ async function adjustArticleCounters(
 export async function applyInteractionFeedback(input: {
     interactionId: string;
     userId: string;
+    tenantId: string;
     feedback: HelpFeedback;
 }): Promise<FeedbackResult> {
     const db = getMainPrisma();
@@ -49,6 +50,7 @@ export async function applyInteractionFeedback(input: {
         select: {
             id: true,
             userId: true,
+            tenantId: true,
             question: true,
             answerPreview: true,
             citedSlugs: true,
@@ -56,8 +58,13 @@ export async function applyInteractionFeedback(input: {
         },
     });
     if (!interaction) return 'not_found';
-    // Strict ownership: anonymous interactions cannot be rated.
-    if (!interaction.userId || interaction.userId !== input.userId)
+    // Strict ownership within one tenant: anonymous interactions, other users
+    // and answers given in another workspace cannot be rated.
+    if (
+        !interaction.userId ||
+        interaction.userId !== input.userId ||
+        interaction.tenantId !== input.tenantId
+    )
         return 'forbidden';
     if (interaction.feedback === input.feedback) return 'ok';
 

@@ -27,6 +27,7 @@ function interaction(overrides: Record<string, unknown> = {}) {
     return {
         id: 'int-1',
         userId: 'user-1',
+        tenantId: 'tenant-1',
         question: 'cara retur penjualan',
         answerPreview: 'Buka menu retur.',
         citedSlugs: ['retur-penjualan'],
@@ -35,8 +36,11 @@ function interaction(overrides: Record<string, unknown> = {}) {
     };
 }
 
-const rate = (feedback: 'UP' | 'DOWN', userId = 'user-1') =>
-    applyInteractionFeedback({ interactionId: 'int-1', userId, feedback });
+const rate = (
+    feedback: 'UP' | 'DOWN',
+    userId = 'user-1',
+    tenantId = 'tenant-1',
+) => applyInteractionFeedback({ interactionId: 'int-1', userId, tenantId, feedback });
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -55,6 +59,13 @@ describe('applyInteractionFeedback', () => {
 
         h.findUnique.mockResolvedValue(interaction());
         await expect(rate('UP', 'user-2')).resolves.toBe('forbidden');
+        expect(h.interactionUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects the same user rating an answer from another tenant', async () => {
+        await expect(rate('UP', 'user-1', 'tenant-2')).resolves.toBe('forbidden');
+        h.findUnique.mockResolvedValue(interaction({ tenantId: null }));
+        await expect(rate('UP')).resolves.toBe('forbidden');
         expect(h.interactionUpdate).not.toHaveBeenCalled();
     });
 

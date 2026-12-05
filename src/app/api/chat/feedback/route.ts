@@ -1,6 +1,8 @@
 import { auth } from '@/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { applyInteractionFeedback } from '@/lib/bot/interaction-feedback';
+import { withTenantRoute } from '@/lib/core/tenant';
+import { getTenantIdFromContext } from '@/lib/core/prisma';
 
 const STATUS = { not_found: 404, forbidden: 403 } as const;
 const MESSAGE = {
@@ -8,13 +10,20 @@ const MESSAGE = {
     forbidden: 'Forbidden.',
 } as const;
 
-export async function POST(req: NextRequest) {
+export const POST = withTenantRoute(async function POST(req: NextRequest) {
     const session = await auth();
     const userId = (session?.user as { id?: string } | undefined)?.id;
     if (!userId) {
         return NextResponse.json(
             { success: false, error: 'Unauthorized' },
             { status: 401 },
+        );
+    }
+    const tenantId = getTenantIdFromContext();
+    if (!tenantId) {
+        return NextResponse.json(
+            { success: false, error: 'Tenant tidak tersedia.' },
+            { status: 403 },
         );
     }
 
@@ -43,6 +52,7 @@ export async function POST(req: NextRequest) {
         const result = await applyInteractionFeedback({
             interactionId,
             userId,
+            tenantId,
             feedback,
         });
         if (result !== 'ok') {
@@ -59,4 +69,4 @@ export async function POST(req: NextRequest) {
             { status: 500 },
         );
     }
-}
+});
