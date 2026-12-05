@@ -1,4 +1,4 @@
-import type { DetectionResult } from './detection-types';
+import type { DetectionResult } from '@/lib/findings/detectors/detection-types';
 
 export type DigestFinding = {
     detector: string;

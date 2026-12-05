@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { prisma } from '@/lib/core/prisma';
 import { withTenant } from '@/lib/core/tenant';
 import { requireAuth } from '@/lib/tools/auth-checks';
-import { resolveAllowedResources } from '@/lib/telegram/permissions';
+import { resolveAllowedResources } from '@/lib/findings/resource-permissions';
 import { canSeeFinding } from '@/lib/findings/finding-access';
 import { isConditionDetector } from '@/lib/findings/detector-catalog';
 import { serializeData } from '@/lib/utils/utils';

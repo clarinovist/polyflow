@@ -4,14 +4,14 @@ import {
     isKillSwitchActive,
 } from '@/lib/telegram/kill-switch';
 import { sendTelegramMessage } from '@/lib/telegram/send-message';
-import { resolveAllowedResourcesForTenant } from '@/lib/telegram/permissions';
+import { resolveAllowedResourcesForTenant } from '@/lib/findings/resource-permissions';
 import { logTelegramAudit } from '@/lib/telegram/audit';
 import {
     buildDedupKey,
     isDuplicate,
     recordNotificationAttempt,
 } from '@/lib/telegram/notification-dedup';
-import { runEntitledDetectors } from './run-detectors';
+import { runEntitledDetectors } from '@/lib/findings/detectors/run-detectors';
 import {
     formatDigestMarkdown,
     toDigestFindings,

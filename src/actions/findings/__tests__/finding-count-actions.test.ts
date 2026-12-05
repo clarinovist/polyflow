@@ -4,7 +4,7 @@ vi.mock('@/lib/core/tenant', () => ({
     withTenant: <T extends (...args: unknown[]) => unknown>(action: T) => action,
 }));
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
-vi.mock('@/lib/telegram/permissions', () => ({
+vi.mock('@/lib/findings/resource-permissions', () => ({
     resolveAllowedResources: vi.fn(),
 }));
 
@@ -15,7 +15,7 @@ vi.mock('@/lib/core/prisma', () => ({ prisma: { finding: mockFinding } }));
 
 import { countMyOpenFindings } from '../finding-count-actions';
 import { auth } from '@/auth';
-import { resolveAllowedResources } from '@/lib/telegram/permissions';
+import { resolveAllowedResources } from '@/lib/findings/resource-permissions';
 
 describe('countMyOpenFindings', () => {
     beforeEach(() => {

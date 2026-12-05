@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { formatDigestMarkdown, toDigestFindings, type DigestFinding } from '../format';
-import type { DetectionResult } from '../detection-types';
+import type { DetectionResult } from '@/lib/findings/detectors/detection-types';
 
 describe('formatDigestMarkdown', () => {
   it('returns null for empty findings', () => {

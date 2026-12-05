@@ -46,7 +46,7 @@ const SECTION_TITLES: Record<FindingSectionKey, string> = {
 };
 
 // The overdue AR/AP detectors store only the counterparty *name*, inside the
-// headline built in telegram/digest/detectors.ts:
+// headline built in findings/detectors/detectors.ts:
 //   `Invoice <no> — <customer> (SO: <so>)` / `Invoice <no> — <supplier> (PO: <po>)`.
 // No customer/supplier id is persisted, so grouping is by name and depends on
 // that template. Anything that does not match is left ungrouped, never guessed.

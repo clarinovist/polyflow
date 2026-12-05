@@ -4,7 +4,7 @@ import { canSeeFinding } from './finding-access';
 const FULL_ACCESS_RESOURCE = 'ALL';
 
 /**
- * Reverse of resolveAllowedResourcesForTenant (@/lib/telegram/permissions):
+ * Reverse of resolveAllowedResourcesForTenant (@/lib/findings/resource-permissions):
  * given the resources a Finding requires, return every active user in the
  * tenant who can act on it. Mirrors the app's route guard:
  * - ADMIN (primary or secondary role) and superadmins always qualify;

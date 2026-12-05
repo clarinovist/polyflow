@@ -5,7 +5,7 @@ vi.mock('@/lib/core/prisma', () => ({
   getTenantDb: vi.fn(),
 }));
 
-vi.mock('@/lib/telegram/digest/run-detectors', () => ({
+vi.mock('@/lib/findings/detectors/run-detectors', () => ({
   runEntitledDetectors: vi.fn(),
 }));
 
@@ -15,9 +15,9 @@ vi.mock('../finding-sync', () => ({
 
 import { runFindingsCycle } from '../findings-cycle';
 import { getMainPrisma, getTenantDb } from '@/lib/core/prisma';
-import { runEntitledDetectors } from '@/lib/telegram/digest/run-detectors';
+import { runEntitledDetectors } from '@/lib/findings/detectors/run-detectors';
 import { syncFindings } from '../finding-sync';
-import type { DetectionResult } from '@/lib/telegram/digest/detection-types';
+import type { DetectionResult } from '@/lib/findings/detectors/detection-types';
 
 const tenants = [
   { id: 't-a', subdomain: 'tenant-a', dbUrl: 'postgresql://a' },

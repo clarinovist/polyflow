@@ -61,4 +61,4 @@ npx vitest run --maxWorkers=1 --no-file-parallelism \
   src/lib/core/__tests__/prisma-proxy-postgres.test.ts \
   src/lib/ops/__tests__/absorbed-scrap-normalization-postgres.test.ts \
   src/lib/ops/__tests__/operational-opening-attribution-postgres.test.ts \
-  src/lib/telegram/digest/__tests__/detectors-postgres.test.ts
+  src/lib/findings/detectors/__tests__/detectors-postgres.test.ts

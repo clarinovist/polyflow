@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../finance-dry-run-tenant', () => ({ requireFinanceDryRunSnapshot: vi.fn() }));
 vi.mock('../finance-reconciliation-service', () => ({ reconcileFinance: vi.fn() }));
 vi.mock('../finance-dry-run-recipients', () => ({ previewFinanceRecipients: vi.fn() }));
-vi.mock('@/lib/telegram/digest/detectors', () => ({ detectMissingFinanceJournals: vi.fn() }));
+vi.mock('@/lib/findings/detectors/detectors', () => ({ detectMissingFinanceJournals: vi.fn() }));
 import { runFinanceDryRun } from '../finance-dry-run-service';
 import { requireFinanceDryRunSnapshot } from '../finance-dry-run-tenant';
 import { reconcileFinance } from '../finance-reconciliation-service';
 import { previewFinanceRecipients } from '../finance-dry-run-recipients';
-import { detectMissingFinanceJournals } from '@/lib/telegram/digest/detectors';
+import { detectMissingFinanceJournals } from '@/lib/findings/detectors/detectors';
 import type { Prisma } from '@prisma/client';
 import { evidenceToText } from '@/lib/bot/evidence';
 

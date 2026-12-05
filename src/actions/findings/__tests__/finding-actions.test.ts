@@ -12,7 +12,7 @@ vi.mock('@/lib/tools/auth-checks', () => ({
   requireAuth: vi.fn(),
 }));
 
-vi.mock('@/lib/telegram/permissions', () => ({
+vi.mock('@/lib/findings/resource-permissions', () => ({
   resolveAllowedResources: vi.fn(),
 }));
 
@@ -47,7 +47,7 @@ import {
   snoozeFinding,
 } from '../finding-actions';
 import { requireAuth } from '@/lib/tools/auth-checks';
-import { resolveAllowedResources } from '@/lib/telegram/permissions';
+import { resolveAllowedResources } from '@/lib/findings/resource-permissions';
 
 const SESSION = { user: { id: 'user-1' } };
 

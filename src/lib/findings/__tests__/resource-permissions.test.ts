@@ -17,7 +17,7 @@ vi.mock('@/lib/core/prisma', () => ({
 import {
   resolveAllowedResources,
   resolveAllowedResourcesForTenant,
-} from '../permissions';
+} from '../resource-permissions';
 
 describe('resolveAllowedResources', () => {
   beforeEach(() => {

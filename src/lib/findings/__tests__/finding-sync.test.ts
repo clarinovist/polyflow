@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { syncFindings } from '../finding-sync';
-import type { DetectionResult } from '@/lib/telegram/digest/detection-types';
+import type { DetectionResult } from '@/lib/findings/detectors/detection-types';
 
 type FakeFinding = {
   id: string;

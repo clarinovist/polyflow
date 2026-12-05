@@ -1,6 +1,6 @@
 import { getMainPrisma, getTenantDb } from '@/lib/core/prisma';
-import { runEntitledDetectors } from '@/lib/telegram/digest/run-detectors';
-import type { DetectionResult } from '@/lib/telegram/digest/detection-types';
+import { runEntitledDetectors } from '@/lib/findings/detectors/run-detectors';
+import type { DetectionResult } from '@/lib/findings/detectors/detection-types';
 import { syncFindings, type FindingSyncOutcome } from './finding-sync';
 import { getFindingsMode, type FindingsMode } from './findings-mode';
 

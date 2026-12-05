@@ -2,7 +2,7 @@ import type { Finding, PrismaClient } from '@prisma/client';
 import type {
     DetectedItem,
     DetectionResult,
-} from '@/lib/telegram/digest/detection-types';
+} from '@/lib/findings/detectors/detection-types';
 
 export type FindingSyncOutcome = {
     created: string[];

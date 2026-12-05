@@ -18,7 +18,7 @@ vi.mock('@/lib/telegram/send-message', () => ({
   sendTelegramMessage: vi.fn(),
 }));
 
-vi.mock('@/lib/telegram/permissions', () => ({
+vi.mock('@/lib/findings/resource-permissions', () => ({
   resolveAllowedResourcesForTenant: vi.fn(),
 }));
 
@@ -36,7 +36,7 @@ vi.mock('@/lib/bot/feature-flags', () => ({
   isFeatureEnabled: vi.fn().mockReturnValue(true),
 }));
 
-vi.mock('../detectors', () => ({
+vi.mock('@/lib/findings/detectors/detectors', () => ({
   detectCriticalStock: vi.fn(),
   detectStuckSalesOrders: vi.fn(),
   detectOverdueAr: vi.fn(),
@@ -57,7 +57,7 @@ import { getMainPrisma, getTenantDb } from '@/lib/core/prisma';
 import { hasTenantModuleDirect } from '@/lib/modules/tenant-entitlements';
 import { isKillSwitchActive } from '@/lib/telegram/kill-switch';
 import { sendTelegramMessage } from '@/lib/telegram/send-message';
-import { resolveAllowedResourcesForTenant } from '@/lib/telegram/permissions';
+import { resolveAllowedResourcesForTenant } from '@/lib/findings/resource-permissions';
 import { logTelegramAudit } from '@/lib/telegram/audit';
 import { isDuplicate, recordNotificationAttempt } from '@/lib/telegram/notification-dedup';
 import { isFeatureEnabled } from '@/lib/bot/feature-flags';
@@ -68,9 +68,9 @@ import {
   detectOverdueAr,
   detectOverdueAp,
   detectProductionNoProgress,
-} from '../detectors';
+} from '@/lib/findings/detectors/detectors';
 import { formatDigestMarkdown } from '../format';
-import type { DetectionResult, DetectedItem } from '../detection-types';
+import type { DetectionResult, DetectedItem } from '@/lib/findings/detectors/detection-types';
 
 const mockGetMainPrisma = vi.mocked(getMainPrisma);
 const mockGetTenantDb = vi.mocked(getTenantDb);

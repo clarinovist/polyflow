@@ -3,7 +3,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/core/prisma';
 import { withTenant } from '@/lib/core/tenant';
-import { resolveAllowedResources } from '@/lib/telegram/permissions';
+import { resolveAllowedResources } from '@/lib/findings/resource-permissions';
 import { countOpenVisibleFindings } from '@/lib/findings/finding-count';
 
 /**

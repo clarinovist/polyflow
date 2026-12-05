@@ -1,5 +1,5 @@
 import { BusinessRuleError } from '@/lib/errors/errors';
-import { detectMissingFinanceJournals } from '@/lib/telegram/digest/detectors';
+import { detectMissingFinanceJournals } from '@/lib/findings/detectors/detectors';
 import { reconciliationEvidence } from '@/lib/bot/finance-evidence';
 import { financeRangeSchema } from './finance-diagnostic-input';
 import { reconcileFinance } from './finance-reconciliation-service';
@@ -12,10 +12,17 @@ export async function runFinanceDryRun(rawInput: unknown) {
     const input = financeRangeSchema.parse(rawInput);
     try {
         const journals = await detectMissingFinanceJournals(snapshot.tx);
-        if (journals.status === 'failed') throw new BusinessRuleError('Detector failed');
-        const reconciliation = reconciliationEvidence(await reconcileFinance(snapshot.tx, input));
-        const recipients = await previewFinanceRecipients(snapshot.tx, snapshot.tenant.tenantId,
-            ['/finance/journals', '/finance/reports/income-statement'], snapshot.checkedAt);
+        if (journals.status === 'failed')
+            throw new BusinessRuleError('Detector failed');
+        const reconciliation = reconciliationEvidence(
+            await reconcileFinance(snapshot.tx, input),
+        );
+        const recipients = await previewFinanceRecipients(
+            snapshot.tx,
+            snapshot.tenant.tenantId,
+            ['/finance/journals', '/finance/reports/income-statement'],
+            snapshot.checkedAt,
+        );
         return {
             mode: 'dry-run' as const,
             tenant: snapshot.tenant,
@@ -24,7 +31,11 @@ export async function runFinanceDryRun(rawInput: unknown) {
             journals: { ...journals, scope: 'all-time' as const },
             reconciliation,
             recipients,
-            rollout: { allowed: false as const, picVerified: false as const, reason: 'Perlu verifikasi tenant/PIC/penerima dan persetujuan aktivasi terpisah.' },
+            rollout: {
+                allowed: false as const,
+                picVerified: false as const,
+                reason: 'Perlu verifikasi tenant/PIC/penerima dan persetujuan aktivasi terpisah.',
+            },
             limitations: [
                 'Akun kontrol AR/AP detector adalah kandidat COA tenant; mapping pusat tidak diperiksa. Selisih perlu konfirmasi akuntan.',
                 'Detector jurnal all-time, AP mengikuti cutoff existing. Maksimal 500 temuan; cap tampilan bukan batas jumlah dokumen yang dibaca.',
