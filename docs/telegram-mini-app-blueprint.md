@@ -1,5 +1,8 @@
 # Polyflow Telegram Mini App — Blueprint
 
+> **Seluruh fitur Telegram dihapus dari aplikasi 2026-12-05** (kode, webhook, digest,
+> tabel `Telegram*`). Dokumen ini hanya arsip desain.
+>
 > **Historical design — retired 2026-09-21.** The Mini App UI, sessions,
 > linking and data endpoints have been removed. Legacy URLs return a retirement
 > response, and the old webhook only acknowledges deliveries without processing

@@ -57,7 +57,7 @@ log retention follows the host's existing policy.
 Version `product-reliability-v1` produces three fixed scalar ratios:
 
 - **Help failure share:** `FAILED + PARTIAL` / `SUCCESS + FAILED + PARTIAL` in
-  `HelpInteraction`, web/telegram only. BLOCKED/ESCALATED are not assumed defects.
+  `HelpInteraction`, web only (historical telegram rows are still read). BLOCKED/ESCALATED are not assumed defects.
   These outcome labels are heuristic, not independently verified answer quality.
 - **Mobile failure share:** `MOBILE_TASK_FAILED` / `MOBILE_TASK_FAILED +
   MOBILE_TASK_COMPLETED` for allowlisted registry feature/module values.

@@ -61,9 +61,8 @@ menggunakan Ringkasan → Temuan berbukti → Batas pemeriksaan → Langkah beri
 5. **Simpan:** percakapan dan HelpInteraction dicatat. Hanya web JSON/SSE dengan
    sesi terverifikasi, hasil allowed, dan disposition server ESCALATE yang dapat
    mengirim. Jika penyimpanan tidak lengkap, jangan kirim.
-6. **Notifikasi:** bila opt-in aktif, kirim kategori statis dan ID laporan server
-   ke Telegram support. Tidak mengirim isi chat, input, nominal, customer, identitas
-   tenant/pengguna, URL halaman, atau credential. Detail tetap di admin berizin.
+6. **Notifikasi:** tidak ada pengiriman keluar. Pengguna diberi tahu bahwa laporan
+   tercatat untuk ditinjau admin; detail tetap di admin berizin.
 7. **Tindak lanjut:** support mereview detail di Admin > Help > Conversations,
    membuka detail ID laporan, lalu mereproduksi secara independen. Tidak ada janji
    waktu penyelesaian atau perbaikan otomatis.
@@ -71,32 +70,11 @@ menggunakan Ringkasan → Temuan berbukti → Batas pemeriksaan → Langkah beri
 Laporan ini tetap membutuhkan review manusia. Data reproduksi berasal dari
 pengguna dan tidak membuktikan bug secara otomatis.
 
-## Konfigurasi dan failure path
+## Failure path
 
-Konfigurasi server (nilai credential/tujuan tidak disimpan di dokumentasi):
-
-- `ASSISTANT_BUG_REPORTS_ENABLED=true` — opt-in; default nonaktif.
-- `TELEGRAM_ASSISTANT_BUG_REPORT_CHAT_ID` — tujuan khusus support, ID numerik;
-  tidak mengambil tujuan dari teks pengguna atau channel operasional lain.
-- `TELEGRAM_ASSISTANT_BUG_REPORT_BOT_TOKEN` — credential khusus bot laporan support. Tidak fallback ke `TELEGRAM_BOT_TOKEN`; bot interaktif/mini-app tetap terisolasi.
-- `TELEGRAM_KILL_SWITCH` tetap dihormati.
-
-Aktivasi produksi dan pengiriman uji nyata memerlukan approval operator terpisah.
-
-Reservation memakai unique key di TelegramNotificationLog main DB, maksimal satu
-**percobaan** per tenant/pengguna/jam kalender, termasuk retry SSE → JSON dan request
-paralel. Semua laporan tetap dicatat di HelpInteraction; hanya notifikasinya dibatasi.
-
-- Tanpa konfigurasi: UI menyatakan Telegram belum tersedia.
-- DB/reservation gagal: tidak mengirim; tidak mengklaim berhasil.
-- Telegram menolak: status gagal, gunakan kanal support perusahaan.
-- Timeout/hasil ambigu/status persistence gagal: status tidak pasti, tidak retry
-  otomatis dalam window yang sama. Reservation awal tercatat sebagai FAILED dengan
-  summary PENDING_NO_RETRY sampai hasil diketahui; bukan status SENT palsu.
-- Sukses hanya jika Telegram mengembalikan `ok: true` dan message ID valid serta
-  hasil tersimpan. Status transport tampil terpisah dari jawaban diagnosis;
-  riwayat diagnosis bukan bukti pengiriman Telegram.
-- Rollback cepat: nonaktifkan `ASSISTANT_BUG_REPORTS_ENABLED`. Jangan hapus audit.
+- Penyimpanan HelpInteraction tidak lengkap: pengguna diminta menyimpan detail
+  reproduksi dan menghubungi admin/support; tidak mengklaim laporan tercatat.
+- Notifikasi Telegram untuk laporan bug dihapus 2026-12-05; tidak ada konfigurasi env.
 
 Sumber implementasi: `src/lib/bot/assistant-persona.ts`, `assistant-profiles.ts`,
 `bug-triage.ts`, `troubleshooting.ts`, `bug-report.ts`, serta route chat web.
