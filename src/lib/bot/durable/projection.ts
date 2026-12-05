@@ -7,7 +7,11 @@ import {
 import { getMainPrisma, prisma } from '@/lib/core/prisma';
 import { assistantBugReportNotice } from '../bug-report';
 
-import { queueHelpLearning, resolveOutcome } from '../chat-audit';
+import {
+    queueFeatureSignal,
+    queueHelpLearning,
+    resolveOutcome,
+} from '../chat-audit';
 import { readDurablePresentation } from './response';
 import type { AssistantAuthority } from './protocol';
 import type { AssistantResponse, ToolEvidence } from '../assistant-types';
@@ -402,6 +406,10 @@ export async function projectDurableSubmission(input: {
                 response.answer,
                 interaction.outcome,
             );
+            void queueFeatureSignal(input.question, interaction.outcome, {
+                userId: input.authority.userId,
+                tenantId: input.authority.tenantId,
+            });
 
             await prisma.auditLog.upsert({
                 where: { dedupeKey: `assistant:${input.requestId}` },

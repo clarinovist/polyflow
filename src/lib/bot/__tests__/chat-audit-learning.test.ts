@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
     upsertCluster: vi.fn(),
     maybeDraft: vi.fn(),
     loggerError: vi.fn(),
+    upsertFeatureSignal: vi.fn(),
 }));
 
 vi.mock('@/lib/core/prisma', () => ({ getMainPrisma: vi.fn() }));
@@ -14,8 +15,12 @@ vi.mock('@/lib/config/logger', () => ({
 }));
 vi.mock('../help-clustering', () => ({ upsertCluster: h.upsertCluster }));
 vi.mock('../help-learning', () => ({ maybeDraftForClusterId: h.maybeDraft }));
+vi.mock('../feature-signals', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../feature-signals')>()),
+    upsertFeatureSignal: h.upsertFeatureSignal,
+}));
 
-import { queueHelpLearning } from '../chat-audit';
+import { queueFeatureSignal, queueHelpLearning } from '../chat-audit';
 
 async function flush() {
     for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
@@ -68,5 +73,35 @@ describe('queueHelpLearning', () => {
         expect(() => queueHelpLearning('cara ganti jam shift', 'x', 'FAILED')).not.toThrow();
         await flush();
         expect(h.loggerError).toHaveBeenCalledWith('Help learning queue failed', expect.anything());
+    });
+});
+
+describe('queueFeatureSignal', () => {
+    beforeEach(() => {
+        h.upsertFeatureSignal.mockResolvedValue(undefined);
+    });
+
+    it('records a partially answered question with user and tenant', async () => {
+        await queueFeatureSignal('bisa export laporan stok ke excel per gudang', 'PARTIAL', {
+            userId: 'u1',
+            tenantId: 't1',
+        });
+        expect(h.upsertFeatureSignal).toHaveBeenCalledWith(
+            expect.objectContaining({ userId: 'u1', tenantId: 't1', signalKind: 'unanswered_repeat' }),
+        );
+    });
+
+    it('ignores answered questions without a feature request', async () => {
+        await queueFeatureSignal('cara buat SO', 'SUCCESS', { userId: 'u1', tenantId: 't1' });
+        expect(h.upsertFeatureSignal).not.toHaveBeenCalled();
+    });
+
+    it('never throws when recording fails', async () => {
+        h.upsertFeatureSignal.mockRejectedValue(new Error('db down'));
+        await expect(
+            queueFeatureSignal('bisa export laporan stok ke excel per gudang', 'PARTIAL', {}),
+        ).resolves.toBeUndefined();
+        await flush();
+        expect(h.loggerError).toHaveBeenCalledWith('Feature signal upsert rejected', expect.anything());
     });
 });

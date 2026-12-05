@@ -55,6 +55,42 @@ export function resolveOutcome(input: VirtualCsAuditInput): HelpOutcome {
 }
 
 /**
+ * Feature signals — explicit asks and partially answered questions. Shared by
+ * the legacy chat audit and the durable projection. Additive: never throws and
+ * never blocks the chat response.
+ */
+export async function queueFeatureSignal(
+    question: string,
+    outcome: HelpOutcome,
+    who: { userId?: string | null; tenantId?: string | null },
+): Promise<void> {
+    try {
+        const { sanitizeQuestion } = await import('./help-sanitizer');
+        const { resolveSignalKind, upsertFeatureSignal } =
+            await import('./feature-signals');
+        const signalKind = resolveSignalKind(question, outcome);
+        if (!signalKind) return;
+        upsertFeatureSignal({
+            question: question.slice(0, 500),
+            redactedSample: sanitizeQuestion(question),
+            userId: who.userId ?? undefined,
+            tenantId: who.tenantId ?? undefined,
+            signalKind,
+        }).catch((error) => {
+            logger.error('Feature signal upsert rejected', {
+                module: 'FeatureSignals',
+                error,
+            });
+        });
+    } catch (error) {
+        logger.error('Feature signal classification failed', {
+            module: 'FeatureSignals',
+            error,
+        });
+    }
+}
+
+/**
  * Feed the auto-learn loop: unanswered questions, and answers that say no guide
  * exists, become a cluster and a draft article for review. Fire-and-forget;
  * never blocks or fails the chat response. Used by every assistant runtime.
@@ -185,36 +221,10 @@ export async function logVirtualCsEvent(
         resolveOutcome(input),
     );
 
-    // Feature signals — explicit asks and partially answered questions. Additive,
-    // never blocks the chat response.
-    try {
-        const { sanitizeQuestion } = await import('./help-sanitizer');
-        const { resolveSignalKind, upsertFeatureSignal } =
-            await import('./feature-signals');
-        const signalKind = resolveSignalKind(
-            input.question,
-            resolveOutcome(input),
-        );
-        if (signalKind) {
-            upsertFeatureSignal({
-                question: input.question.slice(0, 500),
-                redactedSample: sanitizeQuestion(input.question),
-                userId: input.userId,
-                tenantId: input.tenantId,
-                signalKind,
-            }).catch((error) => {
-                logger.error('Feature signal upsert rejected', {
-                    module: 'FeatureSignals',
-                    error,
-                });
-            });
-        }
-    } catch (error) {
-        logger.error('Feature signal classification failed', {
-            module: 'FeatureSignals',
-            error,
-        });
-    }
+    await queueFeatureSignal(input.question, resolveOutcome(input), {
+        userId: input.userId,
+        tenantId: input.tenantId,
+    });
 
     return interactionId;
 }
