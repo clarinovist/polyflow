@@ -13,8 +13,13 @@ const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
  * Secrets the worker never needs. Reads are revoked to keep the control role
  * from turning into a credential oracle; the assistant only reads identity,
  * permission, tenant and domain tables.
+ *
+ * "Account" is NOT here: in Polyflow it is the chart of accounts, which the
+ * ledger tools join on. Denying it made every query_finance call fail.
+ * Re-apply this plan after migrations that add tables: there are no default
+ * privileges, so new tables stay unreadable until GRANT SELECT runs again.
  */
-const ASSISTANT_CONTROL_DENIED_READ_TABLES = ['ApiKey', 'Account'] as const;
+const ASSISTANT_CONTROL_DENIED_READ_TABLES = ['ApiKey'] as const;
 
 /** Tables the worker is allowed to write. Everything else is SELECT-only. */
 export const ASSISTANT_CONTROL_WRITE_TABLES = [
