@@ -1,12 +1,25 @@
 /**
- * Phase 3: Supervised auto-learn — draft generation from clusters.
- * No auto-publish; drafts go to PENDING_REVIEW queue, super-admin approves.
+ * Supervised auto-learn: draft guide articles for questions the assistant
+ * could not answer. One unanswered question is enough to trigger a draft.
+ * Nothing is auto-published; drafts wait in PENDING_REVIEW for a super-admin.
  */
 
-import { getMainPrisma } from '@/lib/core/prisma';
 import OpenAI from 'openai';
+import type { HelpQuestionCluster } from '@prisma/client';
+import { getMainPrisma } from '@/lib/core/prisma';
+import { logger } from '@/lib/config/logger';
+import { canonicalDocument } from './document-search';
+import { searchHelpArticles } from './help-articles';
+import { containsSensitiveData } from './help-sanitizer';
 
-const DEFAULT_MIN_CLUSTER = 3;
+const DEFAULT_MIN_CLUSTER = 1;
+const DEFAULT_MAX_DRAFTS = 10;
+const MAX_AUTO_DRAFTS_PER_DAY = 20;
+const LLM_TIMEOUT_MS = 60_000;
+const RELATED_ARTICLE_LIMIT = 3;
+const PENDING_TITLE_LIMIT = 50;
+const AUTO_LEARN_TAG = 'auto-learn';
+const PROMPT_VERSION = 'auto-learn-v2';
 
 export interface DraftGenerationResult {
     created: number;
@@ -14,65 +27,192 @@ export interface DraftGenerationResult {
     errors: string[];
 }
 
+export type DraftOutcome =
+    | 'created'
+    | 'disabled'
+    | 'daily_cap'
+    | 'blocked'
+    | 'document_lookup'
+    | 'covered'
+    | 'pending'
+    | 'not_guide'
+    | 'sensitive'
+    | 'no_decision';
+
+type RelatedArticle = { title: string; slug: string; summary: string };
+
+type DraftDecision =
+    | { action: 'draft'; title: string; summary: string; bodyMd: string }
+    | { action: 'skip'; reason: 'covered' | 'pending' | 'not_guide' };
+
+type MainDb = ReturnType<typeof getMainPrisma>;
+
 function getOpenAIClient() {
     return new OpenAI({
         apiKey: process.env.LLM_API_KEY || '',
         baseURL: process.env.LLM_BASE_URL || 'http://localhost:11434/v1',
+        timeout: LLM_TIMEOUT_MS,
+        maxRetries: 1,
     });
 }
 
-async function generateDraftFromCluster(cluster: {
-    id: string;
-    canonicalQuestion: string;
-    sampleQuestions: string[];
-    suggestedModule?: string | null;
-    hitCount: number;
-}): Promise<{ title: string; bodyMd: string; summary: string } | null> {
-    const openai = getOpenAIClient();
-    const suggestedMod = cluster.suggestedModule || 'global';
-    const samples = cluster.sampleQuestions.slice(0, 5).join('\n- ');
-
-    const prompt = `Kamu adalah technical writer Polyflow ERP (pabrik plastik). Tugas: buat DRAFT artikel panduan dari cluster pertanyaan user berikut. Output HANYA JSON dengan keys: title, summary, bodyMd (markdown langkah-langkah).
-
-Cluster:
-- Canonical: ${cluster.canonicalQuestion}
-- Hit count: ${cluster.hitCount}
-- Module: ${suggestedMod}
-- Sample Q:
-- ${samples}
-
-Aturan:
-- title: singkat, jelas, bahasa Indonesia, tanpa tanda kutip.
-- summary: 1 kalimat manfaat artikel.
-- bodyMd: markdown, struktur: ## Penyebab / Langkah-langkah / Tips / Troubleshooting. Langkah UI nyata menu Polyflow bila bisa ditebak (mis. Sales → Sales Order). Jangan hallucinate nomor dokumen / nama customer / saldo. Jangan minta password. Gunakan placeholder [CONTOH].
-- Bahasa: Indonesia santai-profesional.
-- Jawab JSON saja, no prose lain.`;
-
+async function readSetting(db: MainDb, key: string): Promise<unknown> {
     try {
-        const completion = await openai.chat.completions.create({
-            model: process.env.LLM_MODEL || 'deepseek-r1:7b',
-            messages: [
-                {
-                    role: 'system',
-                    content:
-                        'Kamu adalah technical writer ERP. Output JSON saja, no extra prose.',
-                },
-                { role: 'user', content: prompt },
-            ],
-            temperature: 0.3,
+        const row = await db.helpSettings.findUnique({ where: { key } });
+        return row ? JSON.parse(row.valueJson) : undefined;
+    } catch (error) {
+        logger.warn('Help auto-learn setting unreadable', {
+            module: 'HelpLearning',
+            key,
+            error,
         });
+        return undefined;
+    }
+}
 
-        const content = completion.choices[0]?.message?.content?.trim() || '';
-        const jsonStr = content.replace(/```json|```/g, '').trim();
-        const parsed = JSON.parse(jsonStr) as {
-            title?: string;
-            summary?: string;
-            bodyMd?: string;
-        };
-        if (!parsed.title || !parsed.bodyMd) return null;
+/** Off only when explicitly set to false. */
+async function isAutoLearnEnabled(db: MainDb): Promise<boolean> {
+    return (await readSetting(db, 'autoLearnDraftEnabled')) !== false;
+}
+
+async function isDailyCapReached(db: MainDb): Promise<boolean> {
+    const startOfDay = new Date();
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const createdToday = await db.helpLearningDraft.count({
+        where: {
+            tags: { has: AUTO_LEARN_TAG },
+            createdAt: { gte: startOfDay },
+        },
+    });
+    return createdToday >= MAX_AUTO_DRAFTS_PER_DAY;
+}
+
+/**
+ * A cluster is blocked while it has an open or approved draft, or when an
+ * admin rejected its draft and nobody has asked again since.
+ */
+async function hasBlockingDraft(
+    db: MainDb,
+    cluster: HelpQuestionCluster,
+): Promise<boolean> {
+    const drafts = await db.helpLearningDraft.findMany({
+        where: { clusterId: cluster.id },
+        select: { status: true, reviewedAt: true },
+    });
+    return drafts.some(
+        (draft) =>
+            draft.status === 'PENDING_REVIEW' ||
+            draft.status === 'APPROVED' ||
+            (draft.status === 'REJECTED' &&
+                draft.reviewedAt !== null &&
+                draft.reviewedAt >= cluster.lastSeenAt),
+    );
+}
+
+function isDocumentLookup(cluster: HelpQuestionCluster): boolean {
+    return canonicalDocument(cluster.canonicalQuestion) !== null;
+}
+
+function questionSamples(cluster: HelpQuestionCluster): string[] {
+    return cluster.sampleQuestions.filter(Boolean).slice(0, 5);
+}
+
+async function loadContext(db: MainDb, samples: string[]) {
+    const [related, pending] = await Promise.all([
+        searchHelpArticles(samples[0] ?? '', undefined, RELATED_ARTICLE_LIMIT),
+        db.helpLearningDraft.findMany({
+            where: { status: 'PENDING_REVIEW' },
+            select: { draftTitle: true },
+            orderBy: { createdAt: 'desc' },
+            take: PENDING_TITLE_LIMIT,
+        }),
+    ]);
+    return {
+        related: related.map(({ title, slug, summary }) => ({
+            title,
+            slug,
+            summary,
+        })),
+        pendingTitles: pending.map((draft) => draft.draftTitle),
+    };
+}
+
+function formatList(items: string[]): string {
+    return items.length
+        ? items.map((item) => `- ${item}`).join('\n')
+        : '- (tidak ada)';
+}
+
+function buildPrompt(
+    samples: string[],
+    related: RelatedArticle[],
+    pendingTitles: string[],
+    module: string,
+): string {
+    const relatedLines = related.map(
+        (a) => `${a.title} (/support/${a.slug}) — ${a.summary}`,
+    );
+    return `Kamu technical writer Polyflow ERP (pabrik plastik). Pengguna bertanya dan asisten tidak menemukan panduan.
+
+Pertanyaan pengguna (sudah disamarkan):
+${formatList(samples)}
+
+Modul perkiraan: ${module}
+
+Artikel terbit yang paling mirip:
+${formatList(relatedLines)}
+
+Draf yang sedang menunggu review:
+${formatList(pendingTitles)}
+
+Putuskan satu:
+1. {"action":"skip","reason":"covered"} bila artikel terbit di atas sudah menjawab pertanyaan ini.
+2. {"action":"skip","reason":"pending"} bila salah satu draf yang menunggu review sudah membahas topik ini.
+3. {"action":"skip","reason":"not_guide"} bila ini bukan pertanyaan cara pakai/konsep Polyflow (misalnya cek status atau angka dokumen tertentu, sapaan, atau keluhan data spesifik).
+4. Selain itu: {"action":"draft","title":"...","summary":"...","bodyMd":"..."}.
+
+Aturan draf:
+- Bahasa Indonesia santai-profesional; title singkat tanpa tanda kutip; summary satu kalimat.
+- bodyMd markdown dengan bagian: ## Kapan dipakai, ## Langkah-langkah, ## Tips, ## Jika ada kendala.
+- Jangan mengarang nama menu, tombol, atau status. Pakai hanya yang muncul di artikel terbit di atas; selain itu tulis [PERLU DICEK: <hal yang harus diverifikasi>].
+- Jangan menulis nomor dokumen, nama pelanggan/pemasok/karyawan, atau nominal nyata. Pakai [CONTOH].
+- Jawab JSON saja.`;
+}
+
+function extractJson(content: string): unknown {
+    const start = content.indexOf('{');
+    const end = content.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    return JSON.parse(content.slice(start, end + 1));
+}
+
+const SKIP_REASONS = new Set(['covered', 'pending', 'not_guide']);
+
+export function parseDecision(content: string): DraftDecision | null {
+    try {
+        const parsed = extractJson(content) as Record<string, unknown> | null;
+        if (!parsed) return null;
+        if (
+            parsed.action === 'skip' &&
+            SKIP_REASONS.has(String(parsed.reason))
+        ) {
+            return {
+                action: 'skip',
+                reason: parsed.reason as 'covered' | 'pending' | 'not_guide',
+            };
+        }
+        if (
+            typeof parsed.title !== 'string' ||
+            typeof parsed.bodyMd !== 'string'
+        )
+            return null;
+        if (!parsed.title.trim() || !parsed.bodyMd.trim()) return null;
         return {
-            title: parsed.title.slice(0, 200),
-            summary: (parsed.summary || '').slice(0, 500),
+            action: 'draft',
+            title: parsed.title.trim().slice(0, 200),
+            summary: String(parsed.summary ?? '')
+                .trim()
+                .slice(0, 500),
             bodyMd: parsed.bodyMd.slice(0, 8000),
         };
     } catch {
@@ -80,114 +220,202 @@ Aturan:
     }
 }
 
+async function requestDecision(
+    prompt: string,
+    clusterId: string,
+): Promise<DraftDecision | null> {
+    try {
+        const completion = await getOpenAIClient().chat.completions.create({
+            model: process.env.LLM_MODEL || 'deepseek-r1:7b',
+            messages: [
+                {
+                    role: 'system',
+                    content: 'Kamu technical writer ERP. Jawab JSON saja.',
+                },
+                { role: 'user', content: prompt },
+            ],
+            temperature: 0.3,
+        });
+        const content = completion.choices[0]?.message?.content?.trim() || '';
+        const decision = parseDecision(content);
+        if (!decision) {
+            logger.warn(
+                'Help auto-learn: model reply was not a valid decision',
+                {
+                    module: 'HelpLearning',
+                    clusterId,
+                },
+            );
+        }
+        return decision;
+    } catch (error) {
+        logger.error('Help auto-learn: model call failed', {
+            module: 'HelpLearning',
+            clusterId,
+            error,
+        });
+        return null;
+    }
+}
+
+async function setClusterStatus(
+    db: MainDb,
+    clusterId: string,
+    status: 'DRAFTED' | 'RESOLVED' | 'IGNORED',
+) {
+    await db.helpQuestionCluster.update({
+        where: { id: clusterId },
+        data: { status },
+    });
+}
+
+async function saveDraft(
+    db: MainDb,
+    cluster: HelpQuestionCluster,
+    draft: Extract<DraftDecision, { action: 'draft' }>,
+) {
+    await db.helpLearningDraft.create({
+        data: {
+            clusterId: cluster.id,
+            draftTitle: draft.title,
+            draftBodyMd: draft.bodyMd,
+            summary: draft.summary,
+            modules: [cluster.suggestedModule || 'global'],
+            tags: [AUTO_LEARN_TAG],
+            status: 'PENDING_REVIEW',
+            sourceSampleCount: cluster.hitCount,
+            modelMeta: JSON.stringify({
+                model: process.env.LLM_MODEL || 'unknown',
+                promptVersion: PROMPT_VERSION,
+                clusterId: cluster.id,
+                generatedAt: new Date().toISOString(),
+            }),
+        },
+    });
+    await setClusterStatus(db, cluster.id, 'DRAFTED');
+}
+
+/** Cheap guards that need no model call. Returns null when drafting may proceed. */
+async function precheck(
+    db: MainDb,
+    cluster: HelpQuestionCluster,
+): Promise<DraftOutcome | null> {
+    if (await isDailyCapReached(db)) return 'daily_cap';
+    if (await hasBlockingDraft(db, cluster)) return 'blocked';
+    if (isDocumentLookup(cluster)) {
+        await setClusterStatus(db, cluster.id, 'IGNORED');
+        return 'document_lookup';
+    }
+    return null;
+}
+
+export async function draftForCluster(
+    cluster: HelpQuestionCluster,
+): Promise<DraftOutcome> {
+    const db = getMainPrisma();
+    const blocked = await precheck(db, cluster);
+    if (blocked) return blocked;
+
+    const samples = questionSamples(cluster);
+    const { related, pendingTitles } = await loadContext(db, samples);
+    const prompt = buildPrompt(
+        samples,
+        related,
+        pendingTitles,
+        cluster.suggestedModule || 'global',
+    );
+    const decision = await requestDecision(prompt, cluster.id);
+    if (!decision) return 'no_decision';
+
+    if (decision.action === 'skip') {
+        await setClusterStatus(
+            db,
+            cluster.id,
+            decision.reason === 'not_guide' ? 'IGNORED' : 'RESOLVED',
+        );
+        return decision.reason;
+    }
+    if (
+        containsSensitiveData(
+            `${decision.title}\n${decision.summary}\n${decision.bodyMd}`,
+        )
+    ) {
+        logger.warn('Help auto-learn: draft held back for sensitive data', {
+            module: 'HelpLearning',
+            clusterId: cluster.id,
+        });
+        return 'sensitive';
+    }
+    await saveDraft(db, cluster, decision);
+    return 'created';
+}
+
+/** Fire-and-forget entry point from the chat audit: never throws. */
+export async function maybeDraftForClusterId(
+    clusterId: string,
+): Promise<DraftOutcome | null> {
+    try {
+        const db = getMainPrisma();
+        if (!(await isAutoLearnEnabled(db))) return 'disabled';
+        const cluster = await db.helpQuestionCluster.findUnique({
+            where: { id: clusterId },
+        });
+        if (!cluster || cluster.status !== 'OPEN') return null;
+        return await draftForCluster(cluster);
+    } catch (error) {
+        logger.error('Help auto-learn draft failed', {
+            module: 'HelpLearning',
+            clusterId,
+            error,
+        });
+        return null;
+    }
+}
+
+async function resolveMinClusterSize(
+    db: MainDb,
+    fallback: number,
+): Promise<number> {
+    const value = await readSetting(db, 'minClusterSizeForDraft');
+    return typeof value === 'number' && value > 0 ? value : fallback;
+}
+
+/** Backlog sweep (admin button): drafts open clusters, newest first. */
 export async function runLearningDraftJob(
     minClusterSize = DEFAULT_MIN_CLUSTER,
-    maxDrafts = 10,
+    maxDrafts = DEFAULT_MAX_DRAFTS,
 ): Promise<DraftGenerationResult> {
-    const mainDb = getMainPrisma();
+    const db = getMainPrisma();
     const result: DraftGenerationResult = {
         created: 0,
         skipped: 0,
         errors: [],
     };
-
-    // Check if auto-learn enabled via HelpSettings (default off unless set)
-    try {
-        const row = await mainDb.helpSettings.findUnique({
-            where: { key: 'autoLearnDraftEnabled' },
-        });
-        if (row) {
-            const enabled = JSON.parse(row.valueJson);
-            if (enabled === false) {
-                result.errors.push(
-                    'autoLearnDraftEnabled is OFF — job skipped',
-                );
-                return result;
-            }
-        }
-    } catch {
-        /* ignore — run anyway if no setting */
+    if (!(await isAutoLearnEnabled(db))) {
+        result.errors.push('autoLearnDraftEnabled is OFF — job skipped');
+        return result;
     }
-
-    // Find minClusterSize from settings if exists
-    try {
-        const row = await mainDb.helpSettings.findUnique({
-            where: { key: 'minClusterSizeForDraft' },
-        });
-        if (row) {
-            const n = JSON.parse(row.valueJson);
-            if (typeof n === 'number' && n > 0) minClusterSize = n;
-        }
-    } catch {
-        /* keep default */
-    }
-
-    const clusters = await mainDb.helpQuestionCluster.findMany({
+    const clusters = await db.helpQuestionCluster.findMany({
         where: {
             status: 'OPEN',
-            hitCount: { gte: minClusterSize },
+            hitCount: { gte: await resolveMinClusterSize(db, minClusterSize) },
         },
-        orderBy: [{ hitCount: 'desc' }],
-        take: maxDrafts * 2, // over-fetch to filter already-drafted
+        orderBy: [{ lastSeenAt: 'desc' }],
+        take: maxDrafts * 3,
     });
-
-    // Only pick clusters without existing PENDING/APPROVED draft
-    const draftClusterIds = new Set(
-        (
-            await mainDb.helpLearningDraft.findMany({
-                where: { status: { in: ['PENDING_REVIEW', 'APPROVED'] } },
-                select: { clusterId: true },
-            })
-        )
-            .map((d) => d.clusterId)
-            .filter(Boolean) as string[],
-    );
-
-    const candidates = clusters
-        .filter((c) => !draftClusterIds.has(c.id))
-        .slice(0, maxDrafts);
-
-    for (const cluster of candidates) {
+    for (const cluster of clusters) {
+        if (result.created >= maxDrafts) break;
         try {
-            const draft = await generateDraftFromCluster(cluster);
-            if (!draft) {
-                result.skipped++;
-                continue;
-            }
-
-            await mainDb.helpLearningDraft.create({
-                data: {
-                    clusterId: cluster.id,
-                    draftTitle: draft.title,
-                    draftBodyMd: draft.bodyMd,
-                    summary: draft.summary,
-                    modules: cluster.suggestedModule
-                        ? [cluster.suggestedModule]
-                        : ['global'],
-                    tags: ['auto-learn'],
-                    status: 'PENDING_REVIEW',
-                    sourceSampleCount: cluster.hitCount,
-                    modelMeta: JSON.stringify({
-                        model: process.env.LLM_MODEL || 'unknown',
-                        clusterId: cluster.id,
-                        generatedAt: new Date().toISOString(),
-                    }),
-                },
-            });
-
-            await mainDb.helpQuestionCluster.update({
-                where: { id: cluster.id },
-                data: { status: 'DRAFTED' },
-            });
-
-            result.created++;
-        } catch (e) {
+            const outcome = await draftForCluster(cluster);
+            if (outcome === 'created') result.created++;
+            else result.skipped++;
+            if (outcome === 'daily_cap') break;
+        } catch (error) {
             result.errors.push(
-                `${cluster.id}: ${e instanceof Error ? e.message : String(e)}`,
+                `${cluster.id}: ${error instanceof Error ? error.message : String(error)}`,
             );
             result.skipped++;
         }
     }
-
     return result;
 }

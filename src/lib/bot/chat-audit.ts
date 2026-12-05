@@ -4,7 +4,7 @@ import { recordVirtualCsMetric } from '@/lib/bot/metrics';
 import { getMainPrisma } from '@/lib/core/prisma';
 import { HelpOutcome } from '@prisma/client';
 import type { AssistantDisposition } from './assistant-types';
-import { hasUnresolvedAnswer } from './answer-quality';
+import { hasUnresolvedAnswer, isKnowledgeGap } from './answer-quality';
 
 export type VirtualCsAuditInput = {
     channel: 'telegram' | 'web' | 'telegram_mini_app';
@@ -148,16 +148,11 @@ export async function logVirtualCsEvent(
         }
     }
 
-    // Async clustering — best effort, never block chat response
-    // Only cluster FAILED/PARTIAL/BLOCKED questions for learning loop
+    // Async clustering — best effort, never block chat response.
+    // Learn from unanswered questions and from answers that say no guide exists.
     try {
         const outcome = resolveOutcome(input);
-        if (
-            outcome === 'FAILED' ||
-            outcome === 'PARTIAL' ||
-            outcome === 'BLOCKED' ||
-            outcome === 'ESCALATED'
-        ) {
+        if (outcome !== 'SUCCESS' || isKnowledgeGap(input.answer || '')) {
             const { sanitizeQuestion } = await import('./help-sanitizer');
             const { upsertCluster } = await import('./help-clustering');
             const sanitized = sanitizeQuestion(input.question);
@@ -165,12 +160,19 @@ export async function logVirtualCsEvent(
             upsertCluster({
                 question: input.question.slice(0, 500),
                 redactedSample: sanitized,
-            }).catch((error) => {
-                logger.error('Help cluster upsert rejected', {
-                    module: 'HelpClustering',
-                    error,
+            })
+                .then(async (cluster) => {
+                    if (!cluster) return;
+                    const { maybeDraftForClusterId } =
+                        await import('./help-learning');
+                    await maybeDraftForClusterId(cluster.id);
+                })
+                .catch((error) => {
+                    logger.error('Help cluster upsert rejected', {
+                        module: 'HelpClustering',
+                        error,
+                    });
                 });
-            });
         }
     } catch (error) {
         logger.error('Help clustering classification failed', {
@@ -182,9 +184,13 @@ export async function logVirtualCsEvent(
     // Feature signals — explicit asks and partially answered questions. Additive,
     // never blocks the chat response.
     try {
-        const { sanitizeQuestion } = await import("./help-sanitizer");
-        const { resolveSignalKind, upsertFeatureSignal } = await import("./feature-signals");
-        const signalKind = resolveSignalKind(input.question, resolveOutcome(input));
+        const { sanitizeQuestion } = await import('./help-sanitizer');
+        const { resolveSignalKind, upsertFeatureSignal } =
+            await import('./feature-signals');
+        const signalKind = resolveSignalKind(
+            input.question,
+            resolveOutcome(input),
+        );
         if (signalKind) {
             upsertFeatureSignal({
                 question: input.question.slice(0, 500),

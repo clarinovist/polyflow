@@ -13,3 +13,14 @@ const UNRESOLVED = [
 export function hasUnresolvedAnswer(answer: string): boolean {
     return UNRESOLVED.some((pattern) => pattern.test(answer));
 }
+
+/** The answer says no guide article covers the question; feeds auto-learn only. */
+const KNOWLEDGE_GAP = [
+    /(?:tidak|belum) (?:ada|menemukan|ditemukan)[^.\n]{0,90}(?:panduan|artikel)/i,
+    /(?:panduan|artikel)[^.\n]{0,90}(?:tidak|belum) (?:ada|ditemukan|tersedia)/i,
+    /knowledge base[^.\n]{0,90}(?:tidak|belum) (?:ada|menemukan|ditemukan|punya|memuat)/i,
+];
+export function isKnowledgeGap(answer: string): boolean {
+    const plain = answer.replace(/[*_`]/g, '');
+    return KNOWLEDGE_GAP.some((pattern) => pattern.test(plain));
+}
