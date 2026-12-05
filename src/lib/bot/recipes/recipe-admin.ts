@@ -20,7 +20,11 @@ import {
     recipeSqlHash,
     validateRecipeSql,
 } from './recipe-sql';
-import { parseStoredParams, RECIPE_SENSITIVITIES } from './recipe-store';
+import {
+    parseStoredParams,
+    RECIPE_SENSITIVITIES,
+    splitRequiredResources,
+} from './recipe-store';
 
 /**
  * Super-admin review flow for query recipes. Callers (server actions) must
@@ -30,6 +34,21 @@ import { parseStoredParams, RECIPE_SENSITIVITIES } from './recipe-store';
 const TEST_RUN_MAX_ROWS = 20;
 const MAX_ERROR_CHARS = 300;
 const PERSONAL_SENSITIVITIES = new Set(['personal', 'restricted']);
+
+const RESOURCE_PATH_PATTERN = /^\/[a-z0-9/-]{1,100}$/;
+const MAX_REQUIRED_RESOURCES = 6;
+
+function canonicalResourceList(value: string): string {
+    return splitRequiredResources(value).join(',');
+}
+
+function isResourceList(value: string): boolean {
+    const paths = value.split(',');
+    return (
+        paths.length <= MAX_REQUIRED_RESOURCES &&
+        paths.every((path) => RESOURCE_PATH_PATTERN.test(path))
+    );
+}
 
 export const recipeInputSchema = z
     .object({
@@ -47,9 +66,10 @@ export const recipeInputSchema = z
         requiredResource: z
             .string()
             .trim()
-            .regex(
-                /^\/[a-z0-9/-]{1,100}$/,
-                'Resource harus path seperti /sales/orders.',
+            .transform(canonicalResourceList)
+            .refine(
+                isResourceList,
+                'Resource harus path seperti /sales/orders; beberapa path dipisah koma (maks 6).',
             ),
         sensitivity: z.enum(RECIPE_SENSITIVITIES),
         maxRows: z
@@ -131,6 +151,7 @@ export async function saveRecipe(raw: unknown, userId: string, id?: string) {
                   version: { increment: 1 },
                   reviewedBy: null,
                   reviewedAt: null,
+                  reviewNote: null,
               },
           })
         : await db.assistantQueryRecipe.create({

@@ -59,7 +59,10 @@ VPS (`audit_monitor.py`) berjalan terpisah di luar repo dengan konfigurasinya se
 
 JEV receives a minimized/redacted question for preflight routing and never evaluates the
 final answer or raw tool evidence. It also never controls tenant access, permissions, tool
-authorization, or mutations. Keep its key in runtime secrets and never
+authorization, or mutations. The one exception is quality review of model-proposed query
+recipes: with `ASSISTANT_JEV_ENABLED=true`, JEV may approve a recipe at p ≥ 0.8 after the
+recipe passes its test runs. Recipe access is still derived from the Prisma tables its SQL
+reads, not from JEV. Keep its key in runtime secrets and never
 use a `NEXT_PUBLIC_` prefix. Production CI also requires the repository Actions secret
 `SYSTEMONE_API_KEY` for the provider contract gate.
 

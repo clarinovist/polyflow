@@ -25,6 +25,10 @@ vi.mock('@/lib/core/cron-auth', () => ({
   verifyCronAuth: vi.fn(),
 }));
 
+vi.mock('@/lib/bot/recipes/recipe-auto-approve', () => ({
+  sweepPendingRecipes: vi.fn(),
+}));
+
 vi.mock('@/lib/findings/findings-cycle', () => ({
   runFindingsCycle: vi.fn(),
 }));
@@ -32,9 +36,11 @@ vi.mock('@/lib/findings/findings-cycle', () => ({
 import { GET } from '../route';
 import { verifyCronAuth } from '@/lib/core/cron-auth';
 import { runFindingsCycle } from '@/lib/findings/findings-cycle';
+import { sweepPendingRecipes } from '@/lib/bot/recipes/recipe-auto-approve';
 
 const mockVerifyCronAuth = vi.mocked(verifyCronAuth);
 const mockRunFindingsCycle = vi.mocked(runFindingsCycle);
+const mockSweepPendingRecipes = vi.mocked(sweepPendingRecipes);
 
 function makeRequest(authHeader?: string): Request {
   return new Request('http://localhost/api/cron/digest', {
@@ -47,6 +53,7 @@ describe('GET /api/cron/digest', () => {
     vi.clearAllMocks();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mockRunFindingsCycle.mockResolvedValue({ tenants: [{ tenant: 'tenant-a', mode: 'off' }] });
+    mockSweepPendingRecipes.mockResolvedValue({ status: 'skipped', reason: 'JEV nonaktif' });
   });
 
   it('returns 401 when auth fails', async () => {
@@ -55,6 +62,7 @@ describe('GET /api/cron/digest', () => {
     const res = await GET(makeRequest());
     expect(res.status).toBe(401);
     expect(mockRunFindingsCycle).not.toHaveBeenCalled();
+    expect(mockSweepPendingRecipes).not.toHaveBeenCalled();
   });
 
   it('runs the findings cycle and reports its result', async () => {
@@ -66,6 +74,27 @@ describe('GET /api/cron/digest', () => {
     expect(body.findingsCycle).toEqual({ tenants: [{ tenant: 'tenant-a', mode: 'off' }] });
     expect(body).toHaveProperty('executedAt');
     expect(body).not.toHaveProperty('sent');
+  });
+
+  it('runs the recipe sweep after the findings cycle and reports it', async () => {
+    mockVerifyCronAuth.mockReturnValue({ ok: true });
+    mockSweepPendingRecipes.mockResolvedValue({ status: 'ran', approved: 1, pending: 0, skipped: 0 });
+
+    const res = await GET(makeRequest('Bearer test'));
+    const body = await res.json();
+    expect(mockSweepPendingRecipes).toHaveBeenCalledTimes(1);
+    expect(body.recipeSweep).toEqual({ status: 'ran', approved: 1, pending: 0, skipped: 0 });
+  });
+
+  it('reports a failed recipe sweep without failing the cron run', async () => {
+    mockVerifyCronAuth.mockReturnValue({ ok: true });
+    mockSweepPendingRecipes.mockRejectedValue(new Error('db down'));
+
+    const res = await GET(makeRequest('Bearer test'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.recipeSweep).toEqual({ status: 'failed' });
+    expect(body.findingsCycle).toEqual({ tenants: [{ tenant: 'tenant-a', mode: 'off' }] });
   });
 
   it('returns 500 when the findings cycle fails', async () => {

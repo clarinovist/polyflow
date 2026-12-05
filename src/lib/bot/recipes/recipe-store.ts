@@ -2,6 +2,7 @@ import type { AssistantQueryRecipe } from '@prisma/client';
 import { getMainPrisma } from '@/lib/core/prisma';
 import type { AssistantUserContext, ToolSensitivity } from '../assistant-types';
 import { checkToolAuthorization } from '../tool-authorization';
+import { AUTO_REVIEWER } from './recipe-review-constants';
 import type { RecipeRunInput } from './recipe-executor';
 import {
     recipeParamsSchema,
@@ -23,6 +24,8 @@ export type ApprovedRecipe = RecipeRunInput & {
     description: string;
     requiredResource: string;
     sensitivity: ToolSensitivity;
+    /** True when the JEV gate approved it instead of a super-admin. */
+    autoApproved: boolean;
 };
 
 function isSensitivity(value: string): value is ToolSensitivity {
@@ -56,20 +59,32 @@ export function toApprovedRecipe(
         description: row.description,
         requiredResource: row.requiredResource,
         sensitivity: row.sensitivity,
+        autoApproved: row.reviewedBy === AUTO_REVIEWER,
         sqlTemplate: row.sqlTemplate,
         params,
         maxRows: row.maxRows,
     };
 }
 
+/** Comma-separated resource paths; every listed path is required (all-of). */
+export function splitRequiredResources(value: string): string[] {
+    return value
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+}
+
+/** Fail closed: a recipe with no resource would otherwise open to every user. */
 export function isRecipeAllowedFor(
     recipe: ApprovedRecipe,
     context: AssistantUserContext,
 ): boolean {
+    const requiredResources = splitRequiredResources(recipe.requiredResource);
+    if (requiredResources.length === 0) return false;
     return checkToolAuthorization(
         {
             name: recipe.name,
-            requiredResources: [recipe.requiredResource],
+            requiredResources,
             sensitivity: recipe.sensitivity,
         },
         context,

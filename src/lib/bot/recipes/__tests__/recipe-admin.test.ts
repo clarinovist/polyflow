@@ -76,6 +76,26 @@ describe('saveRecipe', () => {
         expect(validation.ok).toBe(false);
     });
 
+    it('stores several resource paths as one comma-separated list', async () => {
+        await saveRecipe(input({ requiredResource: '/sales/orders, /finance/aging' }), 'admin-1');
+        expect(h.create).toHaveBeenCalledWith({
+            data: expect.objectContaining({ requiredResource: '/sales/orders,/finance/aging' }),
+        });
+    });
+
+    it('rejects more than six resource paths', async () => {
+        const seven = ['/a', '/b', '/c', '/d', '/e', '/f', '/g'].join(',');
+        await expect(saveRecipe(input({ requiredResource: seven }), 'admin-1')).rejects.toThrow('Resource');
+    });
+
+    it('clears the old review note when an edit goes back to review', async () => {
+        await saveRecipe(input({ title: 'Jumlah SO baru' }), 'admin-1', 'r1');
+        expect(h.update).toHaveBeenCalledWith({
+            where: { id: 'r1' },
+            data: expect.objectContaining({ reviewNote: null }),
+        });
+    });
+
     it('rejects malformed input', async () => {
         await expect(saveRecipe(input({ name: 'Bad Name' }), 'admin-1')).rejects.toThrow('Nama');
         await expect(saveRecipe(input({ requiredResource: 'sales' }), 'admin-1')).rejects.toThrow('Resource');

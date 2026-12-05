@@ -439,3 +439,31 @@ export function recipeSqlHash(
         .update(`${sql.trim()}\n${JSON.stringify(params)}`)
         .digest('hex');
 }
+
+export type RecipeTableRefs = {
+    /** Unique double-quoted identifiers: table or column names. */
+    quoted: string[];
+    /** Unquoted identifiers, lower-cased the way Postgres folds them. */
+    unquotedWords: string[];
+    /** Unquoted names that directly follow FROM or JOIN. */
+    unquotedRelations: string[];
+    issues: RecipeSqlIssue[];
+};
+
+/** Table references for derived access; both quoted and unquoted forms are reported. */
+export function scanRecipeTableRefs(sql: string): RecipeTableRefs {
+    const scan = scanSql(sql.trim());
+    const relations = [
+        ...scan.code.matchAll(/\b(?:from|join)\s+([a-z_][a-z0-9_]*)/g),
+    ];
+    return {
+        quoted: [...new Set(scan.quotedIdentifiers)],
+        unquotedWords: [...new Set(scan.code.match(/[a-z_][a-z0-9_]*/g) ?? [])],
+        unquotedRelations: [...new Set(relations.map((match) => match[1]))],
+        issues: scan.issues,
+    };
+}
+
+export function listRecipeQuotedIdentifiers(sql: string): string[] {
+    return scanRecipeTableRefs(sql).quoted;
+}

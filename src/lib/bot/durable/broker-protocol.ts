@@ -92,6 +92,7 @@ const toolEvidenceSchema = z
         confidenceCap: z
             .union([
                 z.literal(0.6),
+                z.literal(0.7),
                 z.literal(0.75),
                 z.literal(0.85),
                 z.literal(0.9),

@@ -8,11 +8,14 @@ import {
 } from './recipe-executor';
 import { RECIPE_NAME_PATTERN, type RecipeParamSpec } from './recipe-sql';
 import { listApprovedRecipesFor, type ApprovedRecipe } from './recipe-store';
+import { AUTO_APPROVED_ANSWER_NOTE } from './recipe-review-constants';
 import { RUN_APPROVED_QUERY_TOOL } from './recipe-tool-names';
 
 export { RUN_APPROVED_QUERY_TOOL };
 
 const MAX_FACT_CHARS = 2_000;
+const TRUNCATED_CONFIDENCE_CAP = 0.75;
+const AUTO_APPROVED_CONFIDENCE_CAP = 0.7;
 
 const runApprovedQuerySchema = z
     .object({
@@ -71,16 +74,32 @@ function catalogEvidence(
     });
 }
 
+function resultSummary(
+    recipe: ApprovedRecipe,
+    result: RecipeRunResult,
+): string {
+    const rowCount = result.rows.length;
+    const base = rowCount
+        ? `${recipe.title}: ${rowCount} baris${result.truncated ? ` (dibatasi ${rowCount} baris pertama)` : ''}.`
+        : `${recipe.title}: tidak ada data untuk parameter ini.`;
+    return recipe.autoApproved ? `${base} ${AUTO_APPROVED_ANSWER_NOTE}` : base;
+}
+
+/** Auto-approved answers never exceed the auto cap, which is already below the truncation cap. */
+function confidenceCapFor(
+    recipe: ApprovedRecipe,
+    truncated: boolean,
+): ToolEvidence['confidenceCap'] {
+    if (recipe.autoApproved) return AUTO_APPROVED_CONFIDENCE_CAP;
+    return truncated ? TRUNCATED_CONFIDENCE_CAP : undefined;
+}
+
 function resultEvidence(
     recipe: ApprovedRecipe,
     result: RecipeRunResult,
 ): ToolEvidence {
-    const rowCount = result.rows.length;
-    const summary = rowCount
-        ? `${recipe.title}: ${rowCount} baris${result.truncated ? ` (dibatasi ${rowCount} baris pertama)` : ''}.`
-        : `${recipe.title}: tidak ada data untuk parameter ini.`;
     return createEvidence({
-        summary,
+        summary: resultSummary(recipe, result),
         facts: result.rows.map((row, index) => ({
             label: `Baris ${index + 1}`,
             value: clip(
@@ -91,7 +110,7 @@ function resultEvidence(
         })),
         source: 'tenant-data',
         completeness: result.truncated ? 'partial' : 'complete',
-        confidenceCap: result.truncated ? 0.75 : undefined,
+        confidenceCap: confidenceCapFor(recipe, result.truncated),
     });
 }
 

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
     findUnique: vi.fn(),
     create: vi.fn(),
     completionCreate: vi.fn(),
+    autoReviewRecipe: vi.fn(),
 }));
 
 vi.mock('@/lib/core/prisma', () => ({
@@ -28,6 +29,8 @@ vi.mock('openai', () => ({
         chat = { completions: { create: h.completionCreate } };
     },
 }));
+
+vi.mock('../recipe-auto-approve', () => ({ autoReviewRecipe: h.autoReviewRecipe }));
 
 import { proposeRecipeForCluster } from '../recipe-proposer';
 
@@ -63,6 +66,7 @@ beforeEach(() => {
     h.findMany.mockResolvedValue([]);
     h.findUnique.mockResolvedValue(null);
     h.create.mockResolvedValue({ id: 'r1' });
+    h.autoReviewRecipe.mockResolvedValue({ status: 'pending', reason: 'x' });
 });
 
 describe('proposeRecipeForCluster', () => {
@@ -81,6 +85,33 @@ describe('proposeRecipeForCluster', () => {
             }),
         });
         expect(h.create.mock.calls[0][0].data).not.toHaveProperty('sqlHash');
+    });
+
+    it('hands the saved proposal to the auto-review gate', async () => {
+        modelReplies(RECIPE);
+        await expect(proposeRecipeForCluster(cluster)).resolves.toBe('proposed');
+        expect(h.autoReviewRecipe).toHaveBeenCalledWith('r1');
+    });
+
+    it('still reports the proposal when auto-review throws', async () => {
+        modelReplies(RECIPE);
+        h.autoReviewRecipe.mockRejectedValue(new Error('jev down'));
+        await expect(proposeRecipeForCluster(cluster)).resolves.toBe('proposed');
+    });
+
+    it('derives the resource when the model leaves requiredResource out', async () => {
+        const { requiredResource: _omitted, ...withoutResource } = RECIPE;
+        modelReplies(withoutResource);
+        await proposeRecipeForCluster(cluster);
+        expect(h.create.mock.calls[0][0].data.requiredResource).toBe('/sales/orders');
+    });
+
+    it('tells the model the WIB date and opening-balance rules', async () => {
+        modelReplies({ action: 'skip' });
+        await proposeRecipeForCluster(cluster);
+        const prompt = h.completionCreate.mock.calls[0][0].messages[1].content as string;
+        expect(prompt).toContain("'Asia/Jakarta'");
+        expect(prompt).toContain('SO-OPEN-');
     });
 
     it('sends schema structure for relevant tables to the model', async () => {

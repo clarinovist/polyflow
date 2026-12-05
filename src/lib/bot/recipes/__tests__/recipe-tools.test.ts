@@ -104,4 +104,14 @@ describe('run_approved_query', () => {
         await expect(runApprovedQueryTool.execute({}, { ...(context as object), userId: '' } as never)).rejects.toThrow();
         await expect(runApprovedQueryTool.execute({ recipe: 'DROP TABLE' }, context)).rejects.toThrow();
     });
+
+    it('labels answers from an auto-approved recipe and caps their confidence', async () => {
+        h.findMany.mockResolvedValue([row({ reviewedBy: 'auto-jev' })]);
+        h.runRecipeQuery.mockResolvedValue({ columns: ['jumlah'], rows: [{ jumlah: '7' }], truncated: false });
+
+        const evidence = await runApprovedQueryTool.execute({ recipe: 'jumlah_so', params: { dari: '2026-11-01' } }, context);
+
+        expect(evidence.summary).toContain('Angka dari resep otomatis yang belum ditinjau admin.');
+        expect(evidence).toMatchObject({ confidenceCap: 0.7 });
+    });
 });

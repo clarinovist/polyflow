@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { EMPTY_RECIPE, RecipeForm, type RecipeFormValue } from './recipe-form';
 import { RecipeTestRun } from './recipe-test-run';
+import { AUTO_REVIEWER } from '@/lib/bot/recipes/recipe-review-constants';
 
 type Recipe = Awaited<ReturnType<typeof listQueryRecipes>>[number];
 
@@ -145,6 +146,11 @@ export default function QueryRecipesPage() {
                                         ? 'Usulan model'
                                         : 'Admin'}
                                 </Badge>
+                                {recipe.reviewedBy === AUTO_REVIEWER && (
+                                    <Badge className="bg-blue-100 text-blue-800">
+                                        Otomatis (JEV)
+                                    </Badge>
+                                )}
                                 <Badge variant="outline">
                                     {recipe.requiredResource} ·{' '}
                                     {recipe.sensitivity} · v{recipe.version}

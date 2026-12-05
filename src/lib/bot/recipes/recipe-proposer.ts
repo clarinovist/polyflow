@@ -7,20 +7,22 @@ import {
     getLearningLlmClient,
     learningLlmModel,
 } from '../learning-llm';
+import { autoReviewRecipe } from './recipe-auto-approve';
+import { deriveRecipeAccess } from './recipe-access';
 import { recipeInputSchema } from './recipe-admin';
 import { buildRecipeSchemaContext } from './recipe-schema-context';
 import { validateRecipeSql } from './recipe-sql';
 
 /**
- * Supervised recipe proposals: when auto-learn sees an unanswered data
- * question, the model drafts a read-only SQL recipe. It is saved as
- * PENDING_REVIEW and can never run until a super-admin test-runs and
- * approves it in /admin/help/recipes.
+ * Recipe proposals: when auto-learn sees an unanswered data question, the
+ * model drafts a read-only SQL recipe. It is saved as PENDING_REVIEW and then
+ * judged by the auto-review gate; it runs only after that gate approves it, or
+ * after a super-admin approves it in /admin/help/recipes.
  */
 
 const MAX_AUTO_RECIPES_PER_DAY = 10;
 const APPROVED_LIST_LIMIT = 50;
-const PROMPT_VERSION = 'recipe-proposer-v1';
+const PROMPT_VERSION = 'recipe-proposer-v3';
 
 export type RecipeProposalOutcome =
     | 'proposed'
@@ -68,6 +70,9 @@ Aturan SQL:
 - Tipe parameter: date (YYYY-MM-DD, jam 00:00 WIB), int, number, string. Pakai rentang tanggal :dari dan :sampai bila relevan.
 - Hanya kolom yang tercantum di atas. Agregasikan (SUM/COUNT/GROUP BY) bila pertanyaan meminta total.
 - Jangan pakai fungsi sistem (pg_*, dblink, set_config) atau tabel di luar daftar.
+- Tanggal: parameter date (:dari, :sampai) berisi jam 00:00 WIB; ubah jadi tanggal dengan (CAST(:dari AS timestamptz) AT TIME ZONE 'Asia/Jakarta')::date. SEMUA kolom tanggal/waktu di database disimpan UTC tanpa zona dan isinya campuran (00:00, 17:00, jam acak), jadi ubah kolom jadi tanggal WIB dengan ("kolom" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta')::date, termasuk orderDate, invoiceDate, dueDate, createdAt. Jangan pakai "kolom"::date langsung dan jangan AT TIME ZONE 'Asia/Jakarta' saja. Hari ini WIB: (now() AT TIME ZONE 'Asia/Jakarta')::date.
+- Kecualikan saldo awal: orderNumber diawali SO-OPEN- atau OB-AR-, dan notes berisi 'Opening Balance Entry' atau 'Sheet Penjualan Jun:'.
+- Status: penjualan (SalesOrder) hanya CONFIRMED, IN_PRODUCTION, READY_TO_SHIP, SHIPPED, DELIVERED. Piutang (Invoice) tidak memakai status PAID, CANCELLED, atau DRAFT. Pembelian (PurchaseOrder) tidak memakai DRAFT atau CANCELLED.
 
 Jawab JSON saja, salah satu:
 {"action":"skip"} bila tidak bisa dijawab dengan aman dari kolom di atas.
@@ -125,6 +130,30 @@ async function uniqueName(
     return `${name.slice(0, 55)}_${suffix}`;
 }
 
+/** Resources derived from the SQL, used only when the model left requiredResource out. */
+function derivedResourceOf(sql: unknown): string | undefined {
+    if (typeof sql !== 'string') return undefined;
+    const access = deriveRecipeAccess(sql);
+    return access.ok ? access.resources.join(',') : undefined;
+}
+
+/** A failed auto-review must not turn a saved proposal into an error. */
+async function autoReviewSafely(
+    recipeId: string,
+    clusterId: string,
+): Promise<void> {
+    try {
+        await autoReviewRecipe(recipeId);
+    } catch (error) {
+        logger.error('Recipe proposer: auto-review failed', {
+            module: 'HelpLearning',
+            clusterId,
+            recipeId,
+            error,
+        });
+    }
+}
+
 export async function proposeRecipeForCluster(
     cluster: HelpQuestionCluster,
 ): Promise<RecipeProposalOutcome> {
@@ -161,7 +190,8 @@ export async function proposeRecipeForCluster(
         description: reply.description,
         sqlTemplate: reply.sqlTemplate,
         params: reply.params ?? [],
-        requiredResource: reply.requiredResource,
+        requiredResource:
+            reply.requiredResource || derivedResourceOf(reply.sqlTemplate),
         sensitivity: reply.sensitivity ?? 'normal',
     });
     if (!parsed.success) {
@@ -184,7 +214,7 @@ export async function proposeRecipeForCluster(
             ? 'personal'
             : input.sensitivity;
 
-    await db.assistantQueryRecipe.create({
+    const created = await db.assistantQueryRecipe.create({
         data: {
             name: await uniqueName(db, input.name, cluster.id),
             title: input.title,
@@ -208,5 +238,6 @@ export async function proposeRecipeForCluster(
             }),
         },
     });
+    await autoReviewSafely(created.id, cluster.id);
     return 'proposed';
 }
