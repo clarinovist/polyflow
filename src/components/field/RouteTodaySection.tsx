@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { CheckCircle2, MapPin, ChevronRight, Route } from 'lucide-react';
-import { Progress } from '@/components/ui/progress';
+import { CheckCircle2, Route } from 'lucide-react';
 import Link from 'next/link';
 
 type CustomerSummary = {
@@ -133,124 +132,175 @@ export function RouteTodaySection({
     if (activeCustomers.length === 0 && journeyPlan.length === 0) return null;
 
     return (
-        <div className="border rounded-2xl p-4 bg-card shadow-sm space-y-4">
-            {/* Header & Progress */}
-            <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <Route className="h-5 w-5 text-primary" />
-                        <h3 className="font-bold text-sm text-foreground">
-                            Rute Hari Ini
-                        </h3>
-                    </div>
-                    {journeyPlan.length > 0 ? (
-                        <span className="text-xs font-semibold text-muted-foreground">
-                            {stats.completed}/{stats.total} Toko
-                        </span>
-                    ) : (
-                        <span className="text-xs text-muted-foreground">
-                            Dari admin
-                        </span>
-                    )}
+        <section className="space-y-3 rounded-2xl border bg-card p-4 shadow-sm">
+            <RouteHeader
+                hasRoute={journeyPlan.length > 0}
+                completed={stats.completed}
+                total={stats.total}
+                percent={stats.percent}
+            />
+            {journeyPlan.length > 0 ? (
+                <div className="space-y-2.5">
+                    {journeyPlan.map((item, index) => (
+                        <RouteStopCard
+                            key={item.id}
+                            item={item}
+                            order={index + 1}
+                        />
+                    ))}
                 </div>
+            ) : (
+                <RouteEmptyState />
+            )}
+        </section>
+    );
+}
 
-                {journeyPlan.length > 0 ? (
-                    <>
-                        {/* Progress Bar */}
-                        <div className="space-y-1">
-                            <Progress value={stats.percent} className="h-2" />
-                            <div className="flex justify-between text-xs text-muted-foreground">
-                                <span>Progres Rute</span>
-                                <span>{stats.percent}% Selesai</span>
-                            </div>
-                        </div>
-                    </>
+type RouteHeaderProps = {
+    hasRoute: boolean;
+    completed: number;
+    total: number;
+    percent: number;
+};
+
+function RouteHeader({
+    hasRoute,
+    completed,
+    total,
+    percent,
+}: RouteHeaderProps) {
+    return (
+        <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm text-muted-foreground">Rute hari ini</h3>
+                {hasRoute ? (
+                    <span className="font-mono text-sm font-semibold tabular-nums">
+                        {`${completed} / ${total}`}
+                    </span>
                 ) : (
-                    <div className="p-4 rounded-xl bg-muted/30 text-center">
-                        <Route className="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-50" />
-                        <p className="text-sm font-medium text-muted-foreground">
-                            Belum ada rute dari admin
-                        </p>
-                        <p className="text-xs text-muted-foreground/70 mt-1">
-                            Hubungi supervisor untuk mengatur rute harian
-                        </p>
-                    </div>
+                    <span className="text-xs text-muted-foreground">
+                        Dari admin
+                    </span>
                 )}
             </div>
-
-            {/* Route List */}
-            {journeyPlan.length > 0 && (
-                <div className="space-y-2.5">
-                    {journeyPlan.map((item, index) => {
-                        const isCompleted = item.status === 'COMPLETED';
-                        const isVisiting = item.status === 'VISITING';
-
-                        return (
-                            <Link
-                                key={item.id}
-                                href={`/field/sales/customers/${item.id}`}
-                                className={`flex items-center justify-between p-3 border rounded-xl active:scale-[0.98] transition-all min-h-[48px] ${
-                                    isVisiting
-                                        ? 'border-blue-200 bg-blue-50/20 dark:border-blue-900/30 dark:bg-blue-950/10'
-                                        : isCompleted
-                                          ? 'border-emerald-100 bg-emerald-50/10 dark:border-emerald-900/10'
-                                          : 'border-border bg-card'
-                                }`}
-                            >
-                                <div className="flex items-center gap-3 min-w-0">
-                                    {isCompleted ? (
-                                        <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0" />
-                                    ) : isVisiting ? (
-                                        <span className="relative flex h-5 w-5 shrink-0">
-                                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
-                                            <span className="relative inline-flex rounded-full h-5 w-5 bg-blue-500 items-center justify-center text-xs text-white font-bold">
-                                                {index + 1}
-                                            </span>
-                                        </span>
-                                    ) : (
-                                        <div className="h-5 w-5 rounded-full border-2 border-muted-foreground/30 flex items-center justify-center text-xs text-muted-foreground/75 font-bold shrink-0">
-                                            {index + 1}
-                                        </div>
-                                    )}
-
-                                    <div className="min-w-0">
-                                        <h4
-                                            className={`font-semibold text-sm truncate ${isCompleted ? 'text-muted-foreground line-through' : 'text-foreground'}`}
-                                        >
-                                            {item.name}
-                                        </h4>
-                                        <div className="flex items-center gap-2 mt-0.5">
-                                            <span className="text-xs text-muted-foreground">
-                                                {item.code || '-'}
-                                            </span>
-                                            {item.city && (
-                                                <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
-                                                    <MapPin className="h-2.5 w-2.5" />
-                                                    {item.city}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                    {isVisiting && (
-                                        <span className="text-xs font-bold text-blue-600 dark:text-blue-400 animate-pulse uppercase tracking-wider">
-                                            Sedang Dikunjungi
-                                        </span>
-                                    )}
-                                    {isCompleted && (
-                                        <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                                            Selesai
-                                        </span>
-                                    )}
-                                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                                </div>
-                            </Link>
-                        );
-                    })}
-                </div>
-            )}
+            {hasRoute && <RouteProgressBar percent={percent} />}
         </div>
+    );
+}
+
+function RouteProgressBar({ percent }: { percent: number }) {
+    return (
+        <div
+            role="progressbar"
+            aria-label="Progres rute hari ini"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+        >
+            <div
+                className="h-full rounded-full bg-brand-teal transition-[width] duration-300"
+                style={{ width: `${percent}%` }}
+            />
+        </div>
+    );
+}
+
+function RouteEmptyState() {
+    return (
+        <div className="rounded-xl bg-muted/30 p-4 text-center">
+            <Route className="mx-auto mb-2 h-8 w-8 text-muted-foreground opacity-50" />
+            <p className="text-sm font-medium text-muted-foreground">
+                Belum ada rute dari admin
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground/70">
+                Hubungi supervisor untuk mengatur rute harian
+            </p>
+        </div>
+    );
+}
+
+type RouteStopCardProps = { item: RouteItem; order: number };
+
+function RouteStopCard({ item, order }: RouteStopCardProps) {
+    const isCompleted = item.status === 'COMPLETED';
+    return (
+        <div className="flex flex-col gap-2 rounded-2xl border bg-card p-3.5">
+            <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                    <p
+                        className={`truncate font-semibold ${isCompleted ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+                    >
+                        {item.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                        {formatStopMeta(item)}
+                    </p>
+                </div>
+                <span className="shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
+                    {`#${order}`}
+                </span>
+            </div>
+            <StopAction
+                status={item.status}
+                href={`/field/sales/customers/${item.id}`}
+            />
+        </div>
+    );
+}
+
+function formatStopMeta(item: RouteItem): string {
+    const code = item.code || '-';
+    return item.city ? `${code} · ${item.city}` : code;
+}
+
+const STOP_CHIP_CLASS =
+    'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold';
+const TEAL_BUTTON_CLASS =
+    'flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-brand-teal px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98]';
+
+function StopAction({
+    status,
+    href,
+}: {
+    status: RouteItem['status'];
+    href: string;
+}) {
+    if (status === 'COMPLETED') {
+        return (
+            <div className="flex items-center justify-between gap-2">
+                <span
+                    className={`${STOP_CHIP_CLASS} bg-kiosk-go-soft text-kiosk-go-ink`}
+                >
+                    Selesai
+                </span>
+                <Link
+                    href={href}
+                    className="text-sm font-medium text-brand-teal underline-offset-4 hover:underline dark:text-brand-teal-light"
+                >
+                    Lihat customer
+                </Link>
+            </div>
+        );
+    }
+    if (status === 'VISITING') {
+        return (
+            <>
+                <span
+                    className={`${STOP_CHIP_CLASS} self-start bg-kiosk-info-soft text-kiosk-info`}
+                >
+                    Sedang dikunjungi
+                </span>
+                <Link href={href} className={TEAL_BUTTON_CLASS}>
+                    Lanjutkan kunjungan
+                </Link>
+            </>
+        );
+    }
+    return (
+        <Link href={href} className={TEAL_BUTTON_CLASS}>
+            <CheckCircle2 aria-hidden="true" className="h-5 w-5 shrink-0" />
+            Check-in di lokasi
+        </Link>
     );
 }

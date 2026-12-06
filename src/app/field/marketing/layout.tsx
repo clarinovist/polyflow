@@ -1,13 +1,34 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { ChartNoAxesCombined } from 'lucide-react';
 import { auth } from '@/auth';
 import { MarketingBottomNav } from '@/components/field/MarketingBottomNav';
 import { FieldMobileFrame } from '@/components/field/FieldMobileFrame';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
-import { MobilePortalHeader, MobilePortalShell } from '@/components/mobile';
+import { MobilePortalShell, MobileWorkHeader } from '@/components/mobile';
 import { isMobileUserAgent } from '@/lib/mobile/mobile-access-policy';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const MARKETING_HEADER_TITLES = [
+    {
+        prefix: '/field/marketing',
+        title: 'Prioritas tim hari ini',
+        exact: true,
+    },
+    { prefix: '/field/marketing/team', title: 'Tim' },
+    { prefix: '/field/marketing/reviews', title: 'Antrean review' },
+    { prefix: '/field/marketing/insights', title: 'Insight' },
+];
+
+const marketingDateFormatter = new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+});
+
+function buildMarketingWho(now: Date): string {
+    return `Marketing · ${marketingDateFormatter.format(now)}`;
+}
 
 export default async function MarketingMobileLayout({
     children,
@@ -24,14 +45,10 @@ export default async function MarketingMobileLayout({
             telemetryPortalId="marketing-supervisor"
             className="bg-background dark:bg-background"
             header={
-                <MobilePortalHeader
-                    title="Marketing Supervisor"
-                    icon={
-                        <ChartNoAxesCombined
-                            aria-hidden="true"
-                            className="h-5 w-5 text-teal-700 dark:text-teal-300"
-                        />
-                    }
+                <MobileWorkHeader
+                    tone="decision"
+                    who={buildMarketingWho(new Date())}
+                    titles={MARKETING_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer
                             user={session.user}

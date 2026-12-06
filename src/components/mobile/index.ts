@@ -8,5 +8,6 @@ export { MobileSectionHeader } from './MobileSectionHeader';
 export { MobilePortalBottomNav } from './MobilePortalBottomNav';
 export { MobilePortalHeader } from './MobilePortalHeader';
 export { MobilePortalShell } from './MobilePortalShell';
+export { MobileWorkHeader } from './MobileWorkHeader';
 export { MobileReadError } from './MobileReadError';
 export { PwaInstallCard } from './PwaInstallCard';

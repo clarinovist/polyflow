@@ -6,9 +6,26 @@ import { getDashboardStats } from '@/actions/inventory/inventory';
 import { FieldBottomNav } from '@/components/field/FieldBottomNav';
 import { FieldMobileFrame } from '@/components/field/FieldMobileFrame';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
-import { MobilePortalHeader, MobilePortalShell } from '@/components/mobile';
+import { MobilePortalShell, MobileWorkHeader } from '@/components/mobile';
 import { isMobileUserAgent } from '@/lib/mobile/mobile-access-policy';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const SALES_HEADER_TITLES = [
+    { prefix: '/field/sales', title: 'Kunjungan hari ini', exact: true },
+    { prefix: '/field/sales/orders/create', title: 'Buat order' },
+    { prefix: '/field/sales/orders', title: 'Order' },
+    { prefix: '/field/sales/collection', title: 'Tagihan' },
+    { prefix: '/field/sales/receivables', title: 'Piutang' },
+    { prefix: '/field/sales/stock', title: 'Stok siap kirim' },
+    { prefix: '/field/sales/customers', title: 'Customer' },
+    { prefix: '/field/sales/visits', title: 'Riwayat kunjungan' },
+    { prefix: '/field/sales/claims', title: 'Klaim biaya' },
+];
+
+function buildSalesWho(name: string | null | undefined): string {
+    const firstName = name?.trim().split(/\s+/)[0];
+    return firstName ? `Sales · ${firstName}` : 'Sales';
+}
 
 export default async function SalesFieldLayout({
     children,
@@ -45,14 +62,16 @@ export default async function SalesFieldLayout({
             className="bg-background dark:bg-background"
             mainClassName="px-0 py-0"
             header={
-                <MobilePortalHeader
+                <MobileWorkHeader
+                    tone="work"
+                    who={buildSalesWho(session.user.name)}
+                    titles={SALES_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer
                             user={session.user}
                             accentColor="bg-brand-teal"
                         />
                     }
-                    className="border-border bg-background/95 dark:border-border dark:bg-background/95"
                 />
             }
             bottomNavigation={

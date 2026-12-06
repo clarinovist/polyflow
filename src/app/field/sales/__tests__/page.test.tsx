@@ -95,10 +95,13 @@ describe('Field Sales root page', () => {
             text.indexOf('Follow-up Hari Ini'),
         );
         expect(text.indexOf('Follow-up Hari Ini')).toBeLessThan(
-            text.indexOf('Pipeline Saya'),
+            text.indexOf('Mulai kunjungan baru'),
         );
-        expect(text.indexOf('Pipeline Saya')).toBeLessThan(
-            text.indexOf('Order Baru'),
+        expect(text.indexOf('Mulai kunjungan baru')).toBeLessThan(
+            text.indexOf('Lainnya'),
+        );
+        expect(text.indexOf('Lainnya')).toBeLessThan(
+            text.indexOf('Pipeline Saya'),
         );
         expect(screen.getByText('Terakhir diperbarui', { exact: false })).toBeTruthy();
     });

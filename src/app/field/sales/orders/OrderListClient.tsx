@@ -2,13 +2,11 @@
 
 import { useState, useMemo } from 'react';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
-import { Search, FileText, ChevronRight, ShoppingBag } from 'lucide-react';
+import { ChevronRight, Plus, Search, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { formatRupiah } from '@/lib/utils/utils';
 import {
-    getMobileStatusColor,
     getMobileStatusLabel,
     filterOrders,
     type StatusFilter,
@@ -32,12 +30,56 @@ const FILTER_OPTIONS: { value: OrderListFilter; label: string }[] = [
     { value: 'CANCELLED', label: 'Ditolak/Batal' },
 ];
 
+const ORDER_TONE_CLASS = {
+    warn: 'bg-kiosk-warn-soft text-kiosk-warn-ink',
+    info: 'bg-kiosk-info-soft text-kiosk-info',
+    go: 'bg-kiosk-go-soft text-kiosk-go-ink',
+    stop: 'bg-kiosk-stop-soft text-kiosk-stop-ink',
+    neutral: 'bg-muted text-muted-foreground',
+} as const;
+
+type OrderTone = keyof typeof ORDER_TONE_CLASS;
+
+const ORDER_STATUS_TONE: Record<string, OrderTone | undefined> = {
+    QUOTATION: 'warn',
+    QUOTATION_SENT: 'warn',
+    DRAFT: 'warn',
+    CONFIRMED: 'info',
+    IN_PRODUCTION: 'info',
+    READY_TO_SHIP: 'info',
+    SHIPPED: 'info',
+    DELIVERED: 'go',
+    CANCELLED: 'stop',
+    QUOTATION_REJECTED: 'stop',
+    QUOTATION_EXPIRED: 'stop',
+};
+
+function OrderStatusChip({
+    status,
+    orderType,
+}: {
+    status: string;
+    orderType?: string;
+}) {
+    const tone = ORDER_STATUS_TONE[status] ?? 'neutral';
+    return (
+        <span
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${ORDER_TONE_CLASS[tone]}`}
+        >
+            {getMobileStatusLabel(status, orderType)}
+        </span>
+    );
+}
+
 interface OrderListClientProps {
     orders: FieldMobileOrder[];
     initialFollowUpDue?: boolean;
 }
 
-export function OrderListClient({ orders, initialFollowUpDue }: OrderListClientProps) {
+export function OrderListClient({
+    orders,
+    initialFollowUpDue,
+}: OrderListClientProps) {
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState<OrderListFilter>(
         initialFollowUpDue ? 'FOLLOW_UP' : 'ALL',
@@ -84,9 +126,17 @@ export function OrderListClient({ orders, initialFollowUpDue }: OrderListClientP
     }, [orders, search, statusFilter]);
 
     return (
-        <div className="p-4 space-y-4">
+        <div className="space-y-4 p-4">
+            <Link
+                href="/field/sales/orders/create"
+                className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-brand-teal px-4 text-base font-semibold text-white transition-transform active:scale-[0.98]"
+            >
+                <Plus aria-hidden="true" className="h-5 w-5" />
+                Buat order
+            </Link>
+
             <div>
-                <h1 className="text-xl font-bold">Order</h1>
+                <h1 className="sr-only">Order</h1>
                 <p className="text-sm text-muted-foreground">
                     {orders.length} order
                 </p>
@@ -139,58 +189,45 @@ export function OrderListClient({ orders, initialFollowUpDue }: OrderListClientP
                         <Link
                             key={order.id}
                             href={`/field/sales/orders/${order.id}`}
-                            className="block p-3 border rounded-xl active:scale-[0.98] transition-transform"
+                            className="flex items-center gap-3 rounded-xl border p-3 transition-transform active:scale-[0.98]"
                         >
-                            <div className="flex items-start gap-3">
-                                <div className="bg-primary/10 p-2 rounded-lg shrink-0">
-                                    <FileText className="h-4 w-4 text-primary" />
+                            <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate font-mono text-sm font-semibold">
+                                        {order.orderNumber}
+                                    </span>
+                                    <OrderStatusChip
+                                        status={order.status}
+                                        orderType={order.orderType}
+                                    />
                                 </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <h3 className="font-medium text-sm">
-                                            {order.orderNumber}
-                                        </h3>
-                                        <Badge
-                                            variant="secondary"
-                                            className={`text-xs px-1.5 h-4 ${getMobileStatusColor(order.status)}`}
-                                        >
-                                            {getMobileStatusLabel(
-                                                order.status,
-                                                order.orderType,
-                                            )}
-                                        </Badge>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                        {order.customerName} •{' '}
+                                <p className="truncate text-xs text-muted-foreground">
+                                    {`${order.customerName} · ${format(
+                                        new Date(order.orderDate),
+                                        'd MMM yyyy',
+                                    )}`}
+                                </p>
+                                {order.nextFollowUpDate && (
+                                    <p className="text-[11px] font-medium text-kiosk-warn-ink">
+                                        Follow-up:{' '}
                                         {format(
-                                            new Date(order.orderDate),
+                                            new Date(order.nextFollowUpDate),
                                             'd MMM yyyy',
                                         )}
                                     </p>
-                                    {order.nextFollowUpDate && (
-                                        <p className="text-[11px] text-amber-700 dark:text-amber-400 font-medium mt-0.5">
-                                            Follow-up:{' '}
-                                            {format(
-                                                new Date(order.nextFollowUpDate),
-                                                'd MMM yyyy',
-                                            )}
-                                        </p>
-                                    )}
-                                    <div className="flex items-center justify-between mt-1">
-                                        <span className="text-xs text-muted-foreground">
-                                            {order.itemCount} item
-                                        </span>
-                                        <span className="text-sm font-semibold text-primary">
-                                            {order.totalAmount
-                                                ? formatRupiah(
-                                                      order.totalAmount,
-                                                  )
-                                                : '-'}
-                                        </span>
-                                    </div>
+                                )}
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs text-muted-foreground">
+                                        {order.itemCount} item
+                                    </span>
+                                    <span className="font-mono text-sm font-semibold tabular-nums text-brand-teal dark:text-brand-teal-light">
+                                        {order.totalAmount
+                                            ? formatRupiah(order.totalAmount)
+                                            : '-'}
+                                    </span>
                                 </div>
-                                <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />
                             </div>
+                            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                         </Link>
                     ))}
                 </div>

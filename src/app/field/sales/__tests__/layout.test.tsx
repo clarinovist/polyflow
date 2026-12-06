@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SalesFieldLayout from '../layout';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
+import { MobileWorkHeader } from '@/components/mobile';
 
 const m = vi.hoisted(() => ({
     guard: vi.fn(),
@@ -34,15 +35,19 @@ vi.mock('@/components/field/FieldBottomNav', () => ({
     FieldBottomNav: () => null,
 }));
 
-function findAccountMenu(node: ReactNode): Record<string, unknown> | undefined {
+function findProps(node: ReactNode, type: unknown): Record<string, unknown> | undefined {
     for (const child of Children.toArray(node)) {
         if (!isValidElement<{ children?: ReactNode; header?: ReactNode; actions?: ReactNode; user?: unknown }>(child)) continue;
-        if (child.type === MobileAccountMenuServer) return child.props;
+        if (child.type === type) return child.props;
         for (const nested of [child.props.children, child.props.header, child.props.actions]) {
-            const result = findAccountMenu(nested);
+            const result = findProps(nested, type);
             if (result) return result;
         }
     }
+}
+
+function findAccountMenu(node: ReactNode) {
+    return findProps(node, MobileAccountMenuServer);
 }
 
 const user = { id: 'sales-1', role: 'SALES' };
@@ -62,6 +67,15 @@ describe('Sales Field mobile layout guard and shell', () => {
         expect(findAccountMenu(tree)?.user).toBe(user);
         expect(m.permissions).toHaveBeenCalledOnce();
         expect(m.stats).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['Synthetic Sales', 'Sales · Synthetic'],
+        [null, 'Sales'],
+    ])('labels the work header with the first name, or Sales when name is %s', async (name, who) => {
+        m.auth.mockResolvedValue({ user: { ...user, name } });
+        const tree = await SalesFieldLayout({ children: <p>Konten sales</p> });
+        expect(findProps(tree, MobileWorkHeader)).toMatchObject({ who, tone: 'work' });
     });
 
     it('does not read sales shell data after a direct guard denial', async () => {

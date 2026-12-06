@@ -143,6 +143,18 @@ describe('mobile-portal-registry', () => {
             expect(portal!.status).toBe('ACTIVE');
         });
 
+        it('lists the four sales field tabs in navigation', () => {
+            const portal = getMobilePortalById('sales-field');
+            expect(
+                portal!.navigation.map((item) => [item.id, item.label, item.path]),
+            ).toEqual([
+                ['home', 'Kunjungan', '/field/sales'],
+                ['orders', 'Order', '/field/sales/orders'],
+                ['collection', 'Tagih', '/field/sales/collection'],
+                ['stock', 'Stok', '/field/sales/stock'],
+            ]);
+        });
+
         it('returns warehouse portal', () => {
             const portal = getMobilePortalById('warehouse');
             expect(portal).toBeDefined();

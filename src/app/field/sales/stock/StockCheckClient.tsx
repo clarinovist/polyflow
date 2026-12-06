@@ -2,9 +2,8 @@
 
 import { useState, useMemo, useCallback } from 'react';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Search, Package, AlertTriangle, ScanLine } from 'lucide-react';
+import { Search, Package, ScanLine } from 'lucide-react';
 import { BarcodeScanner } from '@/components/ui/barcode-scanner';
 import { toast } from 'sonner';
 
@@ -19,6 +18,27 @@ type Product = {
 };
 
 type Location = { id: string; name: string };
+
+const LOW_STOCK_THRESHOLD = 10;
+
+const STOCK_STATUS_CLASS = {
+    empty: 'bg-kiosk-stop-soft text-kiosk-stop-ink',
+    low: 'bg-kiosk-warn-soft text-kiosk-warn-ink',
+    ok: 'bg-kiosk-go-soft text-kiosk-go-ink',
+} as const;
+
+function getStockStatus(totalStock: number): {
+    label: string;
+    className: string;
+} {
+    if (totalStock <= 0) {
+        return { label: 'Habis', className: STOCK_STATUS_CLASS.empty };
+    }
+    if (totalStock <= LOW_STOCK_THRESHOLD) {
+        return { label: 'Tipis', className: STOCK_STATUS_CLASS.low };
+    }
+    return { label: 'Ada', className: STOCK_STATUS_CLASS.ok };
+}
 
 interface StockCheckClientProps {
     products: Product[];
@@ -62,9 +82,10 @@ export function StockCheckClient({
     return (
         <div className="p-4 space-y-4">
             <div>
-                <h1 className="text-xl font-bold">Cek Stok</h1>
+                <h1 className="sr-only">Cek Stok</h1>
                 <p className="text-sm text-muted-foreground">
-                    {products.length} produk • stok fisik perusahaan, tidak termasuk stok milik customer
+                    {products.length} produk • stok fisik perusahaan, tidak
+                    termasuk stok milik customer
                 </p>
             </div>
 
@@ -112,6 +133,7 @@ export function StockCheckClient({
                             (sum, inv) => sum + inv.quantity,
                             0,
                         );
+                        const status = getStockStatus(totalStock);
                         return (
                             <div
                                 key={product.id}
@@ -130,23 +152,11 @@ export function StockCheckClient({
                                             {product.primaryUnit}
                                         </p>
                                     </div>
-                                    {totalStock === 0 && (
-                                        <Badge
-                                            variant="destructive"
-                                            className="text-xs shrink-0"
-                                        >
-                                            Habis
-                                        </Badge>
-                                    )}
-                                    {totalStock > 0 && totalStock <= 10 && (
-                                        <Badge
-                                            variant="secondary"
-                                            className="text-xs shrink-0 bg-amber-100 text-amber-800"
-                                        >
-                                            <AlertTriangle className="h-3 w-3 mr-1" />
-                                            Sisa Sedikit
-                                        </Badge>
-                                    )}
+                                    <span
+                                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${status.className}`}
+                                    >
+                                        {status.label}
+                                    </span>
                                 </div>
 
                                 {/* Stock per location */}
@@ -189,7 +199,7 @@ export function StockCheckClient({
                                     <span className="text-muted-foreground">
                                         Total Stok Fisik
                                     </span>
-                                    <span className="font-bold">
+                                    <span className="font-mono font-bold tabular-nums">
                                         {totalStock.toLocaleString('id-ID')}{' '}
                                         {product.primaryUnit}
                                     </span>

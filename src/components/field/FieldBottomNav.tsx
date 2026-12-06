@@ -2,62 +2,119 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-    Home,
-    Users,
-    ClipboardList,
-    MapPin,
-    Package,
-    HandCoins,
-} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { ClipboardList, HandCoins, Home, Package } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
 import { canSeeNavHref } from '@/lib/auth/permission-match';
 
-const tabs = [
+const TOUCH_TARGET_CLASS = 'min-h-[60px]';
+
+type BadgeKey = 'home' | 'orders' | 'collection' | 'stock';
+
+interface FieldNavTab {
+    href: string;
+    label: string;
+    icon: LucideIcon;
+    badgeKey: BadgeKey;
+    resource?: string;
+    /** Rute yang hanya cocok persis, tanpa ikut sub-rute. */
+    exactPaths?: readonly string[];
+    /** Prefix rute yang membuat tab aktif, termasuk sub-rute. */
+    activePrefixes: readonly string[];
+}
+
+const tabs: FieldNavTab[] = [
     {
         href: '/field/sales',
-        label: 'Beranda',
+        label: 'Kunjungan',
         icon: Home,
-        badgeKey: 'home' as const,
-    },
-    {
-        href: '/field/sales/customers',
-        label: 'Customer',
-        icon: Users,
-        badgeKey: 'customers' as const,
+        badgeKey: 'home',
+        exactPaths: ['/field/sales'],
+        activePrefixes: [
+            '/field/sales/customers',
+            '/field/sales/visits',
+            '/field/sales/claims',
+        ],
     },
     {
         href: '/field/sales/orders',
         label: 'Order',
         icon: ClipboardList,
-        badgeKey: 'orders' as const,
-    },
-    {
-        href: '/field/sales/visits',
-        label: 'Kunjungan',
-        icon: MapPin,
-        badgeKey: 'visits' as const,
+        badgeKey: 'orders',
+        activePrefixes: ['/field/sales/orders'],
     },
     {
         href: '/field/sales/collection',
         label: 'Tagih',
         icon: HandCoins,
-        badgeKey: 'collection' as const,
+        badgeKey: 'collection',
+        activePrefixes: ['/field/sales/collection', '/field/sales/receivables'],
     },
     {
         href: '/field/sales/stock',
         label: 'Stok',
         icon: Package,
         resource: '/warehouse/inventory',
-        badgeKey: 'stock' as const,
+        badgeKey: 'stock',
+        activePrefixes: ['/field/sales/stock'],
     },
 ];
-
-type BadgeKey = (typeof tabs)[number]['badgeKey'];
 
 interface FieldBottomNavProps {
     permissions?: string[] | 'ALL';
     badges?: Partial<Record<BadgeKey, number>>;
+}
+
+function isTabActive(tab: FieldNavTab, pathname: string): boolean {
+    if (tab.exactPaths?.includes(pathname)) return true;
+    return tab.activePrefixes.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    );
+}
+
+function FieldNavLink({
+    tab,
+    isActive,
+    badgeCount,
+}: {
+    tab: FieldNavTab;
+    isActive: boolean;
+    badgeCount?: number;
+}) {
+    const Icon = tab.icon;
+    return (
+        <Link
+            href={tab.href}
+            aria-current={isActive ? 'page' : undefined}
+            className={cn(
+                'group flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-xs font-medium transition-colors',
+                TOUCH_TARGET_CLASS,
+                isActive
+                    ? 'font-semibold text-brand-teal dark:text-brand-teal-light'
+                    : 'text-muted-foreground active:text-brand-teal',
+            )}
+        >
+            <span
+                className={cn(
+                    'rounded-full px-4 py-1 transition-colors',
+                    isActive && 'bg-brand-teal/10',
+                )}
+            >
+                <span className="relative flex">
+                    <Icon
+                        aria-hidden="true"
+                        className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                    />
+                    {!!badgeCount && badgeCount > 0 && (
+                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-kiosk-stop px-1 text-[9px] leading-none font-bold text-white">
+                            {badgeCount > 99 ? '99+' : badgeCount}
+                        </span>
+                    )}
+                </span>
+            </span>
+            <span className="max-w-full truncate">{tab.label}</span>
+        </Link>
+    );
 }
 
 export function FieldBottomNav({ permissions, badges }: FieldBottomNavProps) {
@@ -82,36 +139,14 @@ export function FieldBottomNav({ permissions, badges }: FieldBottomNavProps) {
                     gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))`,
                 }}
             >
-                {visibleTabs.map((tab) => {
-                    const isActive =
-                        tab.href === '/field/sales'
-                            ? pathname === tab.href
-                            : pathname.startsWith(tab.href);
-                    const badgeCount = badges?.[tab.badgeKey];
-                    return (
-                        <Link
-                            key={tab.href}
-                            href={tab.href}
-                            aria-current={isActive ? 'page' : undefined}
-                            className={cn(
-                                'group relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-xs transition-colors',
-                                isActive
-                                    ? 'text-primary font-medium'
-                                    : 'text-muted-foreground active:text-primary',
-                            )}
-                        >
-                            <span className="relative">
-                                <tab.icon aria-hidden="true" className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90" />
-                                {!!badgeCount && badgeCount > 0 && (
-                                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center leading-none">
-                                        {badgeCount > 99 ? '99+' : badgeCount}
-                                    </span>
-                                )}
-                            </span>
-                            <span className="max-w-full truncate">{tab.label}</span>
-                        </Link>
-                    );
-                })}
+                {visibleTabs.map((tab) => (
+                    <FieldNavLink
+                        key={tab.href}
+                        tab={tab}
+                        isActive={isTabActive(tab, pathname)}
+                        badgeCount={badges?.[tab.badgeKey]}
+                    />
+                ))}
             </div>
         </nav>
     );

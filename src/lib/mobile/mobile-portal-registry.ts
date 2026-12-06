@@ -102,14 +102,8 @@ export const MOBILE_PORTAL_REGISTRY = [
         adminAccess: 'EXISTING_GUARDS',
         capabilities: [],
         navigation: [
-            { id: 'home', label: 'Beranda', path: '/field/sales' },
-            {
-                id: 'customers',
-                label: 'Customer',
-                path: '/field/sales/customers',
-            },
+            { id: 'home', label: 'Kunjungan', path: '/field/sales' },
             { id: 'orders', label: 'Order', path: '/field/sales/orders' },
-            { id: 'visits', label: 'Kunjungan', path: '/field/sales/visits' },
             {
                 id: 'collection',
                 label: 'Tagih',

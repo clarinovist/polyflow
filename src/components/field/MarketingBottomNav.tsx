@@ -26,7 +26,7 @@ export function MarketingBottomNav() {
     return (
         <nav
             aria-label="Navigasi marketing supervisor"
-            className="fixed right-0 bottom-0 left-0 z-50 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className="fixed right-0 bottom-0 left-0 z-50 border-t-0 bg-brand-navy-deep pb-[env(safe-area-inset-bottom)]"
         >
             <div className="grid h-16 grid-cols-4">
                 {tabs.map((tab) => {
@@ -41,13 +41,22 @@ export function MarketingBottomNav() {
                             href={tab.href}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                                'group flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-xs transition-colors',
+                                'group relative flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors',
                                 active
-                                    ? 'font-medium text-teal-700 dark:text-teal-300'
-                                    : 'text-muted-foreground active:text-teal-700',
+                                    ? 'font-semibold text-white'
+                                    : 'text-white/60 active:text-white',
                             )}
                         >
-                            <tab.icon aria-hidden="true" className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90" />
+                            {active && (
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute top-0 right-[30%] left-[30%] h-[3px] rounded-b bg-brand-gold-light"
+                                />
+                            )}
+                            <tab.icon
+                                aria-hidden="true"
+                                className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                            />
                             <span className="max-w-full truncate">
                                 {tab.label}
                             </span>

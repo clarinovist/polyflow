@@ -36,11 +36,13 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 import { formatRupiah } from '@/lib/utils/utils';
 import {
     logCollectionActivityAction,
     listCollectionActivitiesAction,
 } from '@/actions/sales/collection';
+import { buildReminderText, countOverdueCustomers } from './reminder-text';
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -182,6 +184,9 @@ export function CollectionListClient({
     const [formOutcome, setFormOutcome] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
+    const [copiedInvoiceIds, setCopiedInvoiceIds] = useState<
+        ReadonlySet<string>
+    >(() => new Set());
 
     const activeInvoice = useMemo(
         () => invoices.find((i) => i.id === activeInvoiceId) ?? null,
@@ -221,6 +226,28 @@ export function CollectionListClient({
             ),
         [filtered],
     );
+
+    const overdueCustomerCount = useMemo(
+        () => countOverdueCustomers(filtered),
+        [filtered],
+    );
+
+    const copyReminder = async (inv: InvoiceItem, remaining: number) => {
+        const text = buildReminderText({
+            customerName: inv.customerName,
+            invoiceNumber: inv.invoiceNumber,
+            remaining,
+            dueDate: inv.dueDate,
+        });
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch {
+            toast.error('Gagal menyalin teks pengingat');
+            return;
+        }
+        setCopiedInvoiceIds((prev) => new Set(prev).add(inv.id));
+        toast.success('Teks pengingat disalin');
+    };
 
     const loadHistory = async (invoiceId: string) => {
         if (activitiesByInvoice[invoiceId]) return;
@@ -399,6 +426,9 @@ export function CollectionListClient({
                     <p className="text-2xl font-bold text-rose-600 dark:text-rose-400">
                         {formatRupiah(totalOutstanding)}
                     </p>
+                    <p className="text-xs text-muted-foreground">
+                        {`${overdueCustomerCount} pelanggan lewat tempo`}
+                    </p>
                 </div>
                 <Badge variant="secondary" className="text-xs">
                     {filtered.length} invoice
@@ -562,6 +592,30 @@ export function CollectionListClient({
                                         </div>
                                     )}
 
+                                    {inv.daysOverdue > 0 && (
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="min-h-12 text-xs"
+                                                onClick={() =>
+                                                    copyReminder(inv, remaining)
+                                                }
+                                            >
+                                                {copiedInvoiceIds.has(inv.id)
+                                                    ? 'Salin lagi'
+                                                    : 'Salin pengingat'}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                className="min-h-12 text-xs"
+                                                disabled
+                                            >
+                                                WhatsApp (segera)
+                                            </Button>
+                                        </div>
+                                    )}
                                     <div className="flex gap-2">
                                         <Button
                                             size="sm"
@@ -793,7 +847,6 @@ export function CollectionListClient({
                                 placeholder="Catatan penagihan..."
                                 rows={3}
                             />
-
                         </div>
 
                         {formError && (
