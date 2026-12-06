@@ -504,13 +504,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
 
     // ─── HRD MODULE ─────────────────────────
     {
-        featureKey: 'hrd.employees.detail',
-        moduleKey: 'hrd',
-        label: 'Profil Karyawan',
-        pattern: /^\/hrd\/employees\/[^/]+$/,
-        priority: 100,
-    },
-    {
         featureKey: 'hrd.employees.list',
         moduleKey: 'hrd',
         label: 'Daftar Karyawan',
@@ -605,13 +598,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         pattern: /^\/field\/sales(?:\/.*)?$/,
         priority: 90,
     },
-    {
-        featureKey: 'warehouse.mobile_portal',
-        moduleKey: 'warehouse',
-        label: 'Portal Mobile Gudang',
-        pattern: /^\/warehouse\/mobile(?:\/.*)?$/,
-        priority: 90,
-    },
     // ─── KIOSK MODULE (shop-floor operator sub-pages; root hub stays excluded) ───
     {
         featureKey: 'kiosk.jobs.detail',
@@ -640,43 +626,6 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         label: 'Presensi Kiosk',
         pattern: /^\/kiosk\/attendance$/,
         priority: 90,
-    },
-
-    // ─── SETTINGS MODULE ─────────────────────────
-    {
-        featureKey: 'settings.users',
-        moduleKey: 'settings',
-        label: 'Pengaturan Pengguna',
-        pattern: /^\/settings\/users(?:\/.*)?$/,
-        priority: 90,
-    },
-    {
-        featureKey: 'settings.roles',
-        moduleKey: 'settings',
-        label: 'Pengaturan Peran & Akses',
-        pattern: /^\/settings\/roles(?:\/.*)?$/,
-        priority: 90,
-    },
-    {
-        featureKey: 'settings.profile',
-        moduleKey: 'settings',
-        label: 'Profil Akun Saya',
-        pattern: /^\/settings\/profile(?:\/.*)?$/,
-        priority: 90,
-    },
-    {
-        featureKey: 'settings.tenant',
-        moduleKey: 'settings',
-        label: 'Pengaturan Tenant',
-        pattern: /^\/settings\/tenant(?:\/.*)?$/,
-        priority: 90,
-    },
-    {
-        featureKey: 'settings.overview',
-        moduleKey: 'settings',
-        label: 'Pengaturan Sistem',
-        pattern: /^\/settings$/,
-        priority: 80,
     },
 
     // ─── SUPPORT & USER HELP ─────────────────────────
@@ -928,15 +877,15 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         featureKey: 'finance.returns.credits',
         moduleKey: 'finance',
         label: 'Kredit Retur',
-        pattern: /^\/finance\/returns\/credits(?:\/.*)?$/,
-        priority: 95,
+        pattern: /^\/finance\/returns\/credits$/,
+        priority: 105, // above the [^/]+ detail sibling (100)
     },
     {
         featureKey: 'finance.returns.create',
         moduleKey: 'finance',
         label: 'Buat Retur',
         pattern: /^\/finance\/returns\/create$/,
-        priority: 95,
+        priority: 105, // above the [^/]+ detail sibling (100)
     },
     {
         featureKey: 'finance.returns.detail',
@@ -1043,7 +992,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         moduleKey: 'production',
         label: 'Proses Routing',
         pattern: /^\/production\/routings\/processes(?:\/.*)?$/,
-        priority: 95,
+        priority: 105, // above the [^/]+ detail sibling (100)
     },
     {
         featureKey: 'production.routings.detail',
@@ -1145,7 +1094,7 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         moduleKey: 'maklon',
         label: 'Buat Retur Maklon',
         pattern: /^\/warehouse\/maklon\/returns\/create$/,
-        priority: 95,
+        priority: 105, // above the [^/]+ detail sibling (100)
     },
     {
         featureKey: 'warehouse.maklon.returns.detail',
@@ -1307,6 +1256,8 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
 
 // Patterns for paths that MUST BE EXCLUDED from feature usage analytics
 const EXCLUDED_PATTERNS = [
+    /^\/$/, // Public marketing landing
+    /^\/error$/,
     /^\/_next\//,
     /^\/api\//,
     /^\/admin\//, // Exclude admin platform views from tenant adoption metrics
@@ -1334,17 +1285,18 @@ export function normalizePathname(rawPathname: string): string {
     return normalized;
 }
 
+/** True for paths that must never produce a usage event (mapped or unmapped). */
+export function isExcludedPath(rawPathname: string): boolean {
+    const cleanPath = normalizePathname(rawPathname);
+    if (!cleanPath) return true;
+    return EXCLUDED_PATTERNS.some((pattern) => pattern.test(cleanPath));
+}
+
 export function resolveFeatureFromPath(
     rawPathname: string,
 ): FeatureResolveResult | null {
+    if (isExcludedPath(rawPathname)) return null;
     const cleanPath = normalizePathname(rawPathname);
-    if (!cleanPath) return null;
-
-    for (const excludedPattern of EXCLUDED_PATTERNS) {
-        if (excludedPattern.test(cleanPath)) {
-            return null;
-        }
-    }
 
     const sortedFeatures = [...FEATURE_REGISTRY].sort(
         (a, b) => b.priority - a.priority,

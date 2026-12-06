@@ -150,6 +150,23 @@ describe('Analytics Track API Route Hardened', () => {
         });
     });
 
+    it('skips excluded paths instead of recording them as unmapped', async () => {
+        vi.mocked(auth).mockResolvedValue({
+            user: { id: 'user-1' },
+        } as never);
+
+        for (const pathname of ['/admin/super-admin', '/my/gaji', '/']) {
+            const req = new NextRequest('http://localhost:3000/api/analytics/track', {
+                method: 'POST',
+                body: JSON.stringify({ pathname }),
+            });
+            const res = await POST(req);
+            expect(res.status, pathname).toBe(200);
+            expect(await res.json(), pathname).toEqual({ success: true, skipped: true });
+        }
+        expect(prisma.usageEvent.create).not.toHaveBeenCalled();
+    });
+
     it('keeps the workspace gate for unmapped paths under a known module', async () => {
         vi.mocked(auth).mockResolvedValue({
             user: { id: 'user-1' },

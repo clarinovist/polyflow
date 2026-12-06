@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/core/prisma';
 import { resolveTenantContext } from '@/lib/core/tenant';
-import { resolveFeatureFromPath } from '@/lib/analytics/feature-registry';
+import {
+    isExcludedPath,
+    resolveFeatureFromPath,
+} from '@/lib/analytics/feature-registry';
 import { canAccessWorkspace, WorkspaceKey } from '@/lib/auth/access-policy';
 import { z } from 'zod';
 
@@ -184,6 +187,12 @@ export async function POST(req: NextRequest) {
             parseResult.data.metadata,
             source,
         );
+
+        // Excluded paths (admin platform, /my, auth pages, ...) never become
+        // events, not even as 'unmapped' — the client skips them too.
+        if (isExcludedPath(pathname)) {
+            return NextResponse.json({ success: true, skipped: true });
+        }
 
         // Server-derived feature resolution.
         // Unmapped paths are recorded (not rejected) so new pages surface

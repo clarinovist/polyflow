@@ -1,9 +1,31 @@
 import { describe, it, expect } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import {
     resolveFeatureFromPath,
     normalizePathname,
     getAllRegisteredFeatures,
+    isExcludedPath,
 } from '../feature-registry';
+
+const APP_DIR = join(process.cwd(), 'src', 'app');
+const SAMPLE_SEGMENT = 'sample-id';
+
+/** Every App Router page as a concrete sample URL ([id] → sample-id, (group) dropped). */
+function listAppPagePaths(): string[] {
+    const entries = readdirSync(APP_DIR, { recursive: true, encoding: 'utf8' });
+    return entries
+        .filter((entry) => entry.split(sep).pop() === 'page.tsx')
+        .filter((entry) => !entry.split(sep).includes('__tests__'))
+        .map((entry) => {
+            const segments = relative('.', entry)
+                .split(sep)
+                .slice(0, -1)
+                .filter((segment) => !/^\(.*\)$/.test(segment))
+                .map((segment) => (/^\[.*\]$/.test(segment) ? SAMPLE_SEGMENT : segment));
+            return '/' + segments.join('/');
+        });
+}
 
 describe('Feature Registry', () => {
     it('normalizes pathnames correctly', () => {
@@ -188,5 +210,54 @@ describe('Feature Registry', () => {
         const keys = features.map((f) => f.featureKey);
         const uniqueKeys = new Set(keys);
         expect(keys.length).toBe(uniqueKeys.size);
+    });
+
+    it('resolves static siblings ahead of their dynamic detail routes', () => {
+        const cases: Array<[string, string]> = [
+            ['/finance/returns/credits', 'finance.returns.credits'],
+            ['/finance/returns/credits/cr-1', 'finance.returns.credits.detail'],
+            ['/finance/returns/create', 'finance.returns.create'],
+            ['/production/routings/processes', 'production.routings.processes'],
+            ['/production/routings/rt-1', 'production.routings.detail'],
+            ['/warehouse/maklon/returns/create', 'warehouse.maklon.returns.create'],
+            ['/warehouse/maklon/returns/mr-1', 'warehouse.maklon.returns.detail'],
+        ];
+        for (const [path, featureKey] of cases) {
+            expect(resolveFeatureFromPath(path)?.featureKey, path).toBe(featureKey);
+        }
+    });
+
+    it('flags excluded paths so the tracker skips them entirely', () => {
+        for (const path of ['/', '/error', '/admin', '/admin/usage-analytics', '/my', '/my/gaji', '/kiosk', '/login']) {
+            expect(isExcludedPath(path), path).toBe(true);
+        }
+        for (const path of ['/sales/orders', '/sales/some-future-page', '/kiosk/jobs']) {
+            expect(isExcludedPath(path), path).toBe(false);
+        }
+    });
+
+    describe('registry stays in sync with src/app pages', () => {
+        const pagePaths = listAppPagePaths();
+
+        it('finds the app pages', () => {
+            expect(pagePaths.length).toBeGreaterThan(100);
+        });
+
+        it('maps every non-excluded page to a feature key', () => {
+            const unmapped = pagePaths.filter(
+                (path) => !isExcludedPath(path) && resolveFeatureFromPath(path) === null,
+            );
+            expect(unmapped).toEqual([]);
+        });
+
+        it('has no stale or shadowed entries: each key wins for at least one page', () => {
+            const winners = new Set(
+                pagePaths.map((path) => resolveFeatureFromPath(path)?.featureKey),
+            );
+            const neverResolved = getAllRegisteredFeatures()
+                .map((feature) => feature.featureKey)
+                .filter((featureKey) => !winners.has(featureKey));
+            expect(neverResolved).toEqual([]);
+        });
     });
 });

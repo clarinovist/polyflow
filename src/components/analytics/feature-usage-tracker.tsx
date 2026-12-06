@@ -3,7 +3,10 @@
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { resolveFeatureFromPath } from '@/lib/analytics/feature-registry';
+import {
+    isExcludedPath,
+    resolveFeatureFromPath,
+} from '@/lib/analytics/feature-registry';
 
 const SESSION_STORAGE_KEY = 'pf_analytics_session_id';
 
@@ -12,9 +15,10 @@ function getOrCreateSessionId(): string {
     try {
         let sid = sessionStorage.getItem(SESSION_STORAGE_KEY);
         if (!sid) {
-            sid = typeof crypto !== 'undefined' && crypto.randomUUID
-                ? crypto.randomUUID()
-                : `sess_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+            sid =
+                typeof crypto !== 'undefined' && crypto.randomUUID
+                    ? crypto.randomUUID()
+                    : `sess_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
             sessionStorage.setItem(SESSION_STORAGE_KEY, sid);
         }
         return sid;
@@ -39,7 +43,10 @@ export function FeatureUsageTracker() {
             }
             lastTrackedKeyRef.current = null;
             activeUserIdRef.current = null;
-        } else if (session?.user?.id && activeUserIdRef.current !== session.user.id) {
+        } else if (
+            session?.user?.id &&
+            activeUserIdRef.current !== session.user.id
+        ) {
             if (activeUserIdRef.current !== null) {
                 try {
                     sessionStorage.removeItem(SESSION_STORAGE_KEY);
@@ -54,12 +61,16 @@ export function FeatureUsageTracker() {
 
     useEffect(() => {
         // Fix 2: Only track when user is actively authenticated
-        if (status !== 'authenticated' || !session?.user?.id || !pathname) return;
+        if (status !== 'authenticated' || !session?.user?.id || !pathname)
+            return;
 
-        const resolved = resolveFeatureFromPath(pathname);
-        if (!resolved) return;
+        // Unregistered (but not excluded) pages are still sent: the server
+        // records them as 'unmapped' so new pages surface in usage analytics.
+        if (isExcludedPath(pathname)) return;
+        const featureKey =
+            resolveFeatureFromPath(pathname)?.featureKey ?? 'unmapped';
 
-        const trackKey = `${pathname}::${resolved.featureKey}`;
+        const trackKey = `${pathname}::${featureKey}`;
         if (lastTrackedKeyRef.current === trackKey) {
             return;
         }
