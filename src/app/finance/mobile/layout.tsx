@@ -1,13 +1,19 @@
 import React from 'react';
-import { Wallet } from 'lucide-react';
 import { auth } from '@/auth';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
 import {
     MobilePortalBottomNav,
-    MobilePortalHeader,
     MobilePortalShell,
+    MobileWorkHeader,
 } from '@/components/mobile';
+import { buildMobileHeaderWho } from '@/components/mobile/mobile-header-date';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const FINANCE_HEADER_TITLES = [
+    { prefix: '/finance/mobile', title: 'Hari ini', exact: true },
+    { prefix: '/finance/mobile/tasks', title: 'Faktur/Jurnal' },
+    { prefix: '/finance/mobile/insights', title: 'Insight' },
+];
 
 export default async function FinanceMobileLayout({
     children,
@@ -22,14 +28,10 @@ export default async function FinanceMobileLayout({
             contentId="finance-mobile-content"
             telemetryPortalId="finance"
             header={
-                <MobilePortalHeader
-                    title="Finance Mobile"
-                    icon={
-                        <Wallet
-                            aria-hidden="true"
-                            className="h-5 w-5 text-emerald-600 dark:text-emerald-400"
-                        />
-                    }
+                <MobileWorkHeader
+                    tone="decision"
+                    who={buildMobileHeaderWho('Finance', new Date())}
+                    titles={FINANCE_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}

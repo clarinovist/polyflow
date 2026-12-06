@@ -4,13 +4,19 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CheckSquare, Home, Users, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
+import { MobileNavActiveMarker } from './MobileNavActiveMarker';
+import {
+    NAV_CONTAINER_CLASS,
+    STACKED_NAV_CLASS,
+    STACKED_NAV_ITEM_CLASS,
+    mobileNavLinkClass,
+} from './mobile-nav-styles';
 
 type Portal = 'finance' | 'hrd' | 'production' | 'purchasing';
 
 const portalConfig = {
     finance: {
         label: 'Navigasi finance mobile',
-        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/finance/mobile', label: 'Hari Ini', icon: Home },
             {
@@ -22,7 +28,6 @@ const portalConfig = {
     },
     hrd: {
         label: 'Navigasi HRD mobile',
-        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/hrd/mobile', label: 'Hari Ini', icon: Home },
             { href: '/hrd/mobile/attendance', label: 'Absensi', icon: Users },
@@ -35,7 +40,6 @@ const portalConfig = {
     },
     production: {
         label: 'Navigasi produksi mobile',
-        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/production/mobile', label: 'Hari Ini', icon: Home },
             {
@@ -57,7 +61,6 @@ const portalConfig = {
     },
     purchasing: {
         label: 'Navigasi purchasing mobile',
-        activeClass: 'text-brand-teal dark:text-brand-teal-light',
         items: [
             { href: '/purchasing/mobile', label: 'Hari Ini', icon: Home },
             {
@@ -88,11 +91,11 @@ export function MobilePortalBottomNav({
     return (
         <nav
             aria-label={config.label}
-            className="fixed right-0 bottom-0 left-0 z-50 flex min-h-16 border-t bg-background py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-lg"
+            className={cn(NAV_CONTAINER_CLASS.decision, STACKED_NAV_CLASS)}
         >
             {items.map((item) => {
                 const taskDetail =
-                    item.href === `/${portal}/mobile/tasks` &&
+                    item.href === '/' + portal + '/mobile/tasks' &&
                     (portal === 'purchasing'
                         ? [
                               '/purchasing/mobile/requests/',
@@ -103,13 +106,13 @@ export function MobilePortalBottomNav({
                           pathname.startsWith('/finance/mobile/invoices/'));
                 // Insight tidak lagi punya tab; tautannya ada di "Hari Ini".
                 const insightOnHome =
-                    item.href === `/${portal}/mobile` &&
-                    pathname === `/${portal}/mobile/insights`;
+                    item.href === '/' + portal + '/mobile' &&
+                    pathname === '/' + portal + '/mobile/insights';
                 const active =
                     pathname === item.href ||
                     insightOnHome ||
-                    (item.href !== `/${portal}/mobile` &&
-                        pathname.startsWith(`${item.href}/`)) ||
+                    (item.href !== '/' + portal + '/mobile' &&
+                        pathname.startsWith(item.href + '/')) ||
                     taskDetail;
                 return (
                     <Link
@@ -117,16 +120,16 @@ export function MobilePortalBottomNav({
                         href={item.href}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                            'group flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-xs font-medium',
-                            active
-                                ? config.activeClass
-                                : 'text-muted-foreground hover:text-foreground',
+                            mobileNavLinkClass('decision', active),
+                            STACKED_NAV_ITEM_CLASS,
                         )}
                     >
-                        <item.icon
-                            aria-hidden="true"
-                            className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
-                        />
+                        <MobileNavActiveMarker tone="decision" active={active}>
+                            <item.icon
+                                aria-hidden="true"
+                                className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                            />
+                        </MobileNavActiveMarker>
                         <span className="max-w-full truncate">
                             {item.label}
                         </span>

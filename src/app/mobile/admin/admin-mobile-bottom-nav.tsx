@@ -5,6 +5,13 @@ import { usePathname } from 'next/navigation';
 import { Activity, Grid2X2, Home, ListChecks } from 'lucide-react';
 import { getMobilePortalById } from '@/lib/mobile/mobile-portal-registry';
 import { cn } from '@/lib/utils/utils';
+import { MobileNavActiveMarker } from '@/components/mobile/MobileNavActiveMarker';
+import {
+    NAV_CONTAINER_CLASS,
+    STACKED_NAV_CLASS,
+    STACKED_NAV_ITEM_CLASS,
+    mobileNavLinkClass,
+} from '@/components/mobile/mobile-nav-styles';
 
 const ICONS = {
     home: Home,
@@ -19,7 +26,7 @@ export function AdminMobileBottomNav() {
     return (
         <nav
             aria-label="Navigasi Admin Mobile"
-            className="fixed right-0 bottom-0 left-0 z-50 flex min-h-16 border-t bg-background py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-lg"
+            className={cn(NAV_CONTAINER_CLASS.decision, STACKED_NAV_CLASS)}
         >
             {items.map((item) => {
                 const Icon = ICONS[item.id as keyof typeof ICONS] ?? Grid2X2;
@@ -28,23 +35,23 @@ export function AdminMobileBottomNav() {
                     pathname === itemPathname ||
                     (itemPathname !== '/mobile/admin' &&
                         itemPathname !== '/mobile' &&
-                        pathname.startsWith(`${itemPathname}/`));
+                        pathname.startsWith(itemPathname + '/'));
                 return (
                     <Link
                         key={item.path}
                         href={item.path}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                            'group flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium',
-                            active
-                                ? 'text-brand-teal dark:text-brand-teal-light'
-                                : 'text-muted-foreground hover:text-foreground',
+                            mobileNavLinkClass('decision', active),
+                            STACKED_NAV_ITEM_CLASS,
                         )}
                     >
-                        <Icon
-                            aria-hidden="true"
-                            className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
-                        />
+                        <MobileNavActiveMarker tone="decision" active={active}>
+                            <Icon
+                                aria-hidden="true"
+                                className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
+                            />
+                        </MobileNavActiveMarker>
                         <span className="max-w-full truncate">
                             {item.label}
                         </span>

@@ -6,6 +6,11 @@ import type { LucideIcon } from 'lucide-react';
 import { ClipboardList, HandCoins, Home, Package } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
 import { canSeeNavHref } from '@/lib/auth/permission-match';
+import { MobileNavActiveMarker } from '@/components/mobile/MobileNavActiveMarker';
+import {
+    NAV_CONTAINER_CLASS,
+    mobileNavLinkClass,
+} from '@/components/mobile/mobile-nav-styles';
 
 const TOUCH_TARGET_CLASS = 'min-h-[60px]';
 
@@ -87,19 +92,11 @@ function FieldNavLink({
             href={tab.href}
             aria-current={isActive ? 'page' : undefined}
             className={cn(
-                'group flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-xs font-medium transition-colors',
+                mobileNavLinkClass('work', isActive),
                 TOUCH_TARGET_CLASS,
-                isActive
-                    ? 'font-semibold text-brand-teal dark:text-brand-teal-light'
-                    : 'text-muted-foreground active:text-brand-teal',
             )}
         >
-            <span
-                className={cn(
-                    'rounded-full px-4 py-1 transition-colors',
-                    isActive && 'bg-brand-teal/10',
-                )}
-            >
+            <MobileNavActiveMarker tone="work" active={isActive}>
                 <span className="relative flex">
                     <Icon
                         aria-hidden="true"
@@ -111,7 +108,7 @@ function FieldNavLink({
                         </span>
                     )}
                 </span>
-            </span>
+            </MobileNavActiveMarker>
             <span className="max-w-full truncate">{tab.label}</span>
         </Link>
     );
@@ -131,7 +128,10 @@ export function FieldBottomNav({ permissions, badges }: FieldBottomNavProps) {
     return (
         <nav
             aria-label="Navigasi sales lapangan"
-            className="fixed right-0 bottom-0 left-0 z-50 border-t bg-background pb-[env(safe-area-inset-bottom)]"
+            className={cn(
+                NAV_CONTAINER_CLASS.work,
+                'pb-[env(safe-area-inset-bottom)]',
+            )}
         >
             <div
                 className="grid h-16"

@@ -1,13 +1,19 @@
 import React from 'react';
-import { ShoppingCart } from 'lucide-react';
 import { auth } from '@/auth';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
 import {
     MobilePortalBottomNav,
-    MobilePortalHeader,
     MobilePortalShell,
+    MobileWorkHeader,
 } from '@/components/mobile';
+import { buildMobileHeaderWho } from '@/components/mobile/mobile-header-date';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const PURCHASING_HEADER_TITLES = [
+    { prefix: '/purchasing/mobile', title: 'Hari ini', exact: true },
+    { prefix: '/purchasing/mobile/tasks', title: 'Tugas' },
+    { prefix: '/purchasing/mobile/insights', title: 'Insight' },
+];
 
 export default async function PurchasingMobileLayout({
     children,
@@ -22,14 +28,10 @@ export default async function PurchasingMobileLayout({
             contentId="purchasing-mobile-content"
             telemetryPortalId="purchasing"
             header={
-                <MobilePortalHeader
-                    title="Purchasing Mobile"
-                    icon={
-                        <ShoppingCart
-                            aria-hidden="true"
-                            className="h-5 w-5 text-blue-600 dark:text-blue-400"
-                        />
-                    }
+                <MobileWorkHeader
+                    tone="decision"
+                    who={buildMobileHeaderWho('Purchasing', new Date())}
+                    titles={PURCHASING_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}

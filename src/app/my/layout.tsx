@@ -1,10 +1,31 @@
 import { getCompanyConfigAsync } from '@/lib/config/company';
 import { MyNav } from '@/components/employee/MyNav';
 import { EmployeeUsageTracker } from '@/components/analytics/employee-usage-tracker';
+import { MobileWorkHeader } from '@/components/mobile';
 import { getEmployeeSession } from '@/lib/auth/employee-session';
 import { headers } from 'next/headers';
 import { extractSubdomain } from '@/lib/core/subdomain';
 import type { CompanyConfig } from '@/lib/config/company';
+
+const MY_HEADER_TITLES = [
+    { prefix: '/my', title: 'Beranda', exact: true },
+    { prefix: '/my/absensi', title: 'Absen' },
+    { prefix: '/my/produksi', title: 'Hasil' },
+    { prefix: '/my/gaji', title: 'Gaji' },
+];
+
+function buildMyWho(name: string | undefined, tenantLabel: string): string {
+    const firstName = name?.trim().split(/\s+/)[0];
+    return firstName ? 'Karyawan · ' + firstName : tenantLabel;
+}
+
+function EmployeeAvatar({ name }: { name: string }) {
+    return (
+        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-bold text-white">
+            {name.slice(0, 1).toUpperCase()}
+        </div>
+    );
+}
 
 export default async function MyLayout({
     children,
@@ -31,36 +52,14 @@ export default async function MyLayout({
     return (
         <div className="min-h-dvh bg-muted/40 dark:bg-zinc-950 flex flex-col">
             {session && <EmployeeUsageTracker />}
-            <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b bg-white dark:bg-zinc-900 px-4 flex items-center justify-between sticky top-0 z-40">
-                <div className="flex items-center gap-2">
-                    <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-black text-sm">
-                        M
-                    </div>
-                    <div className="leading-tight">
-                        <div className="font-bold text-sm tracking-tight">
-                            MY • {tenantLabel}
-                        </div>
-                        <div className="text-xs text-muted-foreground -mt-0.5">
-                            {company?.name ?? 'Employee Portal'}
-                        </div>
-                    </div>
-                </div>
-                {session && (
-                    <div className="flex items-center gap-2">
-                        <div className="text-right hidden sm:block">
-                            <div className="text-xs font-semibold">
-                                {session.name}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                                {session.code}
-                            </div>
-                        </div>
-                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold">
-                            {session.name.slice(0, 1).toUpperCase()}
-                        </div>
-                    </div>
-                )}
-            </header>
+            <MobileWorkHeader
+                tone="work"
+                who={buildMyWho(session?.name, tenantLabel)}
+                titles={MY_HEADER_TITLES}
+                actions={
+                    session ? <EmployeeAvatar name={session.name} /> : undefined
+                }
+            />
 
             <div className="flex-1 max-w-5xl w-full mx-auto flex flex-col lg:flex-row">
                 {session && (

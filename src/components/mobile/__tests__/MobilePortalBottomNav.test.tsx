@@ -45,3 +45,17 @@ describe('mobile portal navigation without an Insight tab', () => {
         expect(paths.some((p) => p.startsWith(`/${portal}/mobile/`))).toBe(true);
     });
 });
+
+describe('decision navigation active marker', () => {
+    it.each(PORTALS)('%s marks only the current destination with aria-current and the gold bar', (portal) => {
+        nav.pathname = `/${portal}/mobile`;
+        render(<MobilePortalBottomNav portal={portal} />);
+        const links = screen.getAllByRole('link');
+        const currentLinks = links.filter((link) => link.getAttribute('aria-current') === 'page');
+        expect(currentLinks).toHaveLength(1);
+        for (const link of links) {
+            const hasGoldBar = link.querySelector('span.bg-brand-gold-light') !== null;
+            expect(hasGoldBar).toBe(link === currentLinks[0]);
+        }
+    });
+});

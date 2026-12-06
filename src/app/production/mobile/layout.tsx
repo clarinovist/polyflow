@@ -1,15 +1,26 @@
 import React from 'react';
 import { auth } from '@/auth';
 import Link from 'next/link';
-import { ClipboardCheck, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
 import { isMobileSupervisorOperator } from '@/lib/mobile/mobile-access-policy';
 import {
     MobilePortalBottomNav,
-    MobilePortalHeader,
     MobilePortalShell,
+    MobileWorkHeader,
 } from '@/components/mobile';
+import { buildMobileHeaderWho } from '@/components/mobile/mobile-header-date';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const PRODUCTION_HEADER_TITLES = [
+    { prefix: '/production/mobile', title: 'Hari ini', exact: true },
+    { prefix: '/production/mobile/tasks/new', title: 'Buat SPK' },
+    { prefix: '/production/mobile/tasks', title: 'SPK' },
+    { prefix: '/production/mobile/attendance', title: 'Absensi' },
+    { prefix: '/production/mobile/maintenance', title: 'Maintenance' },
+    { prefix: '/production/mobile/material-orders', title: 'Permintaan bahan' },
+    { prefix: '/production/mobile/insights', title: 'Insight' },
+];
 
 export default async function ProductionMobileLayout({
     children,
@@ -22,30 +33,23 @@ export default async function ProductionMobileLayout({
         | { role?: string; roles?: string[]; isSuperAdmin?: boolean }
         | undefined;
     const canOperate = isMobileSupervisorOperator(user);
+    const roleLabel = canOperate ? 'Supervisor produksi' : 'Kepala pabrik';
 
     return (
         <MobilePortalShell
             contentId="production-mobile-content"
             telemetryPortalId="production-supervisor"
             header={
-                <MobilePortalHeader
-                    title={
-                        canOperate
-                            ? 'Supervisor Produksi'
-                            : 'Monitor Kepala Pabrik'
-                    }
-                    icon={
-                        <ClipboardCheck
-                            aria-hidden="true"
-                            className="h-5 w-5 text-indigo-600 dark:text-indigo-400"
-                        />
-                    }
+                <MobileWorkHeader
+                    tone="decision"
+                    who={buildMobileHeaderWho(roleLabel, new Date())}
+                    titles={PRODUCTION_HEADER_TITLES}
                     actions={
                         <>
                             {canOperate && (
                                 <Link
                                     href="/production/mobile/tasks/new"
-                                    className="inline-flex min-h-11 items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-full bg-brand-teal px-3 py-1 text-xs font-semibold text-white hover:bg-brand-teal/90"
                                 >
                                     <Plus
                                         aria-hidden="true"

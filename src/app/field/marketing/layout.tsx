@@ -5,6 +5,7 @@ import { MarketingBottomNav } from '@/components/field/MarketingBottomNav';
 import { FieldMobileFrame } from '@/components/field/FieldMobileFrame';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
 import { MobilePortalShell, MobileWorkHeader } from '@/components/mobile';
+import { buildMobileHeaderWho } from '@/components/mobile/mobile-header-date';
 import { isMobileUserAgent } from '@/lib/mobile/mobile-access-policy';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
 
@@ -18,17 +19,6 @@ const MARKETING_HEADER_TITLES = [
     { prefix: '/field/marketing/reviews', title: 'Antrean review' },
     { prefix: '/field/marketing/insights', title: 'Insight' },
 ];
-
-const marketingDateFormatter = new Intl.DateTimeFormat('id-ID', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'Asia/Jakarta',
-});
-
-function buildMarketingWho(now: Date): string {
-    return `Marketing · ${marketingDateFormatter.format(now)}`;
-}
 
 export default async function MarketingMobileLayout({
     children,
@@ -47,7 +37,7 @@ export default async function MarketingMobileLayout({
             header={
                 <MobileWorkHeader
                     tone="decision"
-                    who={buildMarketingWho(new Date())}
+                    who={buildMobileHeaderWho('Marketing', new Date())}
                     titles={MARKETING_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer

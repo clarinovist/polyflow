@@ -1,8 +1,20 @@
 import { WarehouseBottomNav } from '@/components/warehouse/mobile/WarehouseBottomNav';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
-import { MobilePortalHeader, MobilePortalShell } from '@/components/mobile';
+import { MobilePortalShell, MobileWorkHeader } from '@/components/mobile';
 import { auth } from '@/auth';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const WAREHOUSE_HEADER_TITLES = [
+    { prefix: '/warehouse/mobile', title: 'Tugas hari ini', exact: true },
+    { prefix: '/warehouse/mobile/outgoing', title: 'Muat barang' },
+    { prefix: '/warehouse/mobile/incoming', title: 'Terima barang' },
+    { prefix: '/warehouse/mobile/opname', title: 'Opname' },
+];
+
+function buildWarehouseWho(name: string | null | undefined): string {
+    const firstName = name?.trim().split(/\s+/)[0];
+    return firstName ? 'Gudang · ' + firstName : 'Gudang';
+}
 
 export default async function WarehouseMobileLayout({
     children,
@@ -19,9 +31,11 @@ export default async function WarehouseMobileLayout({
             className="bg-background dark:bg-background"
             mainClassName="px-0 py-0"
             header={
-                <MobilePortalHeader
+                <MobileWorkHeader
+                    tone="work"
+                    who={buildWarehouseWho(session?.user?.name)}
+                    titles={WAREHOUSE_HEADER_TITLES}
                     actions={<MobileAccountMenuServer user={session?.user} />}
-                    className="border-border bg-background/95 dark:border-border dark:bg-background/95"
                 />
             }
             bottomNavigation={<WarehouseBottomNav />}

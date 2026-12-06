@@ -4,6 +4,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ChartNoAxesCombined, ClipboardCheck, Home, Users } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
+import { MobileNavActiveMarker } from '@/components/mobile/MobileNavActiveMarker';
+import {
+    NAV_CONTAINER_CLASS,
+    mobileNavLinkClass,
+} from '@/components/mobile/mobile-nav-styles';
+
+const TOUCH_TARGET_CLASS = 'min-h-[60px]';
 
 const tabs = [
     { href: '/field/marketing', label: 'Hari Ini', icon: Home },
@@ -26,7 +33,10 @@ export function MarketingBottomNav() {
     return (
         <nav
             aria-label="Navigasi marketing supervisor"
-            className="fixed right-0 bottom-0 left-0 z-50 border-t-0 bg-brand-navy-deep pb-[env(safe-area-inset-bottom)]"
+            className={cn(
+                NAV_CONTAINER_CLASS.decision,
+                'pb-[env(safe-area-inset-bottom)]',
+            )}
         >
             <div className="grid h-16 grid-cols-4">
                 {tabs.map((tab) => {
@@ -34,29 +44,26 @@ export function MarketingBottomNav() {
                         tab.href === '/field/marketing'
                             ? pathname === tab.href
                             : pathname === tab.href ||
-                              pathname.startsWith(`${tab.href}/`);
+                              pathname.startsWith(tab.href + '/');
                     return (
                         <Link
                             key={tab.href}
                             href={tab.href}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                                'group relative flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium transition-colors',
-                                active
-                                    ? 'font-semibold text-white'
-                                    : 'text-white/60 active:text-white',
+                                mobileNavLinkClass('decision', active),
+                                TOUCH_TARGET_CLASS,
                             )}
                         >
-                            {active && (
-                                <span
+                            <MobileNavActiveMarker
+                                tone="decision"
+                                active={active}
+                            >
+                                <tab.icon
                                     aria-hidden="true"
-                                    className="absolute top-0 right-[30%] left-[30%] h-[3px] rounded-b bg-brand-gold-light"
+                                    className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
                                 />
-                            )}
-                            <tab.icon
-                                aria-hidden="true"
-                                className="h-5 w-5 transition-transform duration-150 ease-out group-active:scale-90"
-                            />
+                            </MobileNavActiveMarker>
                             <span className="max-w-full truncate">
                                 {tab.label}
                             </span>

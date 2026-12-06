@@ -1,13 +1,20 @@
 import React from 'react';
-import { Users } from 'lucide-react';
 import { auth } from '@/auth';
 import { MobileAccountMenuServer } from '@/components/layout/mobile-account-menu-server';
 import {
     MobilePortalBottomNav,
-    MobilePortalHeader,
     MobilePortalShell,
+    MobileWorkHeader,
 } from '@/components/mobile';
+import { buildMobileHeaderWho } from '@/components/mobile/mobile-header-date';
 import { requireMobilePortalPageAccess } from '@/lib/mobile/mobile-portal-page-access';
+
+const HRD_HEADER_TITLES = [
+    { prefix: '/hrd/mobile', title: 'Hari ini', exact: true },
+    { prefix: '/hrd/mobile/attendance', title: 'Absensi' },
+    { prefix: '/hrd/mobile/tasks', title: 'Cuti & Izin' },
+    { prefix: '/hrd/mobile/insights', title: 'Insight' },
+];
 
 export default async function HrdMobileLayout({
     children,
@@ -22,14 +29,10 @@ export default async function HrdMobileLayout({
             contentId="hrd-mobile-content"
             telemetryPortalId="hrd-supervisor"
             header={
-                <MobilePortalHeader
-                    title="HRD Mobile"
-                    icon={
-                        <Users
-                            aria-hidden="true"
-                            className="h-5 w-5 text-violet-600 dark:text-violet-400"
-                        />
-                    }
+                <MobileWorkHeader
+                    tone="decision"
+                    who={buildMobileHeaderWho('HRD', new Date())}
+                    titles={HRD_HEADER_TITLES}
                     actions={
                         <MobileAccountMenuServer
                             user={session?.user}
