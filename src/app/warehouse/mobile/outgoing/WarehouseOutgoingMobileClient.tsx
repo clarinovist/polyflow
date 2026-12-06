@@ -3,7 +3,16 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Clock, Package, ArrowRight, CheckCircle, Lock, Search, RefreshCw, Zap } from 'lucide-react';
+import {
+    Clock,
+    Package,
+    ArrowRight,
+    CheckCircle,
+    Lock,
+    Search,
+    RefreshCw,
+    Zap,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -23,7 +32,9 @@ type Order = {
 export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
     const router = useRouter();
     const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'LOADING' | 'VERIFIED'>('ALL');
+    const [statusFilter, setStatusFilter] = useState<
+        'ALL' | 'PENDING' | 'LOADING' | 'VERIFIED'
+    >('ALL');
     const [isRefreshing, setIsRefreshing] = useState(false);
 
     const handleRefresh = () => {
@@ -34,8 +45,13 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
 
     const filteredOrders = orders.filter((order) => {
         const isVerified = order.loadVerifiedAt != null;
-        if (statusFilter === 'PENDING' && order.status !== 'PENDING') return false;
-        if (statusFilter === 'LOADING' && (order.status !== 'LOADING' || isVerified)) return false;
+        if (statusFilter === 'PENDING' && order.status !== 'PENDING')
+            return false;
+        if (
+            statusFilter === 'LOADING' &&
+            (order.status !== 'LOADING' || isVerified)
+        )
+            return false;
         if (statusFilter === 'VERIFIED' && !isVerified) return false;
 
         if (!search.trim()) return true;
@@ -52,7 +68,7 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <h1 className="text-xl font-bold">Antrian Muat</h1>
+                    <h1 className="text-lg font-semibold">Antrian Muat</h1>
                     <p className="text-sm text-muted-foreground">
                         {orders.length} surat jalan menunggu
                     </p>
@@ -60,26 +76,27 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
                 <div className="flex gap-2">
                     <Button
                         variant="outline"
-                        size="sm"
-                        className="h-9 text-xs border-amber-500/30 text-amber-700"
-                        asChild
-                    >
-                        <Link href="/warehouse/mobile/outgoing/walk-in">
-                            <Zap className="h-3.5 w-3.5 mr-1" />
-                            Pesanan Dadakan
-                        </Link>
-                    </Button>
-                    <Button
-                        variant="outline"
                         size="icon"
-                        className="h-9 w-9 shrink-0"
+                        className="h-11 w-11 shrink-0"
                         onClick={handleRefresh}
                         disabled={isRefreshing}
                     >
-                        <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                        <RefreshCw
+                            className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
+                        />
                     </Button>
                 </div>
             </div>
+
+            <Button
+                asChild
+                className="min-h-14 w-full bg-brand-teal text-base text-white hover:bg-brand-teal/90"
+            >
+                <Link href="/warehouse/mobile/outgoing/walk-in">
+                    <Zap className="mr-2 h-4 w-4" />
+                    Pesanan Dadakan
+                </Link>
+            </Button>
 
             {/* Search & Filter */}
             <div className="space-y-2">
@@ -96,34 +113,50 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
                     <Button
                         variant={statusFilter === 'ALL' ? 'default' : 'outline'}
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('ALL')}
                     >
                         Semua ({orders.length})
                     </Button>
                     <Button
-                        variant={statusFilter === 'PENDING' ? 'default' : 'outline'}
+                        variant={
+                            statusFilter === 'PENDING' ? 'default' : 'outline'
+                        }
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('PENDING')}
                     >
-                        Pending ({orders.filter((o) => o.status === 'PENDING').length})
+                        Pending (
+                        {orders.filter((o) => o.status === 'PENDING').length})
                     </Button>
                     <Button
-                        variant={statusFilter === 'LOADING' ? 'default' : 'outline'}
+                        variant={
+                            statusFilter === 'LOADING' ? 'default' : 'outline'
+                        }
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('LOADING')}
                     >
-                        Muat ({orders.filter((o) => o.status === 'LOADING' && o.loadVerifiedAt == null).length})
+                        Muat (
+                        {
+                            orders.filter(
+                                (o) =>
+                                    o.status === 'LOADING' &&
+                                    o.loadVerifiedAt == null,
+                            ).length
+                        }
+                        )
                     </Button>
                     <Button
-                        variant={statusFilter === 'VERIFIED' ? 'default' : 'outline'}
+                        variant={
+                            statusFilter === 'VERIFIED' ? 'default' : 'outline'
+                        }
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('VERIFIED')}
                     >
-                        Terkunci ({orders.filter((o) => o.loadVerifiedAt != null).length})
+                        Terkunci (
+                        {orders.filter((o) => o.loadVerifiedAt != null).length})
                     </Button>
                 </div>
             </div>
@@ -132,7 +165,9 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
                 <div className="text-center py-12">
                     <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground opacity-50" />
                     <p className="text-sm text-muted-foreground">
-                        {search ? 'Tidak ada antrian yang cocok dengan pencarian' : 'Tidak ada antrian muat saat ini'}
+                        {search
+                            ? 'Tidak ada antrian yang cocok dengan pencarian'
+                            : 'Tidak ada antrian muat saat ini'}
                     </p>
                 </div>
             ) : (
@@ -149,26 +184,26 @@ export function WarehouseOutgoingMobileClient({ orders }: { orders: Order[] }) {
                             <Link
                                 key={order.id}
                                 href={`/warehouse/mobile/outgoing/${order.id}`}
-                                className="block p-4 border rounded-xl bg-card active:scale-[0.98] transition-all"
+                                className="block min-h-[76px] rounded-2xl border bg-card p-4 transition-all active:scale-[0.98]"
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-2 mb-1">
-                                            <p className="text-sm font-semibold truncate">
+                                            <p className="font-mono text-sm font-semibold truncate">
                                                 {order.orderNumber}
                                             </p>
                                             {isVerified ? (
                                                 <Badge
                                                     variant="secondary"
-                                                    className="text-xs shrink-0 bg-green-100 text-green-800"
+                                                    className="text-xs shrink-0 border-transparent bg-kiosk-go-soft text-kiosk-go-ink"
                                                 >
                                                     <Lock className="h-2.5 w-2.5 mr-0.5" />
                                                     Terkunci
                                                 </Badge>
                                             ) : order.status === 'LOADING' ? (
                                                 <Badge
-                                                    variant="default"
-                                                    className="text-xs shrink-0"
+                                                    variant="secondary"
+                                                    className="text-xs shrink-0 border-transparent bg-kiosk-warn-soft text-kiosk-warn-ink"
                                                 >
                                                     Loading
                                                 </Badge>

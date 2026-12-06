@@ -20,7 +20,10 @@ describe('WarehouseMobileHomeClient', () => {
         expect(screen.getByText('fresh:2026-10-10T03:00:00Z')).toBeTruthy();
         for (const label of ['DO Dikirim Hari Ini','Penerimaan Selesai','Material Produksi Keluar','Antrean Material Produksi','Menampilkan 1 dari 8 DO loading.']) expect(screen.getByText(label)).toBeTruthy();
         expect(screen.getByRole('link',{name:/DO-001/}).getAttribute('href')).toBe('/warehouse/mobile/outgoing/do-1');
-        for (const link of screen.getAllByRole('link')) { expect(link.getAttribute('href')).toMatch(/^\/warehouse\/mobile/); expect(link.className).toContain('min-h-11'); }
+        expect(screen.getByRole('link',{name:/Terima barang/}).getAttribute('href')).toBe('/warehouse/mobile/incoming');
+        expect(screen.getByRole('link',{name:/Muat surat jalan/}).getAttribute('href')).toBe('/warehouse/mobile/outgoing');
+        expect(screen.getByRole('link',{name:/Hitung stok/}).getAttribute('href')).toBe('/warehouse/mobile/opname');
+        for (const link of screen.getAllByRole('link')) { expect(link.getAttribute('href')).toMatch(/^\/warehouse\/mobile/); expect(link.className).toMatch(/min-h-(11|\[76px\])/); }
         expect(screen.queryByText(/Rp|valuasi|akurasi|SLA/i)).toBeNull();
     });
     it('renders independent unavailable facts without zero', () => {
@@ -47,7 +50,8 @@ describe('WarehouseMobileHomeClient', () => {
     it('renders zero/empty as available and hides uncovered domains', () => {
         render(<WarehouseMobileHomeClient data={{...data,loads:a({loading:0,pending:0}),receiving:{status:'HIDDEN',data:null},materialQueue:a({count:0}),todayShipped:a({count:0}),todayReceived:{status:'HIDDEN',data:null},todayMaterialIssues:a({count:0}),loadingAttention:a({total:0,returned:0,items:[]}),openOpname:{status:'HIDDEN',data:null},links:{outgoing:'/warehouse/mobile/outgoing',incoming:null,opname:null}}} />);
         expect(screen.getByText('Tidak ada DO loading yang menunggu verifikasi.')).toBeTruthy();
-        expect(screen.queryByText('Perlu Diterima')).toBeNull();
+        expect(screen.queryByText('Terima barang')).toBeNull();
+        expect(screen.queryByText('Hitung stok')).toBeNull();
         expect(screen.queryByText('Opname Aktif')).toBeNull();
         expect(screen.queryByText(/tidak tersedia/)).toBeNull();
     });

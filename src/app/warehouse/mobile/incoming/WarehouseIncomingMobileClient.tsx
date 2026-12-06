@@ -51,6 +51,11 @@ type TodayGR = {
     } | null;
 };
 
+const PO_STATUS_LABEL: Record<string, string> = {
+    SENT: 'Dikirim',
+    PARTIAL_RECEIVED: 'Sebagian',
+};
+
 export function WarehouseIncomingMobileClient({
     receivablePOs,
     todayReceipts,
@@ -60,7 +65,9 @@ export function WarehouseIncomingMobileClient({
 }) {
     const router = useRouter();
     const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState<'ALL' | 'PARTIAL' | 'SENT'>('ALL');
+    const [statusFilter, setStatusFilter] = useState<
+        'ALL' | 'PARTIAL' | 'SENT'
+    >('ALL');
     const [isRefreshing, setIsRefreshing] = useState(false);
 
     const handleRefresh = () => {
@@ -70,7 +77,8 @@ export function WarehouseIncomingMobileClient({
     };
 
     const filteredPOs = receivablePOs.filter((po) => {
-        if (statusFilter === 'PARTIAL' && po.status !== 'PARTIAL_RECEIVED') return false;
+        if (statusFilter === 'PARTIAL' && po.status !== 'PARTIAL_RECEIVED')
+            return false;
         if (statusFilter === 'SENT' && po.status !== 'SENT') return false;
 
         if (!search.trim()) return true;
@@ -91,7 +99,7 @@ export function WarehouseIncomingMobileClient({
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
                 <div>
-                    <h1 className="text-xl font-bold">Penerimaan Barang</h1>
+                    <h1 className="text-lg font-semibold">Penerimaan Barang</h1>
                     <p className="text-sm text-muted-foreground">
                         {receivablePOs.length} PO menunggu diterima
                     </p>
@@ -99,26 +107,27 @@ export function WarehouseIncomingMobileClient({
                 <div className="flex gap-2">
                     <Button
                         variant="outline"
-                        size="sm"
-                        className="h-9 text-xs border-amber-500/30 text-amber-700"
-                        asChild
-                    >
-                        <Link href="/warehouse/mobile/incoming/from-nota">
-                            <FileText className="h-3.5 w-3.5 mr-1" />
-                            Terima dari Nota
-                        </Link>
-                    </Button>
-                    <Button
-                        variant="outline"
                         size="icon"
-                        className="h-9 w-9 shrink-0"
+                        className="h-11 w-11 shrink-0"
                         onClick={handleRefresh}
                         disabled={isRefreshing}
                     >
-                        <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                        <RefreshCw
+                            className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`}
+                        />
                     </Button>
                 </div>
             </div>
+
+            <Button
+                asChild
+                className="min-h-14 w-full bg-brand-teal text-base text-white hover:bg-brand-teal/90"
+            >
+                <Link href="/warehouse/mobile/incoming/from-nota">
+                    <FileText className="mr-2 h-4 w-4" />
+                    Terima dari Nota
+                </Link>
+            </Button>
 
             {/* Search & Filters */}
             <div className="space-y-2">
@@ -135,26 +144,41 @@ export function WarehouseIncomingMobileClient({
                     <Button
                         variant={statusFilter === 'ALL' ? 'default' : 'outline'}
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('ALL')}
                     >
                         Semua ({receivablePOs.length})
                     </Button>
                     <Button
-                        variant={statusFilter === 'SENT' ? 'default' : 'outline'}
+                        variant={
+                            statusFilter === 'SENT' ? 'default' : 'outline'
+                        }
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('SENT')}
                     >
-                        Menunggu ({receivablePOs.filter((p) => p.status === 'SENT').length})
+                        Menunggu (
+                        {
+                            receivablePOs.filter((p) => p.status === 'SENT')
+                                .length
+                        }
+                        )
                     </Button>
                     <Button
-                        variant={statusFilter === 'PARTIAL' ? 'default' : 'outline'}
+                        variant={
+                            statusFilter === 'PARTIAL' ? 'default' : 'outline'
+                        }
                         size="sm"
-                        className="h-7 text-xs px-2.5"
+                        className="h-9 text-xs px-3"
                         onClick={() => setStatusFilter('PARTIAL')}
                     >
-                        Parsial ({receivablePOs.filter((p) => p.status === 'PARTIAL_RECEIVED').length})
+                        Parsial (
+                        {
+                            receivablePOs.filter(
+                                (p) => p.status === 'PARTIAL_RECEIVED',
+                            ).length
+                        }
+                        )
                     </Button>
                 </div>
             </div>
@@ -162,15 +186,17 @@ export function WarehouseIncomingMobileClient({
             {/* Today Receipts */}
             {todayReceipts.length > 0 && !search && (
                 <div className="space-y-2">
-                    <h2 className="text-sm font-semibold">Diterima Hari Ini</h2>
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Diterima Hari Ini
+                    </h2>
                     <div className="space-y-2">
                         {todayReceipts.map((gr) => (
                             <div
                                 key={gr.id}
-                                className="p-3 border rounded-xl bg-emerald-50 dark:bg-emerald-950/20"
+                                className="rounded-2xl border bg-kiosk-go-soft p-3"
                             >
                                 <div className="flex items-center gap-2 mb-1">
-                                    <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+                                    <CheckCircle className="h-4 w-4 shrink-0 text-kiosk-go-ink" />
                                     <p className="text-sm font-medium truncate">
                                         {gr.receiptNumber}
                                     </p>
@@ -187,14 +213,16 @@ export function WarehouseIncomingMobileClient({
 
             {/* Receivable POs */}
             <div className="space-y-2">
-                <h2 className="text-sm font-semibold">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                     Perlu Diterima ({filteredPOs.length})
                 </h2>
                 {filteredPOs.length === 0 ? (
                     <div className="text-center py-12">
                         <Package className="h-12 w-12 mx-auto mb-3 text-muted-foreground opacity-50" />
                         <p className="text-sm text-muted-foreground">
-                            {search ? 'Tidak ada PO yang cocok dengan pencarian' : 'Tidak ada PO yang perlu diterima'}
+                            {search
+                                ? 'Tidak ada PO yang cocok dengan pencarian'
+                                : 'Tidak ada PO yang perlu diterima'}
                         </p>
                     </div>
                 ) : (
@@ -209,18 +237,19 @@ export function WarehouseIncomingMobileClient({
                                 <Link
                                     key={po.id}
                                     href={`/warehouse/mobile/incoming/${po.id}`}
-                                    className="block p-4 border rounded-xl bg-card active:scale-[0.98] transition-all"
+                                    className="block min-h-[76px] rounded-2xl border bg-card p-4 transition-all active:scale-[0.98]"
                                 >
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-1.5">
-                                                <p className="text-sm font-semibold truncate">
+                                                <p className="font-mono text-sm font-semibold truncate">
                                                     {po.orderNumber}
                                                 </p>
-                                                {po.entrySource === 'WALK_IN_RECEIPT' && (
+                                                {po.entrySource ===
+                                                    'WALK_IN_RECEIPT' && (
                                                     <Badge
                                                         variant="outline"
-                                                        className="text-xs shrink-0 border-amber-500/30 text-amber-700 bg-amber-500/10"
+                                                        className="text-xs shrink-0 border-transparent bg-kiosk-warn-soft text-kiosk-warn-ink"
                                                     >
                                                         Dari Nota
                                                     </Badge>
@@ -237,6 +266,11 @@ export function WarehouseIncomingMobileClient({
                                     </div>
 
                                     <div className="flex items-center gap-3 mt-2 pt-2 border-t text-xs text-muted-foreground">
+                                        {PO_STATUS_LABEL[po.status] && (
+                                            <span className="rounded-full bg-kiosk-info-soft px-2 py-0.5 font-semibold text-kiosk-info">
+                                                {PO_STATUS_LABEL[po.status]}
+                                            </span>
+                                        )}
                                         <div className="flex items-center gap-1">
                                             <Package className="h-3 w-3" />
                                             {receivedItems}/{totalItems} item
