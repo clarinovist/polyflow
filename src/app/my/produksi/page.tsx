@@ -4,6 +4,9 @@ import { getMyProductions, getMyWeeklyPayroll } from '@/actions/employee/self';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatQuantity } from '@/lib/utils/utils';
 
+const SECTION_HEADING_CLASS =
+    'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
+
 function fmtIdr(n: number) {
     return new Intl.NumberFormat('id-ID', {
         style: 'currency',
@@ -43,38 +46,36 @@ export default async function MyProduksiPage({
 
     return (
         <div className="space-y-4">
-            <div className="flex justify-between items-end">
-                <h1 className="text-lg font-black tracking-tight">
-                    Hasil Produksi Saya
-                </h1>
-                <div className="text-xs text-muted-foreground">
-                    30 hari terakhir
-                </div>
-            </div>
+            <h1 className="sr-only">Hasil Produksi Saya</h1>
+            <p className="text-xs text-muted-foreground">30 hari terakhir</p>
 
             <div className="grid grid-cols-3 gap-2">
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Total Laporan
                         </div>
-                        <div className="font-black">{prods.length}</div>
+                        <div className="font-mono text-lg font-black tabular-nums">
+                            {prods.length}
+                        </div>
                     </CardContent>
                 </Card>
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Total Kg
                         </div>
-                        <div className="font-black">{totalKg.toFixed(1)}</div>
+                        <div className="font-mono text-lg font-black tabular-nums">
+                            {totalKg.toFixed(1)}
+                        </div>
                     </CardContent>
                 </Card>
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Borongan
                         </div>
-                        <div className="font-black text-emerald-600">
+                        <div className="font-mono text-lg font-black tabular-nums text-kiosk-go-ink">
                             {fmtIdr(totalRp)}
                         </div>
                     </CardContent>
@@ -82,22 +83,22 @@ export default async function MyProduksiPage({
             </div>
 
             {weekly && (
-                <Card className="bg-amber-50 border-amber-200">
-                    <CardContent className="p-3 text-xs flex justify-between">
+                <Card className="rounded-2xl border-kiosk-info/30 bg-kiosk-info-soft">
+                    <CardContent className="flex justify-between p-3 text-xs">
                         <span>
                             Progress minggu ini: {weekly.daysWorked ?? 0} hari •{' '}
                             {weekly.totalKgPaid ?? 0} Kg
                         </span>
-                        <span className="font-bold">
+                        <span className="font-mono font-bold tabular-nums">
                             {fmtIdr(weekly.totalPieceEarnings ?? 0)}
                         </span>
                     </CardContent>
                 </Card>
             )}
 
-            <Card>
+            <Card className="rounded-2xl">
                 <CardHeader className="pb-2">
-                    <CardTitle className="text-xs">
+                    <CardTitle className={SECTION_HEADING_CLASS}>
                         Riwayat Input (My Input = My Gaji)
                     </CardTitle>
                 </CardHeader>
@@ -128,11 +129,11 @@ export default async function MyProduksiPage({
                                         </div>
                                     </div>
                                     <div className="text-right ml-3 shrink-0">
-                                        <div className="text-xs font-bold">
+                                        <div className="font-mono text-xs font-bold tabular-nums">
                                             {formatQuantity(p.quantity)} Kg
                                         </div>
                                         {p.pieceEarnings != null && (
-                                            <div className="text-xs text-emerald-600">
+                                            <div className="font-mono text-xs tabular-nums text-kiosk-go-ink">
                                                 {fmtIdr(p.pieceEarnings)}
                                             </div>
                                         )}
@@ -144,9 +145,9 @@ export default async function MyProduksiPage({
                 </CardContent>
             </Card>
 
-            <div className="text-xs text-muted-foreground bg-muted/40 rounded-xl p-3">
+            <div className="rounded-2xl bg-muted/40 p-3 text-xs text-muted-foreground">
                 💡 Tips: Setiap input produksi di kiosk akan langsung menambah
-                estimasi gaji minggu ini. Pastikan operator & helper terisi
+                estimasi gaji minggu ini. Pastikan operator &amp; helper terisi
                 benar supaya upah terbagi sesuai.
             </div>
         </div>

@@ -1,5 +1,5 @@
 import { HrdAttendanceOverview } from '@/components/hrd/dashboard/HrdAttendanceOverview';
-import { MobileSectionHeader } from '@/components/mobile';
+import { ProductionSectionHeading } from './production-home-parts';
 
 interface Props {
     /** Kepala Pabrik (audience EXECUTIVE) atau Admin; supervisor tidak. */
@@ -10,8 +10,8 @@ interface Props {
 export function ExecutiveAttendanceSection({ isVisible }: Props) {
     if (!isVisible) return null;
     return (
-        <section className="space-y-2" aria-label="Kehadiran tim">
-            <MobileSectionHeader title="Kehadiran Tim" />
+        <section className="space-y-3" aria-label="Kehadiran tim">
+            <ProductionSectionHeading>Kehadiran Tim</ProductionSectionHeading>
             <HrdAttendanceOverview showRecapLink={false} />
         </section>
     );

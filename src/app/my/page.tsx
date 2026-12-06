@@ -13,6 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import Link from 'next/link';
 import { Wallet, Factory, Calendar, AlertTriangle } from 'lucide-react';
 import { formatQuantity } from '@/lib/utils/utils';
+import { MyLogoutButton } from '@/components/employee/MyNav';
+
+const SECTION_HEADING_CLASS =
+    'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
 
 function fmtIdr(n: number) {
     return new Intl.NumberFormat('id-ID', {
@@ -68,46 +72,46 @@ export default async function MyHomePage() {
 
     return (
         <div className="space-y-4">
-            <div className="rounded-2xl bg-gradient-to-br from-primary to-primary/70 text-primary-foreground p-5 shadow-sm">
-                <div className="text-xs opacity-80">{todayStr}</div>
-                <div className="text-xl font-black mt-1">
+            <section className="rounded-2xl border bg-card p-4 shadow-sm">
+                <div className="text-xs text-muted-foreground">{todayStr}</div>
+                <h1 className="mt-1 text-base font-semibold">
                     Halo, {session.name} 👋
-                </div>
-                <div className="text-xs opacity-90 mt-1">
-                    Performa & gaji kamu update real-time dari kiosk.
+                </h1>
+                <div className="mt-1 text-xs text-muted-foreground">
+                    Performa &amp; gaji kamu update real-time dari kiosk.
                 </div>
                 {weekly && (
                     <div className="mt-4 grid grid-cols-2 gap-3">
-                        <div className="bg-white/15 backdrop-blur rounded-xl p-3">
-                            <div className="text-xs opacity-80 uppercase tracking-wider">
+                        <div className="rounded-xl bg-muted/50 p-3">
+                            <div className={SECTION_HEADING_CLASS}>
                                 Estimasi Minggu Ini
                             </div>
-                            <div className="text-lg font-black mt-1">
+                            <div className="mt-1 font-mono text-lg font-black tabular-nums">
                                 {fmtIdr(
                                     weekly.netPay ?? weekly.totalEarnings ?? 0,
                                 )}
                             </div>
-                            <div className="text-xs mt-1 opacity-80">
+                            <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
                                 {weekly.daysWorked ?? 0} hari • {totalKgWeek} Kg
                             </div>
                         </div>
-                        <div className="bg-white/15 backdrop-blur rounded-xl p-3">
-                            <div className="text-xs opacity-80 uppercase tracking-wider">
+                        <div className="rounded-xl bg-muted/50 p-3">
+                            <div className={SECTION_HEADING_CLASS}>
                                 Kehadiran Bulan
                             </div>
-                            <div className="text-lg font-black mt-1">
+                            <div className="mt-1 font-mono text-lg font-black tabular-nums">
                                 {hadirBulanIni} hari
                             </div>
-                            <div className="text-xs mt-1 opacity-80">
+                            <div className="mt-1 text-xs text-muted-foreground">
                                 {empFull?.payType ?? ''} • {empFull?.role ?? ''}
                             </div>
                         </div>
                     </div>
                 )}
-            </div>
+            </section>
 
             {!empFull?.phone && (
-                <div className="flex gap-2 text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3">
+                <div className="flex gap-2 rounded-2xl border border-kiosk-warn bg-kiosk-warn-soft p-3 text-xs text-kiosk-warn-ink">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
                     No HP belum diisi. Hubungi HRD supaya bisa login pakai No
                     HP.
@@ -116,7 +120,7 @@ export default async function MyHomePage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Link href="/my/gaji">
-                    <Card className="hover:shadow-md transition-shadow h-full">
+                    <Card className="h-full rounded-2xl transition-shadow hover:shadow-md">
                         <CardHeader className="pb-2">
                             <CardTitle className="text-sm flex items-center gap-2">
                                 <Wallet className="h-4 w-4" /> Gaji Saya
@@ -127,7 +131,7 @@ export default async function MyHomePage() {
                                 Estimasi, potongan BPJS, kasbon, slip.
                             </div>
                             {weekly && (
-                                <div className="mt-2 text-sm font-bold">
+                                <div className="mt-2 font-mono text-sm font-bold tabular-nums">
                                     {fmtIdr(
                                         weekly.netPay ??
                                             weekly.totalEarnings ??
@@ -139,7 +143,7 @@ export default async function MyHomePage() {
                     </Card>
                 </Link>
                 <Link href="/my/produksi">
-                    <Card className="hover:shadow-md transition-shadow h-full">
+                    <Card className="h-full rounded-2xl transition-shadow hover:shadow-md">
                         <CardHeader className="pb-2">
                             <CardTitle className="text-sm flex items-center gap-2">
                                 <Factory className="h-4 w-4" /> Hasil Saya
@@ -147,16 +151,16 @@ export default async function MyHomePage() {
                         </CardHeader>
                         <CardContent>
                             <div className="text-xs text-muted-foreground">
-                                Output borongan & harian.
+                                Output borongan &amp; harian.
                             </div>
-                            <div className="mt-2 text-sm font-bold">
+                            <div className="mt-2 font-mono text-sm font-bold tabular-nums">
                                 {prods.length} laporan (30 hari)
                             </div>
                         </CardContent>
                     </Card>
                 </Link>
                 <Link href="/my/absensi">
-                    <Card className="hover:shadow-md transition-shadow h-full">
+                    <Card className="h-full rounded-2xl transition-shadow hover:shadow-md">
                         <CardHeader className="pb-2">
                             <CardTitle className="text-sm flex items-center gap-2">
                                 <Calendar className="h-4 w-4" /> Absensi
@@ -166,7 +170,7 @@ export default async function MyHomePage() {
                             <div className="text-xs text-muted-foreground">
                                 Hadir, izin, alfa bulan ini.
                             </div>
-                            <div className="mt-2 text-sm font-bold">
+                            <div className="mt-2 font-mono text-sm font-bold tabular-nums">
                                 {hadirBulanIni} hari hadir
                             </div>
                         </CardContent>
@@ -175,11 +179,11 @@ export default async function MyHomePage() {
             </div>
 
             <div className="space-y-2">
-                <h3 className="text-sm font-bold tracking-tight">
+                <h2 className={SECTION_HEADING_CLASS}>
                     Produksi Terbaru (My Input → Gaji)
-                </h3>
+                </h2>
                 {prods.length === 0 ? (
-                    <Card>
+                    <Card className="rounded-2xl">
                         <CardContent className="py-6 text-xs text-muted-foreground text-center">
                             Belum ada input 30 hari terakhir. Yuk input di kiosk
                             — gaji naik tiap input.
@@ -188,7 +192,7 @@ export default async function MyHomePage() {
                 ) : (
                     <div className="space-y-2">
                         {prods.slice(0, 5).map((p) => (
-                            <Card key={p.id} className="py-0">
+                            <Card key={p.id} className="rounded-2xl py-0">
                                 <CardContent className="p-3 flex justify-between items-center">
                                     <div>
                                         <div className="text-xs font-semibold">
@@ -202,11 +206,11 @@ export default async function MyHomePage() {
                                         </div>
                                     </div>
                                     <div className="text-right">
-                                        <div className="text-xs font-bold">
+                                        <div className="font-mono text-xs font-bold tabular-nums">
                                             {formatQuantity(p.quantity)} Kg
                                         </div>
                                         {p.pieceEarnings != null && (
-                                            <div className="text-xs text-emerald-600">
+                                            <div className="font-mono text-xs tabular-nums text-kiosk-go-ink">
                                                 {fmtIdr(p.pieceEarnings)}
                                             </div>
                                         )}
@@ -216,7 +220,7 @@ export default async function MyHomePage() {
                         ))}
                         <Link
                             href="/my/produksi"
-                            className="text-xs text-primary font-semibold"
+                            className="inline-block py-2 text-xs font-semibold text-brand-teal dark:text-brand-teal-light"
                         >
                             Lihat semua →
                         </Link>
@@ -226,9 +230,9 @@ export default async function MyHomePage() {
 
             {finance && (
                 <div className="grid grid-cols-2 gap-3">
-                    <Card>
+                    <Card className="rounded-2xl">
                         <CardHeader className="pb-2">
-                            <CardTitle className="text-xs">
+                            <CardTitle className={SECTION_HEADING_CLASS}>
                                 Sisa Kasbon
                             </CardTitle>
                         </CardHeader>
@@ -241,7 +245,7 @@ export default async function MyHomePage() {
                                             className="flex justify-between text-xs"
                                         >
                                             <span>{l.loanNumber}</span>
-                                            <span className="font-bold">
+                                            <span className="font-mono font-bold tabular-nums">
                                                 {fmtIdr(l.remaining)}
                                             </span>
                                         </div>
@@ -254,10 +258,10 @@ export default async function MyHomePage() {
                             )}
                         </CardContent>
                     </Card>
-                    <Card>
+                    <Card className="rounded-2xl">
                         <CardHeader className="pb-2">
-                            <CardTitle className="text-xs">
-                                BPJS & Rekening
+                            <CardTitle className={SECTION_HEADING_CLASS}>
+                                BPJS &amp; Rekening
                             </CardTitle>
                         </CardHeader>
                         <CardContent className="text-xs space-y-1">
@@ -267,7 +271,10 @@ export default async function MyHomePage() {
                             </div>
                             {finance.bpjs?.deduction ? (
                                 <div>
-                                    Potongan: {fmtIdr(finance.bpjs.deduction)}
+                                    Potongan:{' '}
+                                    <span className="font-mono tabular-nums">
+                                        {fmtIdr(finance.bpjs.deduction)}
+                                    </span>
                                 </div>
                             ) : null}
                             {finance.salary?.bankName && (
@@ -280,6 +287,10 @@ export default async function MyHomePage() {
                     </Card>
                 </div>
             )}
+
+            <div className="lg:hidden">
+                <MyLogoutButton className="min-h-14 w-full justify-center rounded-xl border bg-card px-4 text-sm font-semibold text-foreground" />
+            </div>
         </div>
     );
 }

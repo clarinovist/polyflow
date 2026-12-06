@@ -160,7 +160,7 @@ describe('mobile read states', () => {
         render(await ProductionHome());
 
         expect(m.exec).toHaveBeenCalled();
-        expect(screen.getByText('+ Buat SPK Mendadak')).toBeTruthy();
+        expect(screen.getByText('Buat SPK mendadak')).toBeTruthy();
         expect(screen.getByText('PO Menunggu Terima')).toBeTruthy();
         expect(screen.getByRole('heading', { name: 'Kehadiran Tim' })).toBeTruthy();
         expect(screen.getByTestId('attendance-overview')).toBeTruthy();

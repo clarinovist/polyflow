@@ -27,6 +27,15 @@ function findHeaderProps(node: ReactNode): Record<string, unknown> | undefined {
     }
 }
 
+function findMainProps(node: ReactNode): { className?: string } | undefined {
+    for (const child of Children.toArray(node)) {
+        if (!isValidElement<{ children?: ReactNode; className?: string }>(child)) continue;
+        if (child.type === 'main') return child.props;
+        const nested = findMainProps(child.props.children);
+        if (nested) return nested;
+    }
+}
+
 beforeEach(() => {
     m.session.mockReset();
 });
@@ -41,6 +50,19 @@ describe('My employee layout header', () => {
         });
         expect(findHeaderProps(tree)?.titles).toEqual(
             expect.arrayContaining([{ prefix: '/my/gaji', title: 'Gaji' }]),
+        );
+    });
+
+    it('reserves room above the bottom nav below lg and drops that room from lg up', async () => {
+        m.session.mockResolvedValue({ name: 'Siti Contoh Lestari', code: 'EMP-001' });
+        const tree = await MyLayout({ children: <p>Konten</p> });
+        const classes = findMainProps(tree)?.className?.split(/\s+/) ?? [];
+        expect(classes).toEqual(
+            expect.arrayContaining([
+                'pb-[calc(5rem+env(safe-area-inset-bottom))]',
+                'sm:pb-[calc(5rem+env(safe-area-inset-bottom))]',
+                'lg:pb-6',
+            ]),
         );
     });
 

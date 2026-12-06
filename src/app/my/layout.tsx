@@ -67,7 +67,9 @@ export default async function MyLayout({
                         <MyNav />
                     </aside>
                 )}
-                <main className="flex-1 p-3 sm:p-4 lg:p-6">{children}</main>
+                <main className="flex-1 p-3 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:p-4 sm:pb-[calc(5rem+env(safe-area-inset-bottom))] lg:p-6 lg:pb-6">
+                    {children}
+                </main>
             </div>
         </div>
     );

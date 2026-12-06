@@ -75,7 +75,9 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
     }, [data]);
 
     if (!data) {
-        return <MobileReadError title="Rekap absensi produksi belum tersedia" />;
+        return (
+            <MobileReadError title="Rekap absensi produksi belum tersedia" />
+        );
     }
 
     return (
@@ -87,36 +89,39 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
                         <div className="text-xs text-muted-foreground">
                             Total Karyawan
                         </div>
-                        <div className="text-lg font-bold">{summary.total}</div>
-                    </div>
-                    <div className="rounded-lg bg-emerald-50 p-3 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800">
-                        <div className="text-xs text-emerald-700 dark:text-emerald-300">
-                            Hadir
+                        <div className="font-mono text-lg font-bold tabular-nums">
+                            {summary.total}
                         </div>
-                        <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300">
+                    </div>
+                    <div className="rounded-lg bg-kiosk-go-soft p-3 border">
+                        <div className="text-xs text-kiosk-go-ink">Hadir</div>
+                        <div className="font-mono text-lg font-bold tabular-nums text-kiosk-go-ink">
                             {summary.present}
                         </div>
                     </div>
-                    <div className="rounded-lg bg-red-50 p-3 border border-red-200 dark:bg-red-950/30 dark:border-red-800">
-                        <div className="text-xs text-red-700 dark:text-red-300">
+                    <div className="rounded-lg bg-kiosk-stop-soft p-3 border">
+                        <div className="text-xs text-kiosk-stop-ink">
                             Tidak Hadir
                         </div>
-                        <div className="text-lg font-bold text-red-700 dark:text-red-300">
+                        <div className="font-mono text-lg font-bold tabular-nums text-kiosk-stop-ink">
                             {summary.absent}
                         </div>
                     </div>
-                    <div className="rounded-lg bg-amber-50 p-3 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800">
-                        <div className="text-xs text-amber-700 dark:text-amber-300">
+                    <div className="rounded-lg bg-kiosk-warn-soft p-3 border">
+                        <div className="text-xs text-kiosk-warn-ink">
                             Cuti/Izin
                         </div>
-                        <div className="text-lg font-bold text-amber-700 dark:text-amber-300">
+                        <div className="font-mono text-lg font-bold tabular-nums text-kiosk-warn-ink">
                             {summary.leave}
                         </div>
                     </div>
                 </div>
             )}
 
-            <p className="text-sm text-muted-foreground">Belum tercatat: {data.noRecordCount}. Ini tidak berarti tidak hadir; shift mungkin belum dimulai. Ringkasan mengikuti filter.</p>
+            <p className="text-sm text-muted-foreground">
+                Belum tercatat: {data.noRecordCount}. Ini tidak berarti tidak
+                hadir; shift mungkin belum dimulai. Ringkasan mengikuti filter.
+            </p>
 
             {/* Filters */}
             <div className="rounded-lg bg-card p-3 border space-y-3 [&_input]:min-h-11 [&_select]:min-h-11 [&_button]:min-h-11">
@@ -205,7 +210,7 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
 
                 <button
                     onClick={applyFilters}
-                    className="w-full rounded-md bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                    className="w-full rounded-md bg-brand-teal py-2 text-sm font-semibold text-white hover:bg-brand-teal/90"
                 >
                     Terapkan Filter
                 </button>
@@ -230,7 +235,7 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
                                             {rec.employeeName}
                                         </span>
                                         {rec.isLate && (
-                                            <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-900/40 dark:text-red-300">
+                                            <span className="shrink-0 rounded bg-kiosk-stop-soft px-1.5 py-0.5 text-xs font-bold text-kiosk-stop-ink">
                                                 Terlambat
                                             </span>
                                         )}
@@ -245,11 +250,11 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
                                 <span
                                     className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
                                         rec.status === 'PRESENT'
-                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                                            ? 'bg-kiosk-go-soft text-kiosk-go-ink'
                                             : rec.status === 'ABSENT'
-                                              ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                                              ? 'bg-kiosk-stop-soft text-kiosk-stop-ink'
                                               : rec.status === 'ON_LEAVE'
-                                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'
+                                                ? 'bg-kiosk-warn-soft text-kiosk-warn-ink'
                                                 : 'bg-muted text-muted-foreground'
                                     }`}
                                 >
@@ -264,13 +269,17 @@ export function AttendanceClient({ initialData, initialFilters }: Props) {
                             </div>
                             <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
                                 <div>
-                                    <div className="text-muted-foreground">Masuk</div>
+                                    <div className="text-muted-foreground">
+                                        Masuk
+                                    </div>
                                     <div className="font-semibold">
                                         {fmtTime(rec.clockInAt)}
                                     </div>
                                 </div>
                                 <div>
-                                    <div className="text-muted-foreground">Pulang</div>
+                                    <div className="text-muted-foreground">
+                                        Pulang
+                                    </div>
                                     <div className="font-semibold">
                                         {fmtTime(rec.clockOutAt)}
                                     </div>

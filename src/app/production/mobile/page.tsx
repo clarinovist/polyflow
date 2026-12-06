@@ -1,23 +1,48 @@
-import React from 'react';
-import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import Link from 'next/link';
-import { Wrench } from 'lucide-react';
+import {
+    CalendarCheck,
+    ChevronRight,
+    Package,
+    Wrench,
+    type LucideIcon,
+} from 'lucide-react';
+import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
 import { MobileReadError } from '@/components/mobile/MobileReadError';
 import {
     getFactoryManagerExecutiveOverview,
     getProductionSupervisorOverview,
     type FactoryManagerExecutiveOverview,
 } from '@/actions/production/mobile-supervisor';
-import {
-    MobileDataFreshness,
-    MobileInsightCard,
-    MobileSectionHeader,
-} from '@/components/mobile';
-import type { ProductionMobileSection } from '@/services/production/production-mobile-dashboard-service';
-import { PendingApprovalsCard } from './PendingApprovalsCard';
-import { ExecutiveAttendanceSection } from './ExecutiveAttendanceSection';
+import { MobileDataFreshness, MobileSectionHeader } from '@/components/mobile';
+import type {
+    ProductionMobileOverview,
+    ProductionMobilePendingApprovals,
+    ProductionMobileSection,
+} from '@/services/production/production-mobile-dashboard-service';
 import { auth } from '@/auth';
 import { hasRole } from '@/lib/auth/roles';
+import { cn } from '@/lib/utils/utils';
+import { PendingApprovalsCard } from './PendingApprovalsCard';
+import { ExecutiveAttendanceSection } from './ExecutiveAttendanceSection';
+import {
+    ROUTE_HEADING_CLASS,
+    ProductionNotConfigured,
+    ProductionQueueRow,
+    ProductionSectionHeading,
+    ProductionSectionUnavailable,
+    ProductionStatTile,
+    ProductionStatusChip,
+} from './production-home-parts';
+import {
+    buildProductionHomeHeadline,
+    countPendingApprovals,
+} from './production-home-summary';
+
+type HealthSection = ProductionMobileOverview['health'];
+type DowntimeSection = HealthSection['downtime'];
+type DowntimeData = NonNullable<DowntimeSection['data']>;
+type LongestDowntime = NonNullable<DowntimeData['longest']>;
+type QuickLinks = ProductionMobileOverview['links'];
 
 const PROCESS_LABEL: Record<string, string> = {
     MIXING: 'Mixing',
@@ -26,135 +51,410 @@ const PROCESS_LABEL: Record<string, string> = {
     OTHER: 'Proses lain',
 };
 
-function SectionUnavailable({ label }: { label: string }) {
+const DOWNTIME_UNAVAILABLE_LABEL = 'Downtime dan ambang tenant';
+
+function CountTile({
+    section,
+    label,
+    unit,
+}: {
+    section: ProductionMobileSection<{ count: number }>;
+    label: string;
+    unit: string;
+}) {
+    if (section.status !== 'AVAILABLE') {
+        return <ProductionSectionUnavailable label={label} />;
+    }
     return (
-        <div
-            role="status"
-            className="rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-            {label} tidak tersedia. Nilai tidak diganti dengan nol.
+        <ProductionStatTile
+            label={label}
+            value={section.data.count}
+            unit={unit}
+        />
+    );
+}
+
+function OutputTiles({ output }: { output: HealthSection['outputToday'] }) {
+    if (output.status !== 'AVAILABLE') {
+        return <ProductionSectionUnavailable label="Output hari ini" />;
+    }
+    const totals = output.data.processTotals;
+    if (totals.length === 0) {
+        return (
+            <p className="py-3 text-sm text-muted-foreground">
+                Belum ada output non-voided pada hari bisnis WIB ini.
+            </p>
+        );
+    }
+    return (
+        <div className="grid grid-cols-2 gap-3">
+            {totals.map((total) => (
+                <ProductionStatTile
+                    key={`${total.processKey}-${total.unit}`}
+                    label={PROCESS_LABEL[total.processKey] ?? total.processKey}
+                    value={total.quantity}
+                    unit={total.unit}
+                />
+            ))}
         </div>
     );
 }
 
-function NotConfigured({ children }: { children: React.ReactNode }) {
+function LongestDowntimeCard({
+    longest,
+    thresholdMinutes,
+}: {
+    longest: LongestDowntime;
+    thresholdMinutes: number;
+}) {
+    const isCritical = longest.severity === 'red';
     return (
-        <p className="rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">
-            {children}
-        </p>
+        <article
+            className={cn(
+                'rounded-2xl border border-l-4 bg-card p-4',
+                isCritical ? 'border-l-kiosk-stop' : 'border-l-kiosk-warn',
+            )}
+        >
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-xs text-muted-foreground">
+                        Insiden terbuka terlama
+                    </p>
+                    <p className="text-sm font-semibold">
+                        Mesin{' '}
+                        <span className="font-mono">{longest.machineCode}</span>
+                    </p>
+                </div>
+                <ProductionStatusChip tone={isCritical ? 'stop' : 'warn'}>
+                    {isCritical ? 'Kritis' : 'Perhatian'}
+                </ProductionStatusChip>
+            </div>
+            <p className="mt-2 text-sm">{longest.reason}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+                <span className="font-mono tabular-nums">
+                    {longest.minutes} menit
+                </span>{' '}
+                · terhadap ambang insiden {thresholdMinutes} menit
+            </p>
+        </article>
     );
 }
 
-function renderCount(
-    section: ProductionMobileSection<{ count: number }>,
-    label: string,
-    unit: string,
-) {
-    return section.status === 'AVAILABLE' ? (
-        <MobileInsightCard
-            insight={{
-                key: label,
-                label,
-                value: section.data.count,
-                unit,
-                severity: 'INFO',
-            }}
-        />
-    ) : (
-        <SectionUnavailable label={label} />
-    );
-}
-
-function ExecutiveSections({
+function ExecutiveQueueRows({
     executive,
 }: {
     executive: FactoryManagerExecutiveOverview;
 }) {
+    const { stock, purchasing } = executive;
     return (
         <>
-            <MobileSectionHeader title="Perlu Perhatian" />
-            {executive.stock.status === 'AVAILABLE' ? (
-                <div className="grid grid-cols-2 gap-3">
-                    <MobileInsightCard
-                        insight={{
-                            key: 'low-stock',
-                            label: 'Stok Kritis',
-                            value: executive.stock.data.lowStockCount,
-                            unit: 'varian',
-                            severity: 'INFO',
-                        }}
+            {stock.status === 'AVAILABLE' ? (
+                <>
+                    <ProductionQueueRow
+                        label="Stok Kritis"
+                        value={stock.data.lowStockCount}
+                        unit="varian"
                     />
-                    <MobileInsightCard
-                        insight={{
-                            key: 'suggested-reorder',
-                            label: 'Perlu Reorder',
-                            value: executive.stock.data.suggestedReorderCount,
-                            unit: 'varian',
-                            severity: 'INFO',
-                        }}
+                    <ProductionQueueRow
+                        label="Perlu Reorder"
+                        value={stock.data.suggestedReorderCount}
+                        unit="varian"
                     />
-                </div>
+                </>
             ) : (
-                <SectionUnavailable label="Ringkasan stok" />
+                <ProductionSectionUnavailable label="Ringkasan stok" />
             )}
-            {executive.purchasing.status === 'AVAILABLE' ? (
-                <MobileInsightCard
-                    insight={{
-                        key: 'waiting-receipt',
-                        label: 'PO Menunggu Terima',
-                        value: executive.purchasing.data.waitingReceiptCount,
-                        unit: 'dokumen',
-                        severity: 'INFO',
-                    }}
+            {purchasing.status === 'AVAILABLE' ? (
+                <ProductionQueueRow
+                    label="PO Menunggu Terima"
+                    value={purchasing.data.waitingReceiptCount}
+                    unit="dokumen"
                 />
             ) : (
-                <SectionUnavailable label="Ringkasan penerimaan Purchasing" />
-            )}
-
-            <MobileSectionHeader title="Kondisi Tim" />
-            {executive.workforce.status === 'AVAILABLE' ? (
-                <div className="grid grid-cols-2 gap-3">
-                    {[
-                        [
-                            'Karyawan Aktif',
-                            executive.workforce.data.activeCount,
-                        ],
-                        [
-                            'Hadir Tercatat',
-                            executive.workforce.data.presentCount,
-                        ],
-                        [
-                            'Absen Tercatat',
-                            executive.workforce.data.absentCount,
-                        ],
-                        [
-                            'Cuti Tercatat',
-                            executive.workforce.data.onLeaveCount,
-                        ],
-                    ].map(([label, value]) =>
-                        value === null ? (
-                            <SectionUnavailable
-                                key={label}
-                                label={String(label)}
-                            />
-                        ) : (
-                            <MobileInsightCard
-                                key={label}
-                                insight={{
-                                    key: String(label),
-                                    label: String(label),
-                                    value: Number(value),
-                                    unit: 'orang',
-                                    severity: 'INFO',
-                                }}
-                            />
-                        ),
-                    )}
-                </div>
-            ) : (
-                <SectionUnavailable label="Ringkasan tenaga kerja" />
+                <ProductionSectionUnavailable label="Ringkasan penerimaan Purchasing" />
             )}
         </>
+    );
+}
+
+function EmptyQueue() {
+    return (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border bg-card p-4">
+            <p className="text-sm text-muted-foreground">
+                Tidak ada yang perlu ditindak.
+            </p>
+            <ProductionStatusChip tone="go">Aman</ProductionStatusChip>
+        </div>
+    );
+}
+
+type ActionQueueProps = {
+    approvals: ProductionMobilePendingApprovals | null;
+    downtime: DowntimeSection;
+    executive: FactoryManagerExecutiveOverview | null;
+    executiveFailed: boolean;
+};
+
+function ActionQueueSection({
+    approvals,
+    downtime,
+    executive,
+    executiveFailed,
+}: ActionQueueProps) {
+    const longest =
+        downtime.status === 'AVAILABLE'
+            ? (downtime.data.longest ?? null)
+            : null;
+    const hasRows =
+        Boolean(approvals) ||
+        downtime.status !== 'AVAILABLE' ||
+        Boolean(longest) ||
+        executive !== null ||
+        executiveFailed;
+
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-queue-heading"
+        >
+            <ProductionSectionHeading id="production-queue-heading">
+                Perlu tindakan
+            </ProductionSectionHeading>
+            {approvals && <PendingApprovalsCard approvals={approvals} />}
+            {downtime.status !== 'AVAILABLE'
+                ? null
+                : longest && (
+                      <LongestDowntimeCard
+                          longest={longest}
+                          thresholdMinutes={downtime.data.thresholdMinutes}
+                      />
+                  )}
+            {executive ? (
+                <ExecutiveQueueRows executive={executive} />
+            ) : (
+                executiveFailed && (
+                    <ProductionSectionUnavailable label="Ringkasan eksekutif Kepala Pabrik" />
+                )
+            )}
+            {!hasRows && <EmptyQueue />}
+        </section>
+    );
+}
+
+function ResultSection({ health }: { health: HealthSection }) {
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-results-heading"
+        >
+            <ProductionSectionHeading id="production-results-heading">
+                Hasil per tahap
+            </ProductionSectionHeading>
+            <OutputTiles output={health.outputToday} />
+            <div className="grid grid-cols-2 gap-3">
+                <CountTile
+                    section={health.activeSpk}
+                    label="SPK Aktif"
+                    unit="SPK"
+                />
+                <CountTile
+                    section={health.qcPending}
+                    label="QC Pending"
+                    unit="item"
+                />
+            </div>
+        </section>
+    );
+}
+
+function DowntimeTotals({ data }: { data: DowntimeData }) {
+    return (
+        <>
+            <div className="grid grid-cols-2 gap-3">
+                <ProductionStatTile
+                    label="Insiden terbuka"
+                    value={data.openCount}
+                    unit="insiden"
+                />
+                <ProductionStatTile
+                    label="Total durasi hari ini"
+                    value={data.totalMinutesToday}
+                    unit="menit"
+                />
+            </div>
+            {!data.longest && (
+                <p className="py-3 text-sm text-muted-foreground">
+                    Tidak ada insiden downtime yang masih terbuka.
+                </p>
+            )}
+            <p className="text-xs text-muted-foreground">
+                Total durasi harian adalah fakta operasional dan tidak
+                diklasifikasikan dengan ambang per-insiden.
+            </p>
+        </>
+    );
+}
+
+function MachineSection({ downtime }: { downtime: DowntimeSection }) {
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-machine-heading"
+        >
+            <ProductionSectionHeading id="production-machine-heading">
+                Mesin
+            </ProductionSectionHeading>
+            {downtime.status === 'AVAILABLE' ? (
+                <DowntimeTotals data={downtime.data} />
+            ) : (
+                <ProductionSectionUnavailable
+                    label={DOWNTIME_UNAVAILABLE_LABEL}
+                />
+            )}
+        </section>
+    );
+}
+
+function QuickActionRow({
+    href,
+    icon: Icon,
+    label,
+}: {
+    href: string;
+    icon: LucideIcon;
+    label: string;
+}) {
+    return (
+        <Link
+            href={href}
+            className="flex min-h-[52px] items-center gap-3 px-4 py-3 text-sm font-semibold"
+        >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-teal/10 text-brand-teal dark:text-brand-teal-light">
+                <Icon aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">{label}</span>
+            <ChevronRight
+                aria-hidden="true"
+                className="h-4 w-4 text-muted-foreground"
+            />
+        </Link>
+    );
+}
+
+function QuickActionsSection({ links }: { links: QuickLinks }) {
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-quick-heading"
+        >
+            <ProductionSectionHeading id="production-quick-heading">
+                Aksi cepat
+            </ProductionSectionHeading>
+            {links.quickSpk && (
+                <Link
+                    href={links.quickSpk}
+                    className="flex min-h-14 items-center justify-center rounded-xl bg-brand-teal px-4 text-base font-semibold text-white hover:bg-brand-teal/90"
+                >
+                    Buat SPK mendadak
+                </Link>
+            )}
+            <div className="divide-y rounded-2xl border bg-card">
+                <QuickActionRow
+                    href="/production/mobile/material-orders"
+                    icon={Package}
+                    label="Permintaan bahan"
+                />
+                {links.maintenance && (
+                    <QuickActionRow
+                        href={links.maintenance}
+                        icon={Wrench}
+                        label="Maintenance mesin"
+                    />
+                )}
+                {links.attendance && (
+                    <QuickActionRow
+                        href={links.attendance}
+                        icon={CalendarCheck}
+                        label="Absensi produksi"
+                    />
+                )}
+            </div>
+        </section>
+    );
+}
+
+function HeldMetricsSection() {
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-held-heading"
+        >
+            <ProductionSectionHeading id="production-held-heading">
+                Metrik yang Ditahan
+            </ProductionSectionHeading>
+            <ProductionNotConfigured>
+                Target, attainment, dan efisiensi output belum dikonfigurasi;
+                tidak ada persentase atau target sintetis yang ditampilkan.
+            </ProductionNotConfigured>
+            <ProductionNotConfigured>
+                Severity scrap rate/quantity belum dikonfigurasi karena
+                denominator dan satuan global belum ditandatangani owner.
+            </ProductionNotConfigured>
+        </section>
+    );
+}
+
+function ExecutiveWorkforceSection({
+    executive,
+}: {
+    executive: FactoryManagerExecutiveOverview;
+}) {
+    const { workforce } = executive;
+    if (workforce.status !== 'AVAILABLE') {
+        return (
+            <section
+                className="space-y-3"
+                aria-labelledby="production-team-heading"
+            >
+                <ProductionSectionHeading id="production-team-heading">
+                    Kondisi Tim
+                </ProductionSectionHeading>
+                <ProductionSectionUnavailable label="Ringkasan tenaga kerja" />
+            </section>
+        );
+    }
+    const teamFigures = [
+        { label: 'Karyawan Aktif', value: workforce.data.activeCount },
+        { label: 'Hadir Tercatat', value: workforce.data.presentCount },
+        { label: 'Absen Tercatat', value: workforce.data.absentCount },
+        { label: 'Cuti Tercatat', value: workforce.data.onLeaveCount },
+    ];
+    return (
+        <section
+            className="space-y-3"
+            aria-labelledby="production-team-heading"
+        >
+            <ProductionSectionHeading id="production-team-heading">
+                Kondisi Tim
+            </ProductionSectionHeading>
+            <div className="grid grid-cols-2 gap-3">
+                {teamFigures.map(({ label, value }) =>
+                    value === null ? (
+                        <ProductionSectionUnavailable
+                            key={label}
+                            label={label}
+                        />
+                    ) : (
+                        <ProductionStatTile
+                            key={label}
+                            label={label}
+                            value={value}
+                            unit="orang"
+                        />
+                    ),
+                )}
+            </div>
+        </section>
     );
 }
 
@@ -172,195 +472,40 @@ export default async function ProductionMobilePage() {
         ? await getFactoryManagerExecutiveOverview()
         : null;
     const executive = executiveRes?.success ? executiveRes.data : null;
+    const executiveFailed = executiveRes?.success === false;
+    const { downtime } = overview.health;
+
+    const headline = buildProductionHomeHeadline({
+        openDowntimeCount:
+            downtime.status === 'AVAILABLE' ? downtime.data.openCount : null,
+        pendingApprovalCount: countPendingApprovals(overview.pendingApprovals),
+        criticalStockCount:
+            executive?.stock.status === 'AVAILABLE'
+                ? executive.stock.data.lowStockCount
+                : null,
+    });
 
     return (
-        <div className="space-y-6">
-            <Link
-                href="/production/mobile/material-orders"
-                className="flex min-h-11 items-center justify-between rounded-xl border bg-card p-4 text-sm font-semibold"
-            >
-                Permintaan Bahan <span aria-hidden="true">→</span>
-            </Link>
-            {overview.links.maintenance && (
-                <Link
-                    href={overview.links.maintenance}
-                    className="flex min-h-11 items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-emerald-900 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200"
-                >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-white">
-                        <Wrench aria-hidden="true" className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold">
-                            Maintenance mesin
-                        </span>
-                        <span className="block text-xs text-emerald-700 dark:text-emerald-300">
-                            Lapor gangguan atau buka antrean pekerjaan
-                        </span>
-                    </span>
-                    <span aria-hidden="true">→</span>
-                </Link>
-            )}
-
-            <div className="flex gap-2">
-                {overview.links.quickSpk && (
-                    <Link
-                        href={overview.links.quickSpk}
-                        className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-indigo-600 px-3 py-2.5 text-center text-sm font-bold text-white"
-                    >
-                        + Buat SPK Mendadak
-                    </Link>
-                )}
-                {overview.links.attendance && (
-                    <Link
-                        href={overview.links.attendance}
-                        className="flex min-h-11 flex-1 items-center justify-center rounded-lg border bg-card px-3 py-2.5 text-center text-sm font-semibold text-foreground"
-                    >
-                        Lihat Absensi Produksi
-                    </Link>
-                )}
+        <div className="min-w-0 space-y-6">
+            <div className="space-y-1">
+                <MobileSectionHeader
+                    level={1}
+                    title={headline}
+                    className={ROUTE_HEADING_CLASS}
+                />
+                <MobileDataFreshness generatedAt={overview.generatedAt} />
             </div>
-
-            {overview.pendingApprovals && (
-                <PendingApprovalsCard approvals={overview.pendingApprovals} />
-            )}
-
-            <MobileSectionHeader title="Pulse Shift Hari Ini" level={1} />
-            <MobileDataFreshness generatedAt={overview.generatedAt} />
-
-            <div className="grid grid-cols-2 gap-3">
-                {renderCount(overview.health.activeSpk, 'SPK Aktif', 'SPK')}
-                {renderCount(overview.health.qcPending, 'QC Pending', 'item')}
-            </div>
-
-            <section className="space-y-2">
-                <MobileSectionHeader title="Output Hari Ini" />
-                {overview.health.outputToday.status === 'AVAILABLE' ? (
-                    overview.health.outputToday.data.processTotals.length >
-                    0 ? (
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {overview.health.outputToday.data.processTotals.map(
-                                (total) => (
-                                    <MobileInsightCard
-                                        key={`${total.processKey}-${total.unit}`}
-                                        insight={{
-                                            key: `${total.processKey}-${total.unit}`,
-                                            label:
-                                                PROCESS_LABEL[
-                                                    total.processKey
-                                                ] ?? total.processKey,
-                                            value: total.quantity,
-                                            unit: total.unit,
-                                            severity: 'INFO',
-                                        }}
-                                    />
-                                ),
-                            )}
-                        </div>
-                    ) : (
-                        <p className="py-3 text-sm text-muted-foreground">
-                            Belum ada output non-voided pada hari bisnis WIB
-                            ini.
-                        </p>
-                    )
-                ) : (
-                    <SectionUnavailable label="Output hari ini" />
-                )}
-            </section>
-
-            <section className="space-y-2">
-                <MobileSectionHeader title="Downtime Mesin Terbuka" />
-                {overview.health.downtime.status === 'AVAILABLE' ? (
-                    <>
-                        <div className="grid grid-cols-2 gap-3">
-                            <MobileInsightCard
-                                insight={{
-                                    key: 'open-downtime',
-                                    label: 'Insiden Terbuka',
-                                    value: overview.health.downtime.data
-                                        .openCount,
-                                    unit: 'insiden',
-                                    severity: 'INFO',
-                                }}
-                            />
-                            <MobileInsightCard
-                                insight={{
-                                    key: 'downtime-total',
-                                    label: 'Total Durasi Hari Ini',
-                                    value: overview.health.downtime.data
-                                        .totalMinutesToday,
-                                    unit: 'menit',
-                                    severity: 'INFO',
-                                }}
-                            />
-                        </div>
-                        {overview.health.downtime.data.longest ? (
-                            <div className="rounded-lg border bg-card p-3">
-                                <p className="text-sm font-semibold">
-                                    Terlama: Mesin{' '}
-                                    {
-                                        overview.health.downtime.data.longest
-                                            .machineCode
-                                    }
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                    {
-                                        overview.health.downtime.data.longest
-                                            .reason
-                                    }{' '}
-                                    ·{' '}
-                                    {
-                                        overview.health.downtime.data.longest
-                                            .minutes
-                                    }{' '}
-                                    menit · status{' '}
-                                    {overview.health.downtime.data.longest
-                                        .severity === 'red'
-                                        ? 'kritis'
-                                        : 'perhatian'}{' '}
-                                    terhadap ambang insiden{' '}
-                                    {
-                                        overview.health.downtime.data
-                                            .thresholdMinutes
-                                    }{' '}
-                                    menit
-                                </p>
-                            </div>
-                        ) : (
-                            <p className="py-3 text-sm text-muted-foreground">
-                                Tidak ada insiden downtime yang masih terbuka.
-                            </p>
-                        )}
-                        <p className="text-xs text-muted-foreground">
-                            Total durasi harian adalah fakta operasional dan
-                            tidak diklasifikasikan dengan ambang per-insiden.
-                        </p>
-                    </>
-                ) : (
-                    <SectionUnavailable label="Downtime dan ambang tenant" />
-                )}
-            </section>
-
-            {!showExecutive && (
-                <section className="space-y-2">
-                    <MobileSectionHeader title="Metrik yang Ditahan" />
-                    <NotConfigured>
-                        Target, attainment, dan efisiensi output belum
-                        dikonfigurasi; tidak ada persentase atau target sintetis
-                        yang ditampilkan.
-                    </NotConfigured>
-                    <NotConfigured>
-                        Severity scrap rate/quantity belum dikonfigurasi karena
-                        denominator dan satuan global belum ditandatangani
-                        owner.
-                    </NotConfigured>
-                </section>
-            )}
-
-            {executive ? (
-                <ExecutiveSections executive={executive} />
-            ) : executiveRes && !executiveRes.success ? (
-                <SectionUnavailable label="Ringkasan eksekutif Kepala Pabrik" />
-            ) : null}
+            <ActionQueueSection
+                approvals={overview.pendingApprovals ?? null}
+                downtime={downtime}
+                executive={executive}
+                executiveFailed={executiveFailed}
+            />
+            <ResultSection health={overview.health} />
+            <MachineSection downtime={downtime} />
+            <QuickActionsSection links={overview.links} />
+            {!showExecutive && <HeldMetricsSection />}
+            {executive && <ExecutiveWorkforceSection executive={executive} />}
             <ExecutiveAttendanceSection isVisible={showExecutive} />
             <MobileInsightsLink href="/production/mobile/insights" />
         </div>

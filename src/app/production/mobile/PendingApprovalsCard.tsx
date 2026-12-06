@@ -1,12 +1,11 @@
-import Link from 'next/link';
-import { MobileSectionHeader } from '@/components/mobile';
 import type {
     ProductionMobilePendingApprovals,
     ProductionMobileSection,
 } from '@/services/production/production-mobile-dashboard-service';
-
-const ROW_CLASS =
-    'flex min-h-11 items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2.5 text-sm';
+import {
+    ProductionQueueRow,
+    ProductionSectionUnavailable,
+} from './production-home-parts';
 
 function ApprovalRow({
     label,
@@ -18,32 +17,14 @@ function ApprovalRow({
     href: string | null;
 }) {
     if (section.status !== 'AVAILABLE') {
-        return (
-            <div
-                role="status"
-                className="rounded-lg border border-dashed border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-            >
-                {label} tidak tersedia. Nilai tidak diganti dengan nol.
-            </div>
-        );
+        return <ProductionSectionUnavailable label={label} />;
     }
-    const body = (
-        <>
-            <span className="font-semibold">{label}</span>
-            <span className="flex items-center gap-2">
-                <span className="text-base font-bold tabular-nums">
-                    {section.data.count}
-                </span>
-                {href && <span aria-hidden="true">→</span>}
-            </span>
-        </>
-    );
-    return href ? (
-        <Link href={href} className={ROW_CLASS}>
-            {body}
-        </Link>
-    ) : (
-        <div className={ROW_CLASS}>{body}</div>
+    return (
+        <ProductionQueueRow
+            label={label}
+            value={section.data.count}
+            href={href}
+        />
     );
 }
 
@@ -53,8 +34,10 @@ export function PendingApprovalsCard({
     approvals: ProductionMobilePendingApprovals;
 }) {
     return (
-        <section className="space-y-2">
-            <MobileSectionHeader title="Menunggu persetujuan Anda" />
+        <div className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">
+                Menunggu persetujuan Anda
+            </p>
             <ApprovalRow
                 label="Perawatan mesin"
                 section={approvals.maintenance}
@@ -65,6 +48,6 @@ export function PendingApprovalsCard({
                 section={approvals.materialOrders}
                 href={approvals.links.materialOrders}
             />
-        </section>
+        </div>
     );
 }

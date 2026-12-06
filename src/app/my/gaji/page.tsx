@@ -7,6 +7,9 @@ import {
 } from '@/actions/employee/self';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
+const SECTION_HEADING_CLASS =
+    'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
+
 function fmtIdr(n: number) {
     return new Intl.NumberFormat('id-ID', {
         style: 'currency',
@@ -56,12 +59,12 @@ export default async function MyGajiPage({
 
     return (
         <div className="space-y-4">
-            <h1 className="text-lg font-black tracking-tight">Gaji Saya</h1>
+            <h1 className="sr-only">Gaji Saya</h1>
 
             {weekly ? (
-                <Card className="border-primary/20">
+                <Card className="rounded-2xl">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">
+                        <CardTitle className={SECTION_HEADING_CLASS}>
                             Estimasi Minggu Ini (
                             {weekly.weekStart ? fmtDate(weekly.weekStart) : ''}{' '}
                             - {weekly.weekEnd ? fmtDate(weekly.weekEnd) : ''})
@@ -69,63 +72,63 @@ export default async function MyGajiPage({
                     </CardHeader>
                     <CardContent className="space-y-3">
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="bg-muted/40 rounded-lg p-2">
+                            <div className="rounded-xl bg-muted/40 p-2">
                                 <div className="text-muted-foreground">
                                     Hari Kerja
                                 </div>
-                                <div className="font-bold text-sm">
+                                <div className="font-mono text-sm font-bold tabular-nums">
                                     {weekly.daysWorked ?? 0}
                                 </div>
                             </div>
-                            <div className="bg-muted/40 rounded-lg p-2">
+                            <div className="rounded-xl bg-muted/40 p-2">
                                 <div className="text-muted-foreground">
                                     Jam Kerja
                                 </div>
-                                <div className="font-bold text-sm">
+                                <div className="font-mono text-sm font-bold tabular-nums">
                                     {(weekly.totalActualHours ?? 0).toFixed(1)}{' '}
                                     j
                                 </div>
                             </div>
-                            <div className="bg-muted/40 rounded-lg p-2">
+                            <div className="rounded-xl bg-muted/40 p-2">
                                 <div className="text-muted-foreground">
                                     Kg Dibayar
                                 </div>
-                                <div className="font-bold text-sm">
+                                <div className="font-mono text-sm font-bold tabular-nums">
                                     {weekly.totalKgPaid ?? 0}
                                 </div>
                             </div>
-                            <div className="bg-muted/40 rounded-lg p-2">
+                            <div className="rounded-xl bg-muted/40 p-2">
                                 <div className="text-muted-foreground">
                                     Kg Exception
                                 </div>
-                                <div className="font-bold text-sm">
+                                <div className="font-mono text-sm font-bold tabular-nums">
                                     {weekly.totalKgUnpaid ?? 0}
                                 </div>
                             </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                            <div className="rounded-lg p-2 border">
+                            <div className="rounded-xl border p-2">
                                 <div>Harian</div>
-                                <div className="font-bold">
+                                <div className="font-mono font-bold tabular-nums">
                                     {fmtIdr(weekly.totalDailyEarnings ?? 0)}
                                 </div>
                             </div>
-                            <div className="rounded-lg p-2 border">
+                            <div className="rounded-xl border p-2">
                                 <div>Lembur</div>
-                                <div className="font-bold">
+                                <div className="font-mono font-bold tabular-nums">
                                     {fmtIdr(weekly.totalOvertimeEarnings ?? 0)}
                                 </div>
                             </div>
-                            <div className="rounded-lg p-2 border">
+                            <div className="rounded-xl border p-2">
                                 <div>Borongan</div>
-                                <div className="font-bold">
+                                <div className="font-mono font-bold tabular-nums">
                                     {fmtIdr(weekly.totalPieceEarnings ?? 0)}
                                 </div>
                             </div>
                             {weekly.totalKgUnpaid > 0 && (
-                                <div className="rounded-lg p-2 border border-rose-200 bg-rose-50 text-rose-700">
+                                <div className="rounded-xl border border-kiosk-stop-soft bg-kiosk-stop-soft p-2 text-kiosk-stop-ink">
                                     <div>Potensi Minus</div>
-                                    <div className="font-bold">
+                                    <div className="font-mono font-bold tabular-nums">
                                         {weekly.totalKgUnpaid} Kg tidak dibayar
                                         (exception)
                                     </div>
@@ -133,29 +136,28 @@ export default async function MyGajiPage({
                             )}
                         </div>
                         {weekly.bpjsDeduction > 0 && (
-                            <div className="text-xs text-rose-600">
+                            <div className="text-xs text-kiosk-stop-ink">
                                 Potongan BPJS minggu ini: -
                                 {fmtIdr(weekly.bpjsDeduction)}
                             </div>
                         )}
-                        <div className="rounded-xl bg-emerald-500 text-white p-3 flex justify-between items-center">
-                            <div className="text-xs opacity-90">
-                                Bersih Estimasi
-                            </div>
-                            <div className="font-black text-lg">
+                        <div className="flex justify-between items-center rounded-xl bg-kiosk-go-soft p-3 text-kiosk-go-ink">
+                            <div className="text-xs">Bersih Estimasi</div>
+                            <div className="font-mono font-black text-lg tabular-nums">
                                 {fmtIdr(
                                     weekly.netPay ?? weekly.totalEarnings ?? 0,
                                 )}
                             </div>
                         </div>
                         <div className="text-xs text-muted-foreground">
-                            Estimasi real-time berdasarkan absensi & produksi
-                            yang sudah diinput. Final sesuai payroll HRD.
+                            Estimasi real-time berdasarkan absensi &amp;
+                            produksi yang sudah diinput. Final sesuai payroll
+                            HRD.
                         </div>
                     </CardContent>
                 </Card>
             ) : (
-                <Card>
+                <Card className="rounded-2xl">
                     <CardContent className="py-8 text-xs text-muted-foreground text-center">
                         Gagal memuat estimasi minggu ini.
                     </CardContent>
@@ -163,9 +165,11 @@ export default async function MyGajiPage({
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Card>
+                <Card className="rounded-2xl">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-xs">Kasbon Aktif</CardTitle>
+                        <CardTitle className={SECTION_HEADING_CLASS}>
+                            Kasbon Aktif
+                        </CardTitle>
                     </CardHeader>
                     <CardContent className="text-xs space-y-1">
                         {finance?.loans?.length ? (
@@ -177,7 +181,7 @@ export default async function MyGajiPage({
                                     <span>
                                         {l.loanNumber} • {l.type} • {l.status}
                                     </span>
-                                    <span className="font-bold">
+                                    <span className="font-mono font-bold tabular-nums">
                                         {fmtIdr(l.remaining)} sisa
                                     </span>
                                 </div>
@@ -189,9 +193,11 @@ export default async function MyGajiPage({
                         )}
                     </CardContent>
                 </Card>
-                <Card>
+                <Card className="rounded-2xl">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-xs">Potongan BPJS</CardTitle>
+                        <CardTitle className={SECTION_HEADING_CLASS}>
+                            Potongan BPJS
+                        </CardTitle>
                     </CardHeader>
                     <CardContent className="text-xs space-y-1">
                         <div>
@@ -200,7 +206,9 @@ export default async function MyGajiPage({
                         </div>
                         <div>
                             Potongan Karyawan:{' '}
-                            {fmtIdr(finance?.bpjs?.deduction ?? 0)}
+                            <span className="font-mono tabular-nums">
+                                {fmtIdr(finance?.bpjs?.deduction ?? 0)}
+                            </span>
                         </div>
                         {finance?.bpjs?.kesNo && (
                             <div>No Kes: {finance.bpjs.kesNo}</div>
@@ -213,9 +221,9 @@ export default async function MyGajiPage({
             </div>
 
             <div className="space-y-2">
-                <h3 className="text-sm font-bold">Slip Bulanan</h3>
+                <h2 className={SECTION_HEADING_CLASS}>Slip Bulanan</h2>
                 {payslips.length === 0 ? (
-                    <Card>
+                    <Card className="rounded-2xl">
                         <CardContent className="py-6 text-xs text-muted-foreground text-center">
                             Belum ada slip bulanan.
                         </CardContent>
@@ -223,7 +231,7 @@ export default async function MyGajiPage({
                 ) : (
                     <div className="space-y-2">
                         {payslips.slice(0, 10).map((p) => (
-                            <Card key={p.id} className="py-0">
+                            <Card key={p.id} className="rounded-2xl py-0">
                                 <CardContent className="p-3 flex justify-between">
                                     <div>
                                         <div className="text-xs font-semibold">
@@ -236,7 +244,7 @@ export default async function MyGajiPage({
                                         </div>
                                     </div>
                                     <div className="text-right">
-                                        <div className="text-xs font-bold">
+                                        <div className="font-mono text-xs font-bold tabular-nums">
                                             {fmtIdr(Number(p.netPay ?? 0))}
                                         </div>
                                         <div className="text-xs text-muted-foreground">

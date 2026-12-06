@@ -7,12 +7,26 @@ import { MyAttendanceClock } from '@/components/employee/MyAttendanceClock';
 import { LeaveRequestSheet } from '@/components/employee/LeaveRequestSheet';
 import { MyLeaveRequestsCard } from '@/components/employee/MyLeaveRequestsCard';
 import { attendanceStatusLabel } from '@/lib/hrd/attendance-status-label';
+import { cn } from '@/lib/utils/utils';
 
 type AttendanceRes = Awaited<ReturnType<typeof getMyAttendanceMonth>>;
 type AttendanceRow = NonNullable<AttendanceRes['data']>[number];
 type LeaveRes = Awaited<ReturnType<typeof listMyLeaveRequests>>;
 
 const LEAVE_PREVIEW_LIMIT = 5;
+
+const SECTION_HEADING_CLASS =
+    'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
+
+/** Chip status kehadiran memakai token kiosk dan selalu membawa teks. */
+const ATTENDANCE_CHIP_CLASS: Partial<Record<string, string>> = {
+    PRESENT: 'bg-kiosk-go-soft text-kiosk-go-ink',
+    LATE: 'bg-kiosk-warn-soft text-kiosk-warn-ink',
+    ON_LEAVE: 'bg-kiosk-info-soft text-kiosk-info',
+    ABSENT: 'bg-kiosk-stop-soft text-kiosk-stop-ink',
+    NO_RECORD: 'bg-kiosk-stop-soft text-kiosk-stop-ink',
+};
+const ATTENDANCE_CHIP_FALLBACK_CLASS = 'bg-muted text-muted-foreground';
 
 export default async function MyAbsensiPage({
     searchParams,
@@ -59,29 +73,29 @@ export default async function MyAbsensiPage({
 
     return (
         <div className="space-y-4">
-            <h1 className="text-lg font-black">Absensi & Izin</h1>
+            <h1 className="sr-only">Absensi &amp; Izin</h1>
 
             <MyAttendanceClock />
 
             <LeaveRequestSheet />
 
-            <div className="flex justify-between items-center">
+            <div className="flex items-center justify-between">
                 <div className="text-sm font-semibold">
                     {new Date(year, month - 1, 1).toLocaleDateString('id-ID', {
                         month: 'long',
                         year: 'numeric',
                     })}
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-2">
                     <a
                         href={`/my/absensi?year=${prevMonth.year}&month=${prevMonth.month}`}
-                        className="px-3 py-1.5 rounded-full border text-xs"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card text-base"
                     >
                         ‹
                     </a>
                     <a
                         href={`/my/absensi?year=${nextMonth.year}&month=${nextMonth.month}`}
-                        className="px-3 py-1.5 rounded-full border text-xs"
+                        className="flex h-11 w-11 items-center justify-center rounded-xl border bg-card text-base"
                     >
                         ›
                     </a>
@@ -89,47 +103,53 @@ export default async function MyAbsensiPage({
             </div>
 
             <div className="grid grid-cols-4 gap-2">
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Hadir
                         </div>
-                        <div className="font-black text-emerald-600">
+                        <div className="font-mono text-lg font-black tabular-nums text-kiosk-go-ink">
                             {present}
                         </div>
                     </CardContent>
                 </Card>
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Alfa
                         </div>
-                        <div className="font-black text-rose-600">{absent}</div>
+                        <div className="font-mono text-lg font-black tabular-nums text-kiosk-stop-ink">
+                            {absent}
+                        </div>
                     </CardContent>
                 </Card>
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
                         <div className="text-xs text-muted-foreground">
                             Izin/Cuti
                         </div>
-                        <div className="font-black text-amber-600">{leave}</div>
+                        <div className="font-mono text-lg font-black tabular-nums text-kiosk-info">
+                            {leave}
+                        </div>
                     </CardContent>
                 </Card>
-                <Card className="py-0">
+                <Card className="rounded-2xl py-0">
                     <CardContent className="p-3">
-                        <div className="text-xs text-muted-foreground">
-                            Jam
+                        <div className="text-xs text-muted-foreground">Jam</div>
+                        <div className="font-mono text-lg font-black tabular-nums">
+                            {hours.toFixed(1)}
                         </div>
-                        <div className="font-black">{hours.toFixed(1)}</div>
                     </CardContent>
                 </Card>
             </div>
 
             <MyLeaveRequestsCard requests={leaveRequests} />
 
-            <Card>
+            <Card className="rounded-2xl">
                 <CardHeader className="pb-2">
-                    <CardTitle className="text-xs">Riwayat</CardTitle>
+                    <CardTitle className={SECTION_HEADING_CLASS}>
+                        Riwayat
+                    </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
                     {records.length === 0 ? (
@@ -141,7 +161,7 @@ export default async function MyAbsensiPage({
                             {records.map((r) => (
                                 <div
                                     key={r.id}
-                                    className="p-3 flex justify-between"
+                                    className="flex justify-between p-3"
                                 >
                                     <div>
                                         <div className="text-xs font-medium">
@@ -154,7 +174,7 @@ export default async function MyAbsensiPage({
                                             })}{' '}
                                             • {r.shiftName}
                                         </div>
-                                        <div className="text-xs text-muted-foreground">
+                                        <div className="font-mono text-xs tabular-nums text-muted-foreground">
                                             {r.clockInAt
                                                 ? new Date(
                                                       r.clockInAt,
@@ -163,7 +183,8 @@ export default async function MyAbsensiPage({
                                                       {
                                                           hour: '2-digit',
                                                           minute: '2-digit',
-                                                          timeZone: 'Asia/Jakarta',
+                                                          timeZone:
+                                                              'Asia/Jakarta',
                                                       },
                                                   )
                                                 : '-'}{' '}
@@ -176,7 +197,8 @@ export default async function MyAbsensiPage({
                                                       {
                                                           hour: '2-digit',
                                                           minute: '2-digit',
-                                                          timeZone: 'Asia/Jakarta',
+                                                          timeZone:
+                                                              'Asia/Jakarta',
                                                       },
                                                   )
                                                 : '...'}
@@ -184,11 +206,17 @@ export default async function MyAbsensiPage({
                                     </div>
                                     <div className="text-right">
                                         <div
-                                            className={`text-xs px-2 py-0.5 rounded-full inline-block ${r.status === 'PRESENT' ? 'bg-emerald-100 text-emerald-700' : r.status === 'ABSENT' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}
+                                            className={cn(
+                                                'inline-block rounded-full px-2 py-0.5 text-xs font-medium',
+                                                ATTENDANCE_CHIP_CLASS[
+                                                    r.status
+                                                ] ??
+                                                    ATTENDANCE_CHIP_FALLBACK_CLASS,
+                                            )}
                                         >
                                             {attendanceStatusLabel(r.status)}
                                         </div>
-                                        <div className="text-xs mt-1">
+                                        <div className="mt-1 font-mono text-xs tabular-nums">
                                             {r.actualHours != null
                                                 ? `${Number(r.actualHours).toFixed(1)}j`
                                                 : '-'}
