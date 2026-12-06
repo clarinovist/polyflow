@@ -14,10 +14,10 @@ import {
 } from '@/components/hrd/mobile/attendance-filters';
 
 const SUMMARY_TILES = [
-    { status: 'PRESENT', field: 'presentCount', tone: 'text-emerald-600' },
-    { status: 'LATE', field: 'lateCount', tone: 'text-red-600' },
-    { status: 'ON_LEAVE', field: 'onLeaveCount', tone: 'text-amber-600' },
-    { status: 'ABSENT', field: 'absentCount', tone: 'text-red-600' },
+    { status: 'PRESENT', field: 'presentCount', tone: 'text-kiosk-go-ink' },
+    { status: 'LATE', field: 'lateCount', tone: 'text-kiosk-stop-ink' },
+    { status: 'ON_LEAVE', field: 'onLeaveCount', tone: 'text-kiosk-warn-ink' },
+    { status: 'ABSENT', field: 'absentCount', tone: 'text-kiosk-stop-ink' },
     { status: 'NO_RECORD', field: 'noRecordCount', tone: '' },
 ] as const satisfies ReadonlyArray<{
     status: string;
@@ -62,10 +62,7 @@ export function HrdAttendanceClient({
     // Changing filters always restarts from page 1.
     const apply = () =>
         router.push(
-            buildAttendanceHref(
-                { date, workShiftId: shift, status, q },
-                1,
-            ),
+            buildAttendanceHref({ date, workShiftId: shift, status, q }, 1),
         );
     // Paging keeps the filters that are actually applied, not unsent edits.
     const goToPage = (target: number) =>
@@ -85,7 +82,9 @@ export function HrdAttendanceClient({
                         <div className="text-xs text-muted-foreground">
                             {attendanceStatusLabel(tile.status)}
                         </div>
-                        <div className={`font-bold ${tile.tone}`}>
+                        <div
+                            className={`font-mono font-bold tabular-nums ${tile.tone}`}
+                        >
                             {data[tile.field] ?? 0}
                         </div>
                     </div>
@@ -139,7 +138,7 @@ export function HrdAttendanceClient({
                 </div>
                 <button
                     onClick={apply}
-                    className="w-full rounded-md bg-violet-600 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+                    className="w-full rounded-md bg-brand-teal py-2 text-sm font-semibold text-white hover:bg-brand-teal/90"
                 >
                     Terapkan
                 </button>
@@ -147,8 +146,8 @@ export function HrdAttendanceClient({
 
             <p className="text-xs text-muted-foreground">
                 Ringkasan di atas dihitung dari seluruh karyawan pada tanggal
-                ini. Belum absen bukan berarti tidak hadir; shift mungkin
-                belum dimulai. Terlambat memakai jam mulai shift dan toleransi
+                ini. Belum absen bukan berarti tidak hadir; shift mungkin belum
+                dimulai. Terlambat memakai jam mulai shift dan toleransi
                 keterlambatan HRD.
             </p>
             {data.isNonWorkingDay ? (
@@ -201,18 +200,19 @@ export function HrdAttendanceClient({
                                 <div className="text-sm font-semibold">
                                     {r.employeeName}{' '}
                                     {r.isLate ? (
-                                        <span className="ml-1 rounded bg-red-100 px-1 text-xs text-red-700">
+                                        <span className="ml-1 rounded bg-kiosk-stop-soft px-1 text-xs text-kiosk-stop-ink">
                                             {attendanceStatusLabel('LATE')}
                                         </span>
                                     ) : null}
                                 </div>
                                 <div className="text-xs text-muted-foreground">
-                                    {r.employeeCode} • {employeeRoleLabel(r.employeeRole)}{' '}
+                                    {r.employeeCode} •{' '}
+                                    {employeeRoleLabel(r.employeeRole)}{' '}
                                     {r.shiftName ? `• ${r.shiftName}` : ''}
                                 </div>
                             </div>
                             <span
-                                className={`h-fit rounded-full px-2 py-0.5 text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-emerald-100 text-emerald-700' : r.status === 'ABSENT' ? 'bg-red-100 text-red-700' : r.status === 'ON_LEAVE' ? 'bg-amber-100 text-amber-700' : 'bg-muted text-muted-foreground'}`}
+                                className={`h-fit rounded-full px-2 py-0.5 text-xs font-semibold ${r.status === 'PRESENT' ? 'bg-kiosk-go-soft text-kiosk-go-ink' : r.status === 'ABSENT' ? 'bg-kiosk-stop-soft text-kiosk-stop-ink' : r.status === 'ON_LEAVE' ? 'bg-kiosk-warn-soft text-kiosk-warn-ink' : 'bg-muted text-muted-foreground'}`}
                             >
                                 {attendanceStatusLabel(r.status)}
                             </span>

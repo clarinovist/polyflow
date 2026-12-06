@@ -129,6 +129,13 @@ describe('Purchasing Mobile enrichment pages', () => {
         expect(screen.getByText(/Menampilkan 1 dari 4 exception/)).toBeTruthy();
     });
 
+    it('shows the exception queue total as the home H1 count', async () => {
+        render(await PurchasingHome());
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            '4 hal menunggu Anda',
+        );
+    });
+
     it('keeps amount absent from the UI when server DTO omits it', async () => {
         render(await PurchasingHome());
         expect(screen.queryByText(/^Rp/)).toBeNull();

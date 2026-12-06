@@ -39,7 +39,7 @@ export function FinanceSectionNotice({
     return (
         <div
             role="status"
-            className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+            className="rounded-2xl border border-kiosk-warn bg-kiosk-warn-soft p-3 text-sm text-kiosk-warn-ink"
         >
             {unavailable.length > 0 && (
                 <p>
@@ -147,7 +147,7 @@ function FilterRow({
                         className={
                             'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-4 text-xs font-semibold ' +
                             (current === value
-                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                ? 'border-brand-teal bg-brand-teal text-white'
                                 : 'bg-card text-muted-foreground')
                         }
                     >
@@ -221,13 +221,13 @@ export function FinanceInvoiceList({
                 <Link
                     key={`${inv.type}:${inv.id}`}
                     href={`/finance/mobile/invoices/${inv.type.toLowerCase()}/${inv.id}`}
-                    className="block min-h-11 space-y-2 rounded-xl border bg-card p-4 [overflow-wrap:anywhere]"
+                    className="block min-h-11 space-y-2 rounded-2xl border bg-card p-4 [overflow-wrap:anywhere]"
                 >
                     <div className="flex items-start justify-between gap-3">
                         <h2 className="font-semibold">
                             [{inv.type}] {inv.invoiceNumber}
                         </h2>
-                        <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
                             {labels[inv.bucket] ?? inv.bucket}
                         </span>
                     </div>
@@ -267,7 +267,7 @@ export function FinanceInvoiceList({
                                 <dt className="text-muted-foreground">
                                     Sisa tagihan
                                 </dt>
-                                <dd className="font-semibold">
+                                <dd className="font-mono font-semibold tabular-nums">
                                     {formatRupiah(inv.remainingAmount)}
                                 </dd>
                             </div>

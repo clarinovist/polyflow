@@ -266,6 +266,39 @@ describe('Finance Mobile pages', () => {
         ).toBeTruthy();
     });
 
+    it('shows the open finance items awaiting the user as the H1 count', async () => {
+        render(await FinanceHome());
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            '7 hal menunggu Anda',
+        );
+    });
+
+    it('keeps the page title when no finance count is available', async () => {
+        m.overview.mockResolvedValue({
+            success: true,
+            data: {
+                ...overview,
+                highlights: {
+                    arCount: null,
+                    apCount: null,
+                    draftJournalCount: null,
+                    openReconCount: null,
+                },
+            },
+        });
+        render(await FinanceHome());
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            'Finance Pulse Hari Ini',
+        );
+    });
+
+    it('shows the AR/AP queue total as the tasks H1 count', async () => {
+        render(await FinanceTasks({ searchParams: Promise.resolve({}) }));
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            '2 hal menunggu Anda',
+        );
+    });
+
     it('maps an out-of-scope detail to notFound without inventing a desktop link', async () => {
         m.detail.mockResolvedValue({ success: false, code: 'NOT_FOUND' });
         await FinanceInvoiceDetail({

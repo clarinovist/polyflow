@@ -5,10 +5,16 @@ import {
     MobileSectionHeader,
 } from '@/components/mobile';
 import {
+    ROUTE_HEADING_CLASS,
+    buildDecisionHeadline,
+} from '@/components/mobile/mobile-heading-styles';
+import {
     PurchasingQueueFilters,
     PurchasingSectionNotice,
     PurchasingTaskQueue,
 } from '../purchasing-mobile-view';
+
+const PURCHASING_TASKS_FALLBACK = 'Antrean Purchasing';
 
 export default async function PurchasingTasksPage({
     searchParams,
@@ -21,15 +27,21 @@ export default async function PurchasingTasksPage({
         return <MobileReadError title="Antrean purchasing belum tersedia" />;
     }
     const overview = response.data;
+    const headline = buildDecisionHeadline(
+        [overview.queue.total],
+        PURCHASING_TASKS_FALLBACK,
+    );
 
     return (
         <div className="min-w-0 space-y-5">
-            <MobileSectionHeader
-                title="Antrean Purchasing"
-                level={1}
-                className="px-0"
-            />
-            <MobileDataFreshness generatedAt={overview.generatedAt} />
+            <div className="space-y-1">
+                <MobileSectionHeader
+                    level={1}
+                    title={headline}
+                    className={ROUTE_HEADING_CLASS}
+                />
+                <MobileDataFreshness generatedAt={overview.generatedAt} />
+            </div>
             <PurchasingSectionNotice sections={overview.sections} />
             <PurchasingQueueFilters current={overview.filter} />
             <p className="text-sm text-muted-foreground">

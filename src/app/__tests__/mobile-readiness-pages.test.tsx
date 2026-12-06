@@ -453,6 +453,9 @@ describe('mobile read states', () => {
         m.hrd.mockResolvedValue({ success: true, data: overview });
         render(await HrdTasks());
         expect(screen.getByText(/35 pengajuan/)).toBeTruthy();
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            '35 hal menunggu Anda',
+        );
         expect(screen.queryByRole('link')).toBeNull();
         expect(screen.getByText(/workbench desktop HRD/)).toBeTruthy();
         expect(screen.queryByText('Example')).toBeNull();

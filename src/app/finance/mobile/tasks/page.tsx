@@ -2,11 +2,17 @@ import { getFinanceMobileOverview } from '@/actions/finance/mobile-dashboard';
 import { MobileDataFreshness, MobileSectionHeader } from '@/components/mobile';
 import { MobileReadError } from '@/components/mobile/MobileReadError';
 import {
+    ROUTE_HEADING_CLASS,
+    buildDecisionHeadline,
+} from '@/components/mobile/mobile-heading-styles';
+import {
     FinanceInvoiceFilters,
     FinanceInvoiceList,
     FinancePagination,
     FinanceSectionNotice,
 } from '../finance-mobile-view';
+
+const FINANCE_TASKS_FALLBACK = 'Antrean AR/AP';
 
 export default async function FinanceTasksPage({
     searchParams,
@@ -23,10 +29,20 @@ export default async function FinanceTasksPage({
     if (!response.success)
         return <MobileReadError title="Daftar faktur belum tersedia" />;
     const data = response.data;
+    const headline = buildDecisionHeadline(
+        [data.counts.total],
+        FINANCE_TASKS_FALLBACK,
+    );
     return (
         <div className="min-w-0 space-y-4">
-            <MobileSectionHeader title="Antrean AR/AP" level={1} />
-            <MobileDataFreshness generatedAt={data.generatedAt} />
+            <div className="space-y-1">
+                <MobileSectionHeader
+                    level={1}
+                    title={headline}
+                    className={ROUTE_HEADING_CLASS}
+                />
+                <MobileDataFreshness generatedAt={data.generatedAt} />
+            </div>
             <FinanceSectionNotice sections={data.sections} />
             <FinanceInvoiceFilters query={data.query} />
             <p className="text-sm text-muted-foreground">

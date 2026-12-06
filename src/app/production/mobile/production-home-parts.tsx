@@ -2,12 +2,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils/utils';
 
-/**
- * Judul rute (H1) tetap lewat MobileSectionHeader level 1 agar guard rute
- * (audited-route-semantics) lolos; gaya judul besar ditimpa di sini.
- */
-export const ROUTE_HEADING_CLASS =
-    'px-0 py-0 [&>h1]:text-xl [&>h1]:font-bold [&>h1]:normal-case [&>h1]:tracking-normal [&>h1]:text-foreground [&>h1]:tabular-nums';
+export { ROUTE_HEADING_CLASS } from '@/components/mobile/mobile-heading-styles';
 
 const CHIP_TONE = {
     go: 'bg-kiosk-go-soft text-kiosk-go-ink',

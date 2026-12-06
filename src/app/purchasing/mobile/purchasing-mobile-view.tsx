@@ -37,7 +37,7 @@ export function PurchasingSectionNotice({
     return (
         <div
             role="status"
-            className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+            className="rounded-2xl border border-kiosk-warn bg-kiosk-warn-soft p-3 text-sm text-kiosk-warn-ink"
         >
             {unavailable.length > 0 && (
                 <p>
@@ -119,7 +119,7 @@ export function PurchasingQueueFilters({
                         className={
                             'inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-4 text-xs font-semibold ' +
                             (current === filter.value
-                                ? 'border-blue-600 bg-blue-600 text-white'
+                                ? 'border-brand-teal bg-brand-teal text-white'
                                 : 'bg-card text-muted-foreground')
                         }
                     >
@@ -166,9 +166,9 @@ export function PurchasingTaskQueue({
                 ) : (
                     <article
                         key={`${item.kind}:${item.id}`}
-                        className="min-w-0 rounded-xl border bg-card p-4 [overflow-wrap:anywhere]"
+                        className="min-w-0 rounded-2xl border bg-card p-4 [overflow-wrap:anywhere]"
                     >
-                        <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">
+                        <p className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
                             {purchasingStatusLabel(item.status)}
                         </p>
                         <h2 className="mt-1 font-semibold">{item.title}</h2>
@@ -197,7 +197,7 @@ function DetailHeader({
                         ? '/purchasing/mobile/tasks'
                         : `/purchasing/mobile/tasks?filter=${filter}`
                 }
-                className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700 dark:text-blue-300"
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-teal dark:text-brand-teal-light"
             >
                 ← Kembali ke antrean
             </Link>

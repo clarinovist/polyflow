@@ -9,10 +9,10 @@ interface MobileInsightCardProps {
 }
 
 const SEVERITY_STYLES: Record<string, string> = {
-    INFO: 'border-l-blue-500',
-    SUCCESS: 'border-l-green-500',
-    WARNING: 'border-l-amber-500',
-    CRITICAL: 'border-l-red-500',
+    INFO: 'border-l-kiosk-info',
+    SUCCESS: 'border-l-kiosk-go',
+    WARNING: 'border-l-kiosk-warn',
+    CRITICAL: 'border-l-kiosk-stop',
 };
 
 const TREND_ICONS = {
@@ -22,8 +22,8 @@ const TREND_ICONS = {
 };
 
 const TREND_COLORS = {
-    UP: 'text-green-600 dark:text-green-400',
-    DOWN: 'text-red-600 dark:text-red-400',
+    UP: 'text-kiosk-go-ink',
+    DOWN: 'text-kiosk-stop-ink',
     FLAT: 'text-muted-foreground',
 };
 
@@ -31,7 +31,10 @@ const TREND_COLORS = {
  * Insight/KPI card for mobile portals.
  * Shows a metric with label, value, trend indicator, and optional action link.
  */
-export function MobileInsightCard({ insight, className }: MobileInsightCardProps) {
+export function MobileInsightCard({
+    insight,
+    className,
+}: MobileInsightCardProps) {
     const TrendIcon = insight.trend
         ? TREND_ICONS[insight.trend.direction]
         : null;
@@ -41,7 +44,8 @@ export function MobileInsightCard({ insight, className }: MobileInsightCardProps
             className={cn(
                 'flex items-center gap-3 p-3 rounded-lg bg-card border border-border border-l-2',
                 SEVERITY_STYLES[insight.severity],
-                insight.href && 'hover:border-primary/30 active:scale-[0.98] transition-all',
+                insight.href &&
+                    'hover:border-primary/30 active:scale-[0.98] transition-all',
                 className,
             )}
         >
@@ -65,9 +69,7 @@ export function MobileInsightCard({ insight, className }: MobileInsightCardProps
                         )}
                     >
                         <TrendIcon className="h-3 w-3" />
-                        <span>
-                            {insight.trend.label}
-                        </span>
+                        <span>{insight.trend.label}</span>
                     </div>
                 )}
             </div>

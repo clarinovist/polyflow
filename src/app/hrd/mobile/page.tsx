@@ -1,5 +1,6 @@
 import React from 'react';
 import { MobileInsightsLink } from '@/components/mobile/MobileInsightsLink';
+import { MobileQueueRow } from '@/components/mobile/MobileQueueRow';
 import { getHrdMobileHealth } from '@/actions/hrd/mobile-dashboard';
 import { DashboardSectionState } from '@/components/dashboard/DashboardMetricPrimitives';
 import {
@@ -12,7 +13,19 @@ import {
     MobileInsightCard,
     MobileSectionHeader,
 } from '@/components/mobile';
+import {
+    ROUTE_HEADING_CLASS,
+    buildDecisionHeadline,
+} from '@/components/mobile/mobile-heading-styles';
 import type { HrdDashboardAggregate } from '@/services/hrd/hrd-dashboard-service';
+
+const HRD_HEADLINE_FALLBACK = 'Ringkasan HRD Hari Ini';
+
+type PayrollReadiness = HrdDashboardAggregate['health']['payrollReadiness'];
+
+function payrollDraftCount(readiness: PayrollReadiness): number | null {
+    return readiness.status === 'AVAILABLE' ? readiness.data.draft : null;
+}
 
 export default async function HrdMobilePage() {
     const response = await getHrdMobileHealth();
@@ -25,83 +38,95 @@ export default async function HrdMobilePage() {
         );
 
     const { generatedAt, workDate, health } = response.data;
+    // Hitungan "menunggu Anda": slip payroll berstatus draf yang belum direview.
+    const headline = buildDecisionHeadline(
+        [payrollDraftCount(health.payrollReadiness)],
+        HRD_HEADLINE_FALLBACK,
+    );
 
     return (
         <div className="space-y-6">
-            <MobileSectionHeader title="Ringkasan HRD Hari Ini" level={1} />
-            <MobileDataFreshness generatedAt={generatedAt} />
+            <div className="space-y-1">
+                <MobileSectionHeader
+                    level={1}
+                    title={headline}
+                    className={ROUTE_HEADING_CLASS}
+                />
+                <MobileDataFreshness generatedAt={generatedAt} />
+            </div>
 
-            {health.activeHeadcount.status === 'AVAILABLE' ? (
-                <MobileInsightCard
-                    insight={{
-                        key: 'active-headcount',
-                        label: 'Karyawan Aktif',
-                        value: health.activeHeadcount.data.count,
-                        unit: 'karyawan',
-                        severity: 'INFO',
-                    }}
+            <section className="space-y-3">
+                <MobileSectionHeader
+                    title="Perlu keputusan"
+                    className="px-0 py-0"
                 />
-            ) : (
-                <DashboardSectionState
-                    state="UNAVAILABLE"
-                    title="Karyawan aktif tidak tersedia"
+                <PayrollReadinessQueue readiness={health.payrollReadiness} />
+            </section>
+
+            <section className="space-y-3">
+                <MobileSectionHeader
+                    title="Angka kunci"
+                    className="px-0 py-0"
                 />
-            )}
-            <HrdAttendanceCards
-                attendance={health.attendanceToday}
-                workDate={workDate}
-            />
-            <HrdFollowUpCard followUp={health.employmentFollowUp} />
-            <PayrollReadinessSection readiness={health.payrollReadiness} />
+                {health.activeHeadcount.status === 'AVAILABLE' ? (
+                    <MobileInsightCard
+                        insight={{
+                            key: 'active-headcount',
+                            label: 'Karyawan Aktif',
+                            value: health.activeHeadcount.data.count,
+                            unit: 'karyawan',
+                            severity: 'INFO',
+                        }}
+                    />
+                ) : (
+                    <DashboardSectionState
+                        state="UNAVAILABLE"
+                        title="Karyawan aktif tidak tersedia"
+                    />
+                )}
+                <HrdAttendanceCards
+                    attendance={health.attendanceToday}
+                    workDate={workDate}
+                />
+                <HrdFollowUpCard followUp={health.employmentFollowUp} />
+            </section>
             <MobileInsightsLink href="/hrd/mobile/insights" />
         </div>
     );
 }
 
-function PayrollReadinessSection({
-    readiness,
-}: {
-    readiness: HrdDashboardAggregate['health']['payrollReadiness'];
-}) {
+function PayrollReadinessQueue({ readiness }: { readiness: PayrollReadiness }) {
+    if (readiness.status !== 'AVAILABLE') {
+        return (
+            <DashboardSectionState
+                state={readiness.status}
+                title={
+                    readiness.status === 'NOT_CONFIGURED'
+                        ? 'Belum ada periode payroll terbuka'
+                        : 'Status payroll tidak tersedia'
+                }
+                description={
+                    readiness.status === 'NOT_CONFIGURED'
+                        ? 'Buka periode payroll sebelum status slip dapat ditampilkan.'
+                        : 'Gagal memuat bukan berarti nol.'
+                }
+            />
+        );
+    }
+    const { finalized, paid, total, month, year } = readiness.data;
     return (
-        <section
-            aria-labelledby="hrd-payroll-readiness"
-            className="rounded-xl border bg-card p-4"
-        >
-            <h2 id="hrd-payroll-readiness" className="font-semibold">
-                Review payroll agregat
-            </h2>
-            {readiness.status === 'AVAILABLE' ? (
-                <>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                        {readiness.data.finalized + readiness.data.paid}/
-                        {readiness.data.total} slip selesai review ·{' '}
-                        {readiness.data.draft} draf
-                    </p>
-                    <p className="mt-2 text-xs text-muted-foreground">
-                        Periode terbuka terbaru {readiness.data.month}/
-                        {readiness.data.year}; hanya slip yang sudah dibuat,
-                        bukan kelengkapan seluruh karyawan.
-                    </p>
-                </>
-            ) : (
-                <DashboardSectionState
-                    state={readiness.status}
-                    title={
-                        readiness.status === 'NOT_CONFIGURED'
-                            ? 'Belum ada periode payroll terbuka'
-                            : 'Status payroll tidak tersedia'
-                    }
-                    description={
-                        readiness.status === 'NOT_CONFIGURED'
-                            ? 'Buka periode payroll sebelum status slip dapat ditampilkan.'
-                            : 'Gagal memuat bukan berarti nol.'
-                    }
-                />
-            )}
-            <p className="mt-2 text-xs text-muted-foreground">
-                Agregat tanpa nama, rekening, atau nominal individual.
+        <>
+            <MobileQueueRow
+                label="Slip payroll menunggu review"
+                value={readiness.data.draft}
+                unit="slip"
+            />
+            <p className="text-xs text-muted-foreground">
+                {finalized + paid}/{total} slip selesai review · periode terbuka
+                terbaru {month}/{year}; hanya slip yang sudah dibuat, bukan
+                kelengkapan seluruh karyawan. Agregat tanpa nama, rekening, atau
+                nominal individual.
             </p>
-        </section>
+        </>
     );
 }
