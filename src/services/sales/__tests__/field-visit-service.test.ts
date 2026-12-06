@@ -28,11 +28,16 @@ vi.mock("@/lib/core/prisma", () => ({
       update: vi.fn(),
     },
     salesRoutePlanItem: { update: vi.fn() },
+    customer: { findUnique: vi.fn().mockResolvedValue(null) },
   },
 }));
 
 vi.mock("@/lib/tools/audit", () => ({
   logActivity: vi.fn(),
+}));
+
+vi.mock("@/services/sales/visit-geofence-settings", () => ({
+  readVisitGeofenceConfig: vi.fn().mockResolvedValue({ mode: "enforce", radiusMeters: 100, maxAccuracyMeters: 100 }),
 }));
 
 import { startFieldVisit, completeFieldVisit, syncVisitLogs } from "../field-visit-service";
@@ -46,7 +51,7 @@ describe("field-visit-service", () => {
     it("creates visit in transaction", async () => {
       const result = await startFieldVisit({
         userId: "u1", customerId: "cus-1",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
       });
       expect(result).toBeDefined();
     });
@@ -63,7 +68,7 @@ describe("field-visit-service", () => {
       });
       const result = await startFieldVisit({
         userId: "u1", customerId: "cus-1",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
       });
       expect(result).toBe(existing);
     });
@@ -71,7 +76,7 @@ describe("field-visit-service", () => {
     it("validates route plan item when provided", async () => {
       const result = await startFieldVisit({
         userId: "u1", customerId: "cus-1", routePlanItemId: "rpi-1",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
       });
       expect(result).toBeDefined();
     });
@@ -87,7 +92,7 @@ describe("field-visit-service", () => {
       });
       await expect(startFieldVisit({
         userId: "u1", customerId: "nonexistent",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
       })).rejects.toThrow();
     });
 
@@ -102,7 +107,7 @@ describe("field-visit-service", () => {
       });
       await expect(startFieldVisit({
         userId: "u1", customerId: "cus-1", routePlanItemId: "nonexistent",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
       })).rejects.toThrow();
     });
 
@@ -122,7 +127,7 @@ describe("field-visit-service", () => {
       });
       const result = await startFieldVisit({
         userId: "u1", customerId: "cus-1",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
         isExtraCall: true, extraReason: "TOKO_BARU",
       });
       expect(result).toBeDefined();
@@ -144,7 +149,7 @@ describe("field-visit-service", () => {
       });
       const result = await startFieldVisit({
         userId: "u1", customerId: "cus-1",
-        latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+        latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
         isExtraCall: false,
       });
       expect(result).toBeDefined();
@@ -163,7 +168,7 @@ describe("field-visit-service", () => {
         );
         await startFieldVisit({
           userId: "u1", customerId: "cus-1",
-          latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+          latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
           purpose,
         });
         return create;
@@ -194,7 +199,7 @@ describe("field-visit-service", () => {
         const { prisma } = await import("@/lib/core/prisma");
         await expect(startFieldVisit({
           userId: "u1", customerId: "cus-1",
-          latitude: -6.2, longitude: 106.8, distance: 50, clientVisitId: "cv-1",
+          latitude: -6.2, longitude: 106.8, clientVisitId: "cv-1",
           purpose: "x".repeat(301),
         })).rejects.toThrow(/300/);
         expect(prisma.$transaction).not.toHaveBeenCalled();

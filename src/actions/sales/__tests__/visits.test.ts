@@ -9,6 +9,8 @@ vi.mock('@/lib/core/prisma', () => ({
       ),
     },
     salesRoutePlanItem: { update: vi.fn().mockResolvedValue({ id: 'rpi-1' }) },
+    customer: { findUnique: vi.fn().mockResolvedValue(null) },
+    appSetting: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 

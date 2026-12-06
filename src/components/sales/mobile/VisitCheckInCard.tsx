@@ -41,6 +41,18 @@ import {
 } from '@/lib/mobile/visit-offline-queue';
 import '@/lib/mobile/sales-visit-offline-command';
 import { VISIT_PURPOSE_MAX_LENGTH } from '@/lib/sales/visit-purpose';
+import { haversineDistance } from '@/lib/utils/geo';
+import {
+    readVisitGpsFix,
+    type VisitGpsFix,
+} from '@/lib/mobile/visit-checkin-gps';
+
+/** Client-side hint only; the server decides the real geofence. */
+const CLIENT_HINT_RADIUS_METERS = 100;
+const GPS_FALLBACK_MESSAGE = 'Lokasi GPS wajib untuk check-in. Coba lagi.';
+
+const newClientVisitId = () =>
+    `v_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 
 type VisitCheckInCardProps = {
     customerId: string;
@@ -119,9 +131,7 @@ export function VisitCheckInCard({
     const [notes, setNotes] = useState('');
     const [purpose, setPurpose] = useState('');
     const [warningMsg, setWarningMsg] = useState<string | null>(null);
-    const [tempVisitData, setTempVisitData] = useState<ActiveVisit | null>(
-        null,
-    );
+    const [gpsError, setGpsError] = useState<string | null>(null);
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
     const [compressingPhoto, setCompressingPhoto] = useState(false);
     const [extraReason, setExtraReason] = useState<string | null>(
@@ -169,117 +179,37 @@ export function VisitCheckInCard({
         return () => clearInterval(interval);
     }, [activeVisit]);
 
-    // Calculate distance in meters using Haversine formula
-    const getDistance = (
-        lat1: number,
-        lon1: number,
-        lat2: number,
-        lon2: number,
-    ) => {
-        const R = 6371e3; // Earth's radius in meters
-        const phi1 = (lat1 * Math.PI) / 180;
-        const phi2 = (lat2 * Math.PI) / 180;
-        const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
-        const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
-
-        const a =
-            Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
-            Math.cos(phi1) *
-                Math.cos(phi2) *
-                Math.sin(deltaLambda / 2) *
-                Math.sin(deltaLambda / 2);
-        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-        return Math.round(R * c); // return in meters
-    };
-
-    const handleCheckIn = () => {
-        if (!purpose.trim()) {
-            setError('Isi tujuan kunjungan terlebih dahulu.');
-            return;
-        }
-        if (!navigator.geolocation) {
-            setError('Geolocation tidak didukung oleh browser Anda.');
-            return;
-        }
-
-        setLoading(true);
-        setError(null);
-        setWarningMsg(null);
-
-        navigator.geolocation.getCurrentPosition(
-            (position) => {
-                const { latitude, longitude } = position.coords;
-                let distance = 0;
-
-                if (targetLatitude && targetLongitude) {
-                    distance = getDistance(
-                        latitude,
-                        longitude,
-                        targetLatitude,
-                        targetLongitude,
-                    );
-                }
-
-                const clientVisitId = `v_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
-
-                const visitData: ActiveVisit = {
-                    customerId,
-                    checkInTime: new Date().toISOString(),
-                    latitude,
-                    longitude,
-                    distance,
-                    clientVisitId,
-                    purpose: purpose.trim(),
-                };
-
-                // If distance > 100 meters, show warning
-                if (targetLatitude && targetLongitude && distance > 100) {
-                    setWarningMsg(
-                        `Jarak Anda ${distance}m dari toko (Batas maksimal 100m). Apakah tetap ingin check-in?`,
-                    );
-                    setTempVisitData(visitData);
-                    setLoading(false);
-                    return;
-                }
-
-                proceedCheckIn(visitData);
-            },
-            (err) => {
-                setLoading(false);
-                setError(
-                    'Gagal mengakses lokasi GPS. Pastikan izin lokasi aktif.',
-                );
-                console.error(err);
-            },
-            { enableHighAccuracy: true, timeout: 10000 },
+    const estimateShopDistance = (fix: VisitGpsFix) => {
+        if (!targetLatitude || !targetLongitude) return 0;
+        return Math.round(
+            haversineDistance(
+                fix.latitude,
+                fix.longitude,
+                targetLatitude,
+                targetLongitude,
+            ),
         );
     };
 
-    const proceedCheckIn = async (visitData: ActiveVisit) => {
-        void trackTaskStarted('/field/sales', 'sales-field', 'visit');
-        // Persist the active low-risk visit in its tenant+user partition.
+    const saveActiveVisit = (visitData: ActiveVisit) => {
+        // Persist the active visit in its tenant+user partition.
         localStorage.setItem(
             activeVisitKey(queuePartition),
             JSON.stringify(visitData),
         );
         updateJourneyPlanStatus(customerId, 'VISITING');
-
         setActiveVisit(visitData);
-        setLoading(false);
-        setWarningMsg(null);
-        setTempVisitData(null);
+        void trackTaskStarted('/field/sales', 'sales-field', 'visit');
+    };
 
-        // Best-effort server call
+    const proceedCheckIn = async (visitData: ActiveVisit, accuracy: number) => {
         try {
             const result = await startFieldVisitAction({
                 customerId,
                 latitude: visitData.latitude,
                 longitude: visitData.longitude,
-                distance: visitData.distance,
-                clientVisitId:
-                    visitData.clientVisitId ||
-                    `v_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+                accuracy,
+                clientVisitId: visitData.clientVisitId ?? newClientVisitId(),
                 routePlanItemId,
                 isExtraCall: isOutsideRoute || false,
                 extraReason: isOutsideRoute
@@ -287,23 +217,72 @@ export function VisitCheckInCard({
                     : undefined,
                 purpose: visitData.purpose,
             });
-            if (!result.success) {
-                void trackTaskFailed(
-                    '/field/sales',
-                    'sales-field',
-                    'visit-checkin',
-                    'SERVER',
-                );
+            setWarningMsg(null);
+            if (result.success) {
+                saveActiveVisit(visitData);
+                return;
             }
+            // Rejected by the server (outside the shop radius, weak GPS):
+            // nothing is kept locally.
+            setError(result.error);
+            void trackTaskFailed(
+                '/field/sales',
+                'sales-field',
+                'visit-checkin',
+                'SERVER',
+            );
         } catch {
+            // Network failure: keep the visit locally; VisitSyncBanner syncs it later.
+            saveActiveVisit(visitData);
             void trackTaskFailed(
                 '/field/sales',
                 'sales-field',
                 'visit-checkin',
                 'NETWORK',
             );
-            // Server call failed — will be synced later via VisitSyncBanner
+        } finally {
+            setLoading(false);
         }
+    };
+
+    const handleCheckIn = async () => {
+        if (!purpose.trim()) {
+            setError('Isi tujuan kunjungan terlebih dahulu.');
+            return;
+        }
+
+        setLoading(true);
+        setError(null);
+        setGpsError(null);
+        setWarningMsg(null);
+
+        let fix: VisitGpsFix;
+        try {
+            fix = await readVisitGpsFix();
+        } catch (err) {
+            setLoading(false);
+            setGpsError(
+                err instanceof Error ? err.message : GPS_FALLBACK_MESSAGE,
+            );
+            return;
+        }
+
+        const distance = estimateShopDistance(fix);
+        const visitData: ActiveVisit = {
+            customerId,
+            checkInTime: new Date().toISOString(),
+            latitude: fix.latitude,
+            longitude: fix.longitude,
+            distance,
+            clientVisitId: newClientVisitId(),
+            purpose: purpose.trim(),
+        };
+        if (distance > CLIENT_HINT_RADIUS_METERS) {
+            setWarningMsg(
+                `Perkiraan jarak Anda ${distance} m dari toko. Server yang memutuskan apakah check-in diterima.`,
+            );
+        }
+        await proceedCheckIn(visitData, fix.accuracy);
     };
 
     const updateJourneyPlanStatus = (
@@ -462,32 +441,33 @@ export function VisitCheckInCard({
                 </div>
             )}
 
-            {/* Warning check-in far distance */}
-            {warningMsg && tempVisitData && (
-                <div className="p-3 bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs rounded-lg border border-amber-200 dark:border-amber-900/30 space-y-2">
+            {gpsError && (
+                <div
+                    role="alert"
+                    className="p-3 bg-destructive/10 text-destructive text-xs rounded-lg border border-destructive/20 space-y-2"
+                >
+                    <p className="font-semibold">
+                        Lokasi GPS wajib untuk check-in
+                    </p>
+                    <p>{gpsError}</p>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={loading}
+                        onClick={() => void handleCheckIn()}
+                        className="h-8 text-xs bg-transparent"
+                    >
+                        Coba lagi
+                    </Button>
+                </div>
+            )}
+
+            {/* Informational distance hint; the server makes the decision */}
+            {warningMsg && (
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs rounded-lg border border-amber-200 dark:border-amber-900/30">
                     <div className="flex gap-2 items-start">
                         <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
                         <p>{warningMsg}</p>
-                    </div>
-                    <div className="flex gap-2 justify-end">
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                                setWarningMsg(null);
-                                setTempVisitData(null);
-                            }}
-                            className="h-8 text-xs border-amber-300 text-amber-800 hover:bg-amber-100 bg-transparent"
-                        >
-                            Batal
-                        </Button>
-                        <Button
-                            size="sm"
-                            onClick={() => proceedCheckIn(tempVisitData)}
-                            className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white"
-                        >
-                            Lanjutkan Check-in
-                        </Button>
                     </div>
                 </div>
             )}
@@ -604,14 +584,14 @@ export function VisitCheckInCard({
                             maxLength={VISIT_PURPOSE_MAX_LENGTH}
                             value={purpose}
                             onChange={(e) => setPurpose(e.target.value)}
-                            disabled={loading || Boolean(tempVisitData)}
+                            disabled={loading}
                         />
                         <p className="text-right text-[10px] text-muted-foreground">
                             {purpose.length}/{VISIT_PURPOSE_MAX_LENGTH}
                         </p>
                     </div>
                     <Button
-                        onClick={handleCheckIn}
+                        onClick={() => void handleCheckIn()}
                         disabled={loading || !purpose.trim()}
                         className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center justify-center gap-2 h-11 rounded-xl active:scale-98 transition-all"
                     >

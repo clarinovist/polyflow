@@ -12,6 +12,7 @@ import { ShellCloseSettings } from './ShellCloseSettings';
 import { ConversionCostSettings } from './ConversionCostSettings';
 import { RoutingFeatureSettings } from './RoutingFeatureSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { VisitGeofenceSettingsPanel } from './VisitGeofenceSettings';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     Settings as SettingsIcon,
@@ -195,7 +196,12 @@ export function SettingsTabs({
                     <AccessControlTab activeModules={activeModules} />
                 ) : null;
             case 'attendance':
-                return isAdmin ? <AttendanceSettingsPanel /> : null;
+                return isAdmin ? (
+                    <div className="space-y-4">
+                        <AttendanceSettingsPanel />
+                        <VisitGeofenceSettingsPanel />
+                    </div>
+                ) : null;
             case 'kiosk':
                 return isAdmin ? (
                     <div className="space-y-4">

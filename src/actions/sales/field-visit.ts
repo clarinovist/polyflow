@@ -16,7 +16,7 @@ export const startFieldVisitAction = withTenant(
         customerId: string;
         latitude: number;
         longitude: number;
-        distance: number;
+        accuracy?: number;
         clientVisitId: string;
         routePlanItemId?: string;
         isExtraCall?: boolean;

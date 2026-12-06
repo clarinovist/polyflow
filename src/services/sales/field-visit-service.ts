@@ -1,12 +1,29 @@
 import { prisma } from '@/lib/core/prisma';
 import { logActivity } from '@/lib/tools/audit';
 import { Decimal } from '@prisma/client/runtime/library';
-import { NotFoundError } from '@/lib/errors/errors';
+import {
+    BusinessRuleError,
+    NotFoundError,
+    ValidationError,
+} from '@/lib/errors/errors';
 import { getInitialReviewStatus } from '@/lib/sales/route-compliance';
 import {
     normalizeVisitPurpose,
     purposeBackfill,
 } from '@/lib/sales/visit-purpose';
+import {
+    buildVisitRejectionMessage,
+    describeVisitLocationNote,
+    evaluateVisitLocation,
+    hasUsableCoordinate,
+    isVisitLocationBlocked,
+    shouldFlagVisitForReview,
+    VISIT_GPS_REQUIRED_MESSAGE,
+    VISIT_OFFLINE_NO_GPS_MESSAGE,
+    type VisitGeofenceConfig,
+    type VisitLocationInput,
+} from '@/services/sales/visit-geofence';
+import { readVisitGeofenceConfig } from '@/services/sales/visit-geofence-settings';
 
 type StartVisitInput = {
     userId: string;
@@ -14,7 +31,7 @@ type StartVisitInput = {
     routePlanItemId?: string;
     latitude: number;
     longitude: number;
-    distance: number;
+    accuracy?: number | null;
     clientVisitId: string;
     isExtraCall?: boolean;
     extraReason?: string;
@@ -57,18 +74,86 @@ type ExistingVisitSnapshot = {
     routePlanItemId?: string | null;
 };
 
+type CustomerPoint = { latitude: unknown; longitude: unknown };
+type VisitFix = {
+    latitude: number;
+    longitude: number;
+    accuracy?: number | null;
+};
+type SettingsDb = Parameters<typeof readVisitGeofenceConfig>[0];
+
+/** Prisma Decimal or plain number to a coordinate; missing stays null. */
+function toCoordinate(value: unknown): number | null {
+    return value === null || value === undefined ? null : Number(value);
+}
+
+function buildLocationInput(
+    fix: VisitFix,
+    customer: CustomerPoint | null,
+): VisitLocationInput {
+    return {
+        lat: fix.latitude,
+        lng: fix.longitude,
+        accuracy: fix.accuracy,
+        customerLat: toCoordinate(customer?.latitude),
+        customerLng: toCoordinate(customer?.longitude),
+    };
+}
+
+/** Distance is stored in whole metres; an unmeasurable distance is stored as 0. */
+function toStoredDistance(distanceMeters: number | null): number {
+    return distanceMeters === null ? 0 : Math.round(distanceMeters);
+}
+
+function reviewStatusForLocation(
+    verdict: ReturnType<typeof evaluateVisitLocation>['verdict'],
+    mode: VisitGeofenceConfig['mode'],
+): 'PENDING' | undefined {
+    return shouldFlagVisitForReview(verdict, mode) ? 'PENDING' : undefined;
+}
+
+/**
+ * Check-in location gate. A GPS fix is always required (the record needs a
+ * real position); the geofence then decides whether an out-of-radius or
+ * low-accuracy fix is rejected (enforce) or kept (observe, off).
+ */
+async function resolveStartLocation(
+    db: SettingsDb,
+    input: StartVisitInput,
+    customer: CustomerPoint,
+) {
+    if (!hasUsableCoordinate(input.latitude, input.longitude)) {
+        throw new ValidationError(VISIT_GPS_REQUIRED_MESSAGE);
+    }
+    const config = await readVisitGeofenceConfig(db);
+    const locationInput = buildLocationInput(input, customer);
+    const evaluation = evaluateVisitLocation(locationInput, config);
+    if (isVisitLocationBlocked(evaluation.verdict, config.mode)) {
+        throw new BusinessRuleError(
+            buildVisitRejectionMessage(locationInput, evaluation, config),
+            {
+                verdict: evaluation.verdict,
+                distanceMeters: evaluation.distanceMeters,
+            },
+            'VISIT_LOCATION_REJECTED',
+        );
+    }
+    return {
+        evaluation,
+        reviewStatus: reviewStatusForLocation(evaluation.verdict, config.mode),
+    };
+}
+
 /**
  * Starts a visit session. Creates the visit record server-side
- * and links it to the route plan item if provided.
+ * and links it to the route plan item if provided. The distance is measured
+ * here from the customer point; the client-sent value is never trusted.
  */
 export async function startFieldVisit(input: StartVisitInput) {
     const {
         userId,
         customerId,
         routePlanItemId,
-        latitude,
-        longitude,
-        distance,
         clientVisitId,
         isExtraCall = false,
         extraReason,
@@ -77,7 +162,7 @@ export async function startFieldVisit(input: StartVisitInput) {
     const purpose = normalizeVisitPurpose(input.purpose);
 
     return prisma.$transaction(async (tx) => {
-        // Check idempotency
+        // Check idempotency first: a replay returns the stored visit untouched
         const existing = await tx.salesVisit.findUnique({
             where: { userId_clientVisitId: { userId, clientVisitId } },
         });
@@ -104,6 +189,12 @@ export async function startFieldVisit(input: StartVisitInput) {
             }
         }
 
+        const { evaluation, reviewStatus } = await resolveStartLocation(
+            tx,
+            input,
+            customer,
+        );
+
         const now = new Date();
         // Set checkOutTime to now as placeholder; will be updated on actual checkout
         const visit = await tx.salesVisit.create({
@@ -113,9 +204,9 @@ export async function startFieldVisit(input: StartVisitInput) {
                 checkInTime: now,
                 checkOutTime: now,
                 durationSeconds: 0,
-                latitude: new Decimal(latitude),
-                longitude: new Decimal(longitude),
-                distance,
+                latitude: new Decimal(input.latitude),
+                longitude: new Decimal(input.longitude),
+                distance: toStoredDistance(evaluation.distanceMeters),
                 clientVisitId,
                 purpose,
                 routePlanItemId: routePlanItemId || undefined,
@@ -127,6 +218,7 @@ export async function startFieldVisit(input: StartVisitInput) {
                           | 'PERMINTAAN_DADAKAN'
                           | 'TOKO_TUTUP_GANTI')
                     : undefined,
+                reviewStatus,
             },
         });
 
@@ -143,7 +235,7 @@ export async function startFieldVisit(input: StartVisitInput) {
             action: 'VISIT_STARTED',
             entityType: 'SalesVisit',
             entityId: visit.id,
-            details: `Check-in ke ${customer.name}${isExtraCall ? ' (Extra Call)' : ''}`,
+            details: `Check-in ke ${customer.name}${isExtraCall ? ' (Extra Call)' : ''}${describeVisitLocationNote(evaluation)}`,
         });
 
         return visit;
@@ -257,6 +349,85 @@ async function reconcileExistingVisit(
 }
 
 /**
+ * Creates a visit from an offline log. Never rejects a past visit for its
+ * distance: an out-of-radius visit is recorded and flagged for review. A log
+ * without a real GPS fix is refused rather than given made-up coordinates.
+ */
+async function createSyncedVisit(
+    userId: string,
+    log: SyncVisitLog,
+    purpose: string | null,
+    config: VisitGeofenceConfig,
+) {
+    if (!hasUsableCoordinate(log.latitude, log.longitude)) {
+        throw new ValidationError(VISIT_OFFLINE_NO_GPS_MESSAGE);
+    }
+    const customer = await prisma.customer.findUnique({
+        where: { id: log.customerId },
+        select: { latitude: true, longitude: true },
+    });
+    const evaluation = evaluateVisitLocation(
+        buildLocationInput(log, customer),
+        config,
+    );
+    const initialReviewStatus = getInitialReviewStatus({
+        isExtraCall: log.isExtraCall ?? false,
+        extraReason: log.extraReason,
+    });
+
+    const visit = await prisma.salesVisit.create({
+        data: {
+            customerId: log.customerId,
+            userId,
+            checkInTime: new Date(log.checkInTime),
+            checkOutTime: new Date(log.checkOutTime),
+            durationSeconds: log.durationSeconds,
+            latitude: new Decimal(log.latitude),
+            longitude: new Decimal(log.longitude),
+            // Without a customer point the client's own distance is kept, as before.
+            distance:
+                evaluation.distanceMeters === null
+                    ? log.distance
+                    : toStoredDistance(evaluation.distanceMeters),
+            notes: log.notes,
+            photoUrl: log.photoUrl,
+            purpose,
+            clientVisitId: log.clientVisitId,
+            isExtraCall: log.isExtraCall ?? false,
+            extraReason: log.extraReason
+                ? (log.extraReason as
+                      | 'TOKO_BARU'
+                      | 'DEKAT_RUTE'
+                      | 'PERMINTAAN_DADAKAN'
+                      | 'TOKO_TUTUP_GANTI')
+                : undefined,
+            routePlanItemId: log.routePlanItemId || undefined,
+            reviewStatus:
+                reviewStatusForLocation(evaluation.verdict, config.mode) ??
+                initialReviewStatus,
+        },
+    });
+
+    // Complete route item if linked
+    if (log.routePlanItemId) {
+        await prisma.salesRoutePlanItem.update({
+            where: { id: log.routePlanItemId },
+            data: { status: 'COMPLETED' },
+        });
+    }
+
+    await logActivity({
+        userId,
+        action: 'VISIT_SYNCED',
+        entityType: 'SalesVisit',
+        entityId: visit.id,
+        details: `Kunjungan sync dari offline (${log.durationSeconds}s)${describeVisitLocationNote(evaluation)}`,
+    });
+
+    return visit;
+}
+
+/**
  * Syncs offline visit logs with idempotency.
  * Returns the result for each client visit.
  */
@@ -267,6 +438,7 @@ export async function syncVisitLogs(userId: string, logs: SyncVisitLog[]) {
         visitId?: string;
         error?: string;
     }[] = [];
+    const config = await readVisitGeofenceConfig(prisma);
 
     for (const log of logs) {
         try {
@@ -292,54 +464,7 @@ export async function syncVisitLogs(userId: string, logs: SyncVisitLog[]) {
                 continue;
             }
 
-            const initialReviewStatus = getInitialReviewStatus({
-                isExtraCall: log.isExtraCall ?? false,
-                extraReason: log.extraReason,
-            });
-
-            const visit = await prisma.salesVisit.create({
-                data: {
-                    customerId: log.customerId,
-                    userId,
-                    checkInTime: new Date(log.checkInTime),
-                    checkOutTime: new Date(log.checkOutTime),
-                    durationSeconds: log.durationSeconds,
-                    latitude: new Decimal(log.latitude),
-                    longitude: new Decimal(log.longitude),
-                    distance: log.distance,
-                    notes: log.notes,
-                    photoUrl: log.photoUrl,
-                    purpose,
-                    clientVisitId: log.clientVisitId,
-                    isExtraCall: log.isExtraCall ?? false,
-                    extraReason: log.extraReason
-                        ? (log.extraReason as
-                              | 'TOKO_BARU'
-                              | 'DEKAT_RUTE'
-                              | 'PERMINTAAN_DADAKAN'
-                              | 'TOKO_TUTUP_GANTI')
-                        : undefined,
-                    routePlanItemId: log.routePlanItemId || undefined,
-                    reviewStatus: initialReviewStatus,
-                },
-            });
-
-            // Complete route item if linked
-            if (log.routePlanItemId) {
-                await prisma.salesRoutePlanItem.update({
-                    where: { id: log.routePlanItemId },
-                    data: { status: 'COMPLETED' },
-                });
-            }
-
-            await logActivity({
-                userId,
-                action: 'VISIT_SYNCED',
-                entityType: 'SalesVisit',
-                entityId: visit.id,
-                details: `Kunjungan sync dari offline (${log.durationSeconds}s)`,
-            });
-
+            const visit = await createSyncedVisit(userId, log, purpose, config);
             results.push({
                 clientVisitId: log.clientVisitId,
                 success: true,

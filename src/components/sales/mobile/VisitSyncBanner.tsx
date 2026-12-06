@@ -13,6 +13,10 @@ import {
 } from '@/lib/mobile/visit-offline-queue';
 import { executeQueuedVisit } from '@/lib/mobile/sales-visit-offline-command';
 import {
+    hasUsableCoordinate,
+    VISIT_OFFLINE_NO_GPS_MESSAGE,
+} from '@/services/sales/visit-geofence';
+import {
     trackMobileTaskEvent,
     trackTaskRetry,
 } from '@/lib/analytics/mobile-task-events';
@@ -39,6 +43,17 @@ type VisitLog = {
 };
 
 const MAX_RETRIES = 3;
+
+function splitByGpsFix(logs: VisitLog[]) {
+    return {
+        withGps: logs.filter((log) =>
+            hasUsableCoordinate(log.latitude, log.longitude),
+        ),
+        withoutGps: logs.filter(
+            (log) => !hasUsableCoordinate(log.latitude, log.longitude),
+        ),
+    };
+}
 
 export function VisitSyncBanner({
     partition,
@@ -91,7 +106,14 @@ export function VisitSyncBanner({
     }, [checkUnsyncedLogs]);
 
     const handleSync = async (retryLogs: VisitLog[] | null = null) => {
-        const logsToSync = retryLogs ?? unsyncedLogs;
+        const requested = retryLogs ?? unsyncedLogs;
+        if (requested.length === 0) return;
+        // Entries without a real GPS fix are refused here, never sent with invented coordinates.
+        const { withGps: logsToSync, withoutGps } = splitByGpsFix(requested);
+        if (withoutGps.length > 0) {
+            markGpsMissing(withoutGps);
+            toast.error(VISIT_OFFLINE_NO_GPS_MESSAGE);
+        }
         if (logsToSync.length === 0) return;
         if (!isOnline) {
             toast.error(
@@ -109,8 +131,8 @@ export function VisitSyncBanner({
                 checkInTime: log.checkInTime,
                 checkOutTime: log.checkOutTime,
                 durationSeconds: log.durationSeconds,
-                latitude: log.latitude || -6.2,
-                longitude: log.longitude || 106.8,
+                latitude: log.latitude,
+                longitude: log.longitude,
                 distance: log.distance,
                 notes: log.notes,
                 photoUrl: log.photoUrl || null,
@@ -177,6 +199,10 @@ export function VisitSyncBanner({
                     );
                     toast.warning(
                         `${syncedCount} sinkron, ${failedCount} gagal`,
+                        {
+                            description: serverResults.find((r) => !r.success)
+                                ?.error,
+                        },
                     );
                 } else {
                     void trackMobileTaskEvent(
@@ -236,6 +262,21 @@ export function VisitSyncBanner({
             writeVisitQueue(localStorage, partition, updated);
             checkUnsyncedLogs();
         }
+    };
+
+    // Entries without GPS can never succeed, so they go straight to the failed state
+    // where the existing Hapus action discards them.
+    const markGpsMissing = (logs: VisitLog[]) => {
+        const ids = new Set(logs.map((l) => l.id));
+        const stored = readVisitQueue(localStorage, partition) as VisitLog[];
+        writeVisitQueue(
+            localStorage,
+            partition,
+            stored.map((log) =>
+                ids.has(log.id) ? { ...log, retryCount: MAX_RETRIES } : log,
+            ),
+        );
+        checkUnsyncedLogs();
     };
 
     const handleRetryFailed = () => {
