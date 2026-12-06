@@ -17,6 +17,10 @@ import { assertFactoryMonitorAccess } from '@/lib/production/factory-monitor-acc
 import { canSeeNavHref } from '@/lib/auth/permission-match';
 import { readProductionMobileOverview } from '@/services/production/production-mobile-dashboard-service';
 import { readWarehouseInventoryThresholdSnapshot } from '@/services/inventory/warehouse-dashboard-service';
+import {
+    readDaysOfCoverAlerts,
+    type DaysOfCoverAlerts,
+} from '@/services/inventory/days-of-cover';
 import { buildPurchasingDashboardWaitingReceiptWhere } from '@/services/purchasing/purchasing-dashboard-query';
 import { readHrdDashboardMobileAggregate } from '@/services/hrd/hrd-dashboard-service';
 
@@ -791,6 +795,9 @@ export interface FactoryManagerExecutiveOverview {
               };
           }
         | { status: 'UNAVAILABLE'; data: null };
+    materialCover:
+        | { status: 'AVAILABLE'; data: DaysOfCoverAlerts }
+        | { status: 'UNAVAILABLE'; data: null };
 }
 
 export const getFactoryManagerExecutiveOverview = withTenant(
@@ -813,13 +820,15 @@ export const getFactoryManagerExecutiveOverview = withTenant(
                 );
             }
 
-            const [stock, purchasing, workforce] = await Promise.allSettled([
-                readWarehouseInventoryThresholdSnapshot(),
-                db.purchaseOrder.count({
-                    where: buildPurchasingDashboardWaitingReceiptWhere(),
-                }),
-                readHrdDashboardMobileAggregate(db),
-            ]);
+            const [stock, purchasing, workforce, materialCover] =
+                await Promise.allSettled([
+                    readWarehouseInventoryThresholdSnapshot(),
+                    db.purchaseOrder.count({
+                        where: buildPurchasingDashboardWaitingReceiptWhere(),
+                    }),
+                    readHrdDashboardMobileAggregate(db),
+                    readDaysOfCoverAlerts(db),
+                ]);
 
             let workforceSection: FactoryManagerExecutiveOverview['workforce'] =
                 { status: 'UNAVAILABLE', data: null };
@@ -877,6 +886,13 @@ export const getFactoryManagerExecutiveOverview = withTenant(
                           }
                         : { status: 'UNAVAILABLE', data: null },
                 workforce: workforceSection,
+                materialCover:
+                    materialCover.status === 'fulfilled'
+                        ? {
+                              status: 'AVAILABLE',
+                              data: materialCover.value,
+                          }
+                        : { status: 'UNAVAILABLE', data: null },
             };
 
             return serializeData(overview);

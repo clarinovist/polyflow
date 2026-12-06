@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { WarehouseMobileDashboard } from '@/actions/dashboard/warehouse-mobile-dashboard';
 import { MobileDataFreshness } from '@/components/mobile';
+import { MaterialDaysOfCoverCard } from '@/components/inventory/MaterialDaysOfCoverCard';
 
 const SECTION_HEADING_CLASS =
     'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
@@ -29,6 +30,44 @@ function UnavailableCard({ label }: { label: string }) {
             <p className="text-sm font-medium">{label} tidak tersedia</p>
             <p className="mt-1 text-xs text-muted-foreground">
                 Data gagal dimuat dan tidak dihitung sebagai nol.
+            </p>
+        </div>
+    );
+}
+
+function formatPlannedDate(isoDate: string): string {
+    return new Date(isoDate).toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+    });
+}
+
+function NextIncomingCard({
+    section,
+}: {
+    section: WarehouseMobileDashboard['nextIncoming'];
+}) {
+    if (section.status === 'UNAVAILABLE') {
+        return <UnavailableCard label="Barang datang berikutnya" />;
+    }
+    if (section.status !== 'AVAILABLE' || section.data === null) return null;
+    const { orderNumber, supplierName, expectedDate, itemCount } = section.data;
+    return (
+        <div className={CARD_CLASS}>
+            <p className="text-xs text-muted-foreground">
+                Barang datang berikutnya
+            </p>
+            <p className="mt-1 font-mono text-sm font-semibold">
+                {orderNumber}
+            </p>
+            <p className="text-sm">{supplierName}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+                {expectedDate
+                    ? `Rencana ${formatPlannedDate(expectedDate)}`
+                    : 'Tanggal rencana belum diisi'}{' '}
+                · {itemCount} item
             </p>
         </div>
     );
@@ -113,6 +152,9 @@ export function WarehouseMobileHomeClient({
                 ) : data.receiving.status === 'UNAVAILABLE' ? (
                     <UnavailableCard label="Antrean penerimaan" />
                 ) : null}
+                {data.links.incoming && (
+                    <NextIncomingCard section={data.nextIncoming} />
+                )}
                 {data.loads.status === 'AVAILABLE' && data.links.outgoing ? (
                     <WarehouseTaskRow
                         href={data.links.outgoing}
@@ -228,6 +270,14 @@ export function WarehouseMobileHomeClient({
                     )}
                 </div>
             </section>
+
+            {data.materialCover.status === 'AVAILABLE' ? (
+                <MaterialDaysOfCoverCard
+                    items={data.materialCover.data.items}
+                />
+            ) : data.materialCover.status === 'UNAVAILABLE' ? (
+                <UnavailableCard label="Bahan hampir habis" />
+            ) : null}
 
             {data.loadingAttention.status !== 'HIDDEN' && (
                 <section

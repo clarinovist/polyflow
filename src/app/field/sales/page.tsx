@@ -113,6 +113,11 @@ export default async function FieldSalesDashboardPage() {
                     <RouteTodaySection
                         businessDate={overview.businessDate}
                         routePlan={route.data}
+                        routeReceivables={
+                            sections.routeReceivables.status === 'AVAILABLE'
+                                ? sections.routeReceivables.data
+                                : null
+                        }
                         activeCustomers={
                             customers.status === 'AVAILABLE'
                                 ? customers.data

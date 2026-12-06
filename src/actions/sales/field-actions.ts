@@ -258,7 +258,14 @@ export const getMyFieldReceivables = withTenant(
         return safeAction(async () => {
             const session = await requireSalesAccess();
             const scope = getFieldSalesScope(session);
-            const where = { AND: [scopedInvoiceWhere(scope), await (await import('@/services/finance/sales-receivable-query')).positiveSalesReceivableWhere()] };
+            const where = {
+                AND: [
+                    scopedInvoiceWhere(scope),
+                    await (
+                        await import('@/services/finance/sales-receivable-query')
+                    ).positiveSalesReceivableWhere(),
+                ],
+            };
 
             const invoices = await prisma.invoice.findMany({
                 where,
@@ -266,6 +273,7 @@ export const getMyFieldReceivables = withTenant(
                     salesOrder: {
                         select: {
                             orderNumber: true,
+                            customerId: true,
                             customer: { select: { name: true } },
                         },
                     },

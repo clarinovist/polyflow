@@ -101,6 +101,46 @@ export async function readWarehouseReceivablePOs(
     });
 }
 
+export interface WarehouseNextIncomingPO {
+    orderNumber: string;
+    supplierName: string;
+    expectedDate: string | null;
+    itemCount: number;
+}
+
+/** Nearest PO still waiting for goods; no amounts, since warehouse users do not see prices. */
+export async function readWarehouseNextIncomingPO(
+    db: WarehouseOperationalReaderDb,
+): Promise<WarehouseNextIncomingPO | null> {
+    const po = await db.purchaseOrder.findFirst({
+        where: {
+            status: {
+                in: [
+                    PurchaseOrderStatus.SENT,
+                    PurchaseOrderStatus.PARTIAL_RECEIVED,
+                ],
+            },
+        },
+        orderBy: [
+            { expectedDate: { sort: 'asc', nulls: 'last' } },
+            { orderDate: 'asc' },
+        ],
+        select: {
+            orderNumber: true,
+            expectedDate: true,
+            supplier: { select: { name: true } },
+            _count: { select: { items: true } },
+        },
+    });
+    if (!po) return null;
+    return {
+        orderNumber: po.orderNumber,
+        supplierName: po.supplier.name,
+        expectedDate: po.expectedDate?.toISOString() ?? null,
+        itemCount: po._count.items,
+    };
+}
+
 export async function readWarehouseMaterialQueue(
     db: WarehouseOperationalReaderDb,
 ): Promise<number> {

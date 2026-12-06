@@ -38,9 +38,11 @@ vi.mock('@/lib/core/prisma', () => ({ getTenantDbFromContext: vi.fn() }));
 
 import {
     createFieldSalesMobileReader,
+    fieldSalesReceivableWhere,
     readFieldSalesMobileOverview,
     type FieldSalesMobileReader,
 } from '../mobile-field-sales-service';
+import { getFieldSalesScope } from '../field-scope';
 
 const actor = {
     user: { id: 'sales-1', role: 'SALES', roles: ['SALES'] },
@@ -68,6 +70,7 @@ function sectionReader(): FieldSalesMobileReader {
             nominal: { status: 'HIDDEN', data: null },
         }),
         readActiveCustomers: vi.fn().mockResolvedValue([]),
+        readRouteReceivables: vi.fn().mockResolvedValue([]),
         readReceivables: vi.fn().mockResolvedValue({
             total: 0,
             overdueCount: 0,
@@ -286,5 +289,116 @@ describe('Field Sales database reader', () => {
             { dueDate: { sort: 'asc', nulls: 'last' } },
             { id: 'asc' },
         ]);
+    });
+});
+
+describe('createFieldSalesMobileReader.readRouteReceivables', () => {
+    const scope = getFieldSalesScope(actor);
+
+    it('scopes open receivables to the route customers and reads no amounts without price access', async () => {
+        // Arrange
+        m.invoices.mockResolvedValue([
+            { salesOrder: { customerId: 'c1' } },
+            { salesOrder: { customerId: 'c1' } },
+        ]);
+        const reader = createFieldSalesMobileReader({ $transaction: m.transaction } as never);
+
+        // Act
+        const result = await reader.readRouteReceivables(scope, ['c1'], false);
+
+        // Assert
+        expect(result).toEqual([
+            { customerId: 'c1', openInvoiceCount: 2, remainingAmount: null },
+        ]);
+        const args = m.invoices.mock.calls[0][0];
+        expect(args.where.AND[0]).toEqual(fieldSalesReceivableWhere(scope));
+        expect(args.where.AND[1]).toEqual({
+            salesOrder: { customerId: { in: ['c1'] } },
+        });
+        expect(args.select).not.toHaveProperty('remainingAmount');
+    });
+
+    it('sums remaining balance per customer when price access is granted', async () => {
+        // Arrange
+        m.invoices.mockResolvedValue([
+            { remainingAmount: new Prisma.Decimal('100.5'), salesOrder: { customerId: 'c1' } },
+            { remainingAmount: new Prisma.Decimal('49.5'), salesOrder: { customerId: 'c1' } },
+        ]);
+        const reader = createFieldSalesMobileReader({ $transaction: m.transaction } as never);
+
+        // Act
+        const result = await reader.readRouteReceivables(scope, ['c1'], true);
+
+        // Assert
+        expect(result).toEqual([
+            { customerId: 'c1', openInvoiceCount: 2, remainingAmount: 150 },
+        ]);
+        expect(m.invoices.mock.calls[0][0].select.remainingAmount).toBe(true);
+    });
+
+    it('skips the database when the route has no customers', async () => {
+        // Arrange
+        const reader = createFieldSalesMobileReader({ $transaction: m.transaction } as never);
+
+        // Act
+        const result = await reader.readRouteReceivables(scope, [], true);
+
+        // Assert
+        expect(result).toEqual([]);
+        expect(m.invoices).not.toHaveBeenCalled();
+    });
+});
+
+describe('route receivables in the field sales overview', () => {
+    function routeWith(customerIds: string[]) {
+        return {
+            id: 'route-1',
+            date: '2026-10-10',
+            status: 'PUBLISHED',
+            items: customerIds.map((customerId, index) => ({
+                id: `item-${customerId}`,
+                customerId,
+                sortOrder: index + 1,
+                status: 'PENDING',
+                customer: { id: customerId, name: `Toko ${customerId}`, code: null, city: null },
+            })),
+        };
+    }
+
+    it('loads receivables for the customers on today route and passes the price gate through', async () => {
+        // Arrange
+        const reader = sectionReader();
+        vi.mocked(reader.readRoute).mockResolvedValue(routeWith(['c1', 'c2']));
+
+        // Act
+        await readFieldSalesMobileOverview({ actor, canViewPrices: false, now, reader });
+
+        // Assert
+        expect(reader.readRouteReceivables).toHaveBeenCalledWith(
+            expect.anything(),
+            ['c1', 'c2'],
+            false,
+        );
+    });
+
+    it('marks route receivables unavailable without reading when the route read fails', async () => {
+        // Arrange
+        const reader = sectionReader();
+        vi.mocked(reader.readRoute).mockRejectedValue(new Error('route'));
+
+        // Act
+        const result = await readFieldSalesMobileOverview({
+            actor,
+            canViewPrices: true,
+            now,
+            reader,
+        });
+
+        // Assert
+        expect(result.sections.routeReceivables).toEqual({
+            status: 'UNAVAILABLE',
+            data: null,
+        });
+        expect(reader.readRouteReceivables).not.toHaveBeenCalled();
     });
 });

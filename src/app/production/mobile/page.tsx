@@ -32,6 +32,7 @@ import {
     ProductionSectionUnavailable,
     ProductionStatTile,
     ProductionStatusChip,
+    ProductionMaterialCoverSection,
 } from './production-home-parts';
 import {
     buildProductionHomeHeadline,
@@ -506,6 +507,11 @@ export default async function ProductionMobilePage() {
             <QuickActionsSection links={overview.links} />
             {!showExecutive && <HeldMetricsSection />}
             {executive && <ExecutiveWorkforceSection executive={executive} />}
+            {executive && (
+                <ProductionMaterialCoverSection
+                    cover={executive.materialCover}
+                />
+            )}
             <ExecutiveAttendanceSection isVisible={showExecutive} />
             <MobileInsightsLink href="/production/mobile/insights" />
         </div>

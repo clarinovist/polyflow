@@ -12,6 +12,8 @@ const data: WarehouseMobileDashboard = {
     todayShipped: a({ count: 5 }), todayReceived: a({ count: 7 }), todayMaterialIssues: a({ count: 11 }),
     loadingAttention: a({ total: 8, returned: 1, items: [{ id: 'do-1', number: 'DO-001', customerName: 'Customer A', deliveryDate: '2026-10-10T05:00:00Z', href: '/warehouse/mobile/outgoing/do-1' }] }),
     openOpname: a({ count: 9 }),
+    nextIncoming: { status: 'HIDDEN', data: null },
+    materialCover: a({ items: [] }),
     links: { outgoing: '/warehouse/mobile/outgoing', incoming: '/warehouse/mobile/incoming', opname: '/warehouse/mobile/opname' },
 };
 describe('WarehouseMobileHomeClient', () => {

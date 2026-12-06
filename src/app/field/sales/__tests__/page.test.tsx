@@ -62,6 +62,7 @@ const data = {
             nominal: { status: 'HIDDEN', data: null },
         }),
         activeCustomers: available([]),
+        routeReceivables: available([]),
         receivables: available({
             total: 2,
             overdueCount: 1,

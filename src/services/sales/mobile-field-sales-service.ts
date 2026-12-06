@@ -14,6 +14,10 @@ import {
 } from '@/services/dashboard/mobile-section-state';
 import { positiveSalesReceivableWhere } from '@/services/finance/sales-receivable-query';
 import {
+    summarizeRouteReceivables,
+    type FieldSalesRouteReceivable,
+} from '@/services/sales/route-receivables';
+import {
     getFieldSalesScope,
     scopedSalesOrderWhere,
     type FieldSalesActorScope,
@@ -128,6 +132,7 @@ export type FieldSalesMobileOverviewDto = {
         pipeline: MobileSection<FieldSalesPipelineDto>;
         activeCustomers: MobileSection<FieldSalesCustomerDto[]>;
         receivables: MobileSection<FieldSalesReceivablesDto>;
+        routeReceivables: MobileSection<FieldSalesRouteReceivable[]>;
     };
 };
 
@@ -167,6 +172,11 @@ export interface FieldSalesMobileReader {
         temporal: TemporalContext,
         canViewPrices: boolean,
     ): Promise<FieldSalesReceivablesDto>;
+    readRouteReceivables(
+        scope: FieldSalesActorScope,
+        customerIds: readonly string[],
+        canViewPrices: boolean,
+    ): Promise<FieldSalesRouteReceivable[]>;
 }
 
 function decimalNumber(value: unknown): number {
@@ -512,6 +522,28 @@ export function createFieldSalesMobileReader(
                 }),
             );
         },
+        readRouteReceivables(scope, customerIds, canViewPrices) {
+            if (customerIds.length === 0) return Promise.resolve([]);
+            return withRepeatableRead(db, async (tx) => {
+                const rows = await tx.invoice.findMany({
+                    where: {
+                        AND: [
+                            fieldSalesReceivableWhere(scope),
+                            {
+                                salesOrder: {
+                                    customerId: { in: [...customerIds] },
+                                },
+                            },
+                        ],
+                    },
+                    select: {
+                        ...(canViewPrices ? { remainingAmount: true } : {}),
+                        salesOrder: { select: { customerId: true } },
+                    },
+                });
+                return summarizeRouteReceivables(rows, canViewPrices);
+            });
+        },
         readReceivables(scope, temporal, canViewPrices) {
             return withRepeatableRead(db, async (tx) => {
                 const where = fieldSalesReceivableWhere(scope);
@@ -631,6 +663,10 @@ function sectionFromOutcome<T>(
         : unavailableSection<T>();
 }
 
+function routeCustomerIds(plan: FieldSalesRouteDto | null): string[] {
+    return plan?.items.map((item) => item.customerId) ?? [];
+}
+
 export async function readFieldSalesMobileOverview(input: {
     actor: Parameters<typeof getFieldSalesScope>[0];
     canViewPrices: boolean;
@@ -674,50 +710,70 @@ export async function readFieldSalesMobileOverview(input: {
             return createFieldSalesMobileReader(tenantDb);
         })();
 
-    const [route, followUps, compliance, pipeline, customers, receivables] =
-        await Promise.allSettled([
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'route-today',
-                generatedAt: now,
-                read: () => reader.readRoute(scope, temporal),
-            }),
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'follow-ups',
-                generatedAt: now,
-                read: () => reader.readFollowUps(scope, temporal),
-            }),
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'compliance',
-                generatedAt: now,
-                read: () => reader.readCompliance(scope, temporal),
-            }),
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'pipeline',
-                generatedAt: now,
-                read: () => reader.readPipeline(scope, input.canViewPrices),
-            }),
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'active-customers',
-                generatedAt: now,
-                read: () => reader.readActiveCustomers(scope, temporal),
-            }),
-            observeDashboardSection({
-                route: 'field-sales-mobile',
-                section: 'receivables',
-                generatedAt: now,
-                read: () =>
-                    reader.readReceivables(
-                        scope,
-                        temporal,
-                        input.canViewPrices,
-                    ),
-            }),
-        ]);
+    const routePromise = observeDashboardSection({
+        route: 'field-sales-mobile',
+        section: 'route-today',
+        generatedAt: now,
+        read: () => reader.readRoute(scope, temporal),
+    });
+    // Chained off the route so the chips reuse today's stops without a second round trip.
+    const routeReceivablesPromise = routePromise.then((plan) =>
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'route-receivables',
+            generatedAt: now,
+            read: () =>
+                reader.readRouteReceivables(
+                    scope,
+                    routeCustomerIds(plan),
+                    input.canViewPrices,
+                ),
+        }),
+    );
+
+    const [
+        route,
+        followUps,
+        compliance,
+        pipeline,
+        customers,
+        receivables,
+        routeReceivables,
+    ] = await Promise.allSettled([
+        routePromise,
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'follow-ups',
+            generatedAt: now,
+            read: () => reader.readFollowUps(scope, temporal),
+        }),
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'compliance',
+            generatedAt: now,
+            read: () => reader.readCompliance(scope, temporal),
+        }),
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'pipeline',
+            generatedAt: now,
+            read: () => reader.readPipeline(scope, input.canViewPrices),
+        }),
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'active-customers',
+            generatedAt: now,
+            read: () => reader.readActiveCustomers(scope, temporal),
+        }),
+        observeDashboardSection({
+            route: 'field-sales-mobile',
+            section: 'receivables',
+            generatedAt: now,
+            read: () =>
+                reader.readReceivables(scope, temporal, input.canViewPrices),
+        }),
+        routeReceivablesPromise,
+    ]);
 
     return {
         generatedAt: now.toISOString(),
@@ -731,6 +787,7 @@ export async function readFieldSalesMobileOverview(input: {
             pipeline: sectionFromOutcome(pipeline),
             activeCustomers: sectionFromOutcome(customers),
             receivables: sectionFromOutcome(receivables),
+            routeReceivables: sectionFromOutcome(routeReceivables),
         },
     };
 }

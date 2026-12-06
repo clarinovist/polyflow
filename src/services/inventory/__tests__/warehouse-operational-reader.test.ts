@@ -7,13 +7,14 @@ import {
 import {
     readWarehouseDesktopOperational,
     readWarehouseLoadingAttention,
+    readWarehouseNextIncomingPO,
     readWarehouseOperationalSnapshot,
     readWarehouseTodayActivity,
     readWarehouseTodayKPIs,
 } from '../warehouse-operational-reader';
 
 const db = {
-    purchaseOrder: { count: vi.fn() },
+    purchaseOrder: { count: vi.fn(), findFirst: vi.fn() },
     deliveryOrder: { count: vi.fn(), groupBy: vi.fn(), findMany: vi.fn() },
     productionOrder: { count: vi.fn() },
     goodsReceipt: { count: vi.fn() },
@@ -209,6 +210,88 @@ describe('canonical Warehouse operational readers', () => {
             },
             orderBy: [{ deliveryDate: 'asc' }, { id: 'asc' }],
             take: 3,
+        });
+    });
+});
+
+describe('readWarehouseNextIncomingPO', () => {
+    beforeEach(() => vi.resetAllMocks());
+
+    it('returns the nearest open PO with supplier name, planned date, and item count', async () => {
+        // Arrange
+        db.purchaseOrder.findFirst.mockResolvedValue({
+            orderNumber: 'PO-001',
+            expectedDate: new Date('2026-12-10T00:00:00.000Z'),
+            supplier: { name: 'Supplier A' },
+            _count: { items: 4 },
+        });
+
+        // Act
+        const result = await readWarehouseNextIncomingPO(db as never);
+
+        // Assert
+        expect(result).toEqual({
+            orderNumber: 'PO-001',
+            supplierName: 'Supplier A',
+            expectedDate: '2026-12-10T00:00:00.000Z',
+            itemCount: 4,
+        });
+    });
+
+    it('returns null planned date when the PO has no expected date', async () => {
+        // Arrange
+        db.purchaseOrder.findFirst.mockResolvedValue({
+            orderNumber: 'PO-002',
+            expectedDate: null,
+            supplier: { name: 'Supplier B' },
+            _count: { items: 1 },
+        });
+
+        // Act
+        const result = await readWarehouseNextIncomingPO(db as never);
+
+        // Assert
+        expect(result?.expectedDate).toBeNull();
+    });
+
+    it('returns null when no PO is waiting for receipt', async () => {
+        // Arrange
+        db.purchaseOrder.findFirst.mockResolvedValue(null);
+
+        // Act
+        const result = await readWarehouseNextIncomingPO(db as never);
+
+        // Assert
+        expect(result).toBeNull();
+    });
+
+    it('queries only SENT or PARTIAL_RECEIVED POs, soonest planned date first, and never selects amounts', async () => {
+        // Arrange
+        db.purchaseOrder.findFirst.mockResolvedValue(null);
+
+        // Act
+        await readWarehouseNextIncomingPO(db as never);
+
+        // Assert
+        expect(db.purchaseOrder.findFirst).toHaveBeenCalledWith({
+            where: {
+                status: {
+                    in: [
+                        PurchaseOrderStatus.SENT,
+                        PurchaseOrderStatus.PARTIAL_RECEIVED,
+                    ],
+                },
+            },
+            orderBy: [
+                { expectedDate: { sort: 'asc', nulls: 'last' } },
+                { orderDate: 'asc' },
+            ],
+            select: {
+                orderNumber: true,
+                expectedDate: true,
+                supplier: { select: { name: true } },
+                _count: { select: { items: true } },
+            },
         });
     });
 });

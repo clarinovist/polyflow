@@ -1,3 +1,5 @@
+import { readDaysOfCoverAlerts } from '@/services/inventory/days-of-cover';
+vi.mock('@/services/inventory/days-of-cover', () => ({ readDaysOfCoverAlerts: vi.fn().mockResolvedValue({ items: [] }) }));
 vi.mock('@/lib/mobile/mobile-portal-access', () => ({
     requireMobilePortalAccess: vi.fn().mockResolvedValue({ permissions: 'ALL' }),
 }));
@@ -655,6 +657,21 @@ describe('factory manager canonical owner overview', () => {
         });
         const json = JSON.stringify(result).toLowerCase();
         expect(json).not.toMatch(/norecord|employeeid|employeename|salary|payroll|loan|amount|cost|price/);
+    });
+
+    it('exposes the material cover list as an executive aggregate and marks it unavailable on failure', async () => {
+        vi.mocked(readDaysOfCoverAlerts).mockResolvedValueOnce({
+            items: [{ productVariantId: 'v1', name: 'Variant', skuCode: 'V1', unit: 'KG', stockQuantity: 2, dailyConsumption: 1, daysOfCover: 2 }],
+        });
+        const available = await getFactoryManagerExecutiveOverview();
+        expect(available).toMatchObject({
+            success: true,
+            data: { materialCover: { status: 'AVAILABLE', data: { items: [{ name: 'Variant', daysOfCover: 2 }] } } },
+        });
+
+        vi.mocked(readDaysOfCoverAlerts).mockRejectedValueOnce(new Error('cover'));
+        const failed = await getFactoryManagerExecutiveOverview();
+        expect(failed).toMatchObject({ success: true, data: { materialCover: { status: 'UNAVAILABLE', data: null } } });
     });
 
     it('keeps owner failures independent and denies missing executive resources before owner reads', async () => {

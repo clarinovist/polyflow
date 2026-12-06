@@ -252,6 +252,13 @@ describe("field-actions", () => {
     expect(args.where.invoiceId.in.length).toBe(3);
   });
 
+  it("getMyFieldReceivables selects the sales order customer id for per-customer grouping", async () => {
+    vi.mocked(prisma.invoice.findMany).mockResolvedValue([] as never);
+    await getMyFieldReceivables();
+    const args = vi.mocked(prisma.invoice.findMany).mock.calls[0][0] as any;
+    expect(args.include.salesOrder.select.customerId).toBe(true);
+  });
+
   it("getMyFieldReceivables rejects FINANCE", async () => {
     vi.mocked(requireSalesAccess).mockRejectedValue(new Error("Unauthorized"));
     const result = await getMyFieldReceivables();

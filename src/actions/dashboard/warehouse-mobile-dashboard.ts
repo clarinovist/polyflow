@@ -13,13 +13,19 @@ import {
 import {
     readWarehouseLoadingAttention,
     readWarehouseMaterialQueue,
+    readWarehouseNextIncomingPO,
     readWarehouseOpenLoadCounts,
     readWarehouseReceivablePOs,
     readWarehouseTodayMaterialIssues,
     readWarehouseTodayReceived,
     readWarehouseTodayShipped,
     type WarehouseLoadingAttention,
+    type WarehouseNextIncomingPO,
 } from '@/services/inventory/warehouse-operational-reader';
+import {
+    readDaysOfCoverAlerts,
+    type DaysOfCoverAlerts,
+} from '@/services/inventory/days-of-cover';
 
 export type WarehouseMobileSection<T> =
     | { status: 'AVAILABLE'; data: T }
@@ -39,6 +45,8 @@ export interface WarehouseMobileDashboard {
     todayMaterialIssues: WarehouseMobileSection<{ count: number }>;
     loadingAttention: WarehouseMobileSection<WarehouseLoadingAttention>;
     openOpname: WarehouseMobileSection<{ count: number }>;
+    nextIncoming: WarehouseMobileSection<WarehouseNextIncomingPO | null>;
+    materialCover: WarehouseMobileSection<DaysOfCoverAlerts>;
     links: {
         outgoing: '/warehouse/mobile/outgoing' | null;
         incoming: '/warehouse/mobile/incoming' | null;
@@ -121,6 +129,8 @@ export const getWarehouseMobileDashboard = withTenant(
                 todayMaterialIssues,
                 loadingAttention,
                 openOpname,
+                nextIncoming,
+                materialCover,
             ] = await Promise.all([
                 settleSection(
                     'loads',
@@ -193,6 +203,15 @@ export const getWarehouseMobileDashboard = withTenant(
                         }),
                     }),
                 ),
+                settleSection(
+                    'next-incoming',
+                    snapshotAt,
+                    Boolean(incomingHref),
+                    () => readWarehouseNextIncomingPO(db),
+                ),
+                settleSection('material-cover', snapshotAt, true, () =>
+                    readDaysOfCoverAlerts(db),
+                ),
             ]);
 
             return {
@@ -205,6 +224,8 @@ export const getWarehouseMobileDashboard = withTenant(
                 todayMaterialIssues,
                 loadingAttention,
                 openOpname,
+                nextIncoming,
+                materialCover,
                 links: {
                     outgoing: outgoingHref,
                     incoming: incomingHref,

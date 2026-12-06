@@ -152,6 +152,7 @@ describe('mobile read states', () => {
             data: {
                 generatedAt: '2026-10-09T00:00:00.000Z',
                 stock: { status: 'UNAVAILABLE', data: null },
+                materialCover: { status: 'UNAVAILABLE', data: null },
                 purchasing: { status: 'AVAILABLE', data: { waitingReceiptCount: 4 } },
                 workforce: { status: 'UNAVAILABLE', data: null },
             },
@@ -244,6 +245,7 @@ describe('mobile read states', () => {
             data: {
                 generatedAt: '2026-10-09T00:00:00.000Z',
                 stock: { status: 'UNAVAILABLE', data: null },
+                materialCover: { status: 'UNAVAILABLE', data: null },
                 purchasing: {
                     status: 'AVAILABLE',
                     data: { waitingReceiptCount: 4 },

@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import type { FactoryManagerExecutiveOverview } from '@/actions/production/mobile-supervisor';
+import { MaterialDaysOfCoverCard } from '@/components/inventory/MaterialDaysOfCoverCard';
 import { cn } from '@/lib/utils/utils';
 
 export { ROUTE_HEADING_CLASS } from '@/components/mobile/mobile-heading-styles';
@@ -145,4 +147,15 @@ export function ProductionQueueRow({
     ) : (
         <div className={className}>{body}</div>
     );
+}
+
+export function ProductionMaterialCoverSection({
+    cover,
+}: {
+    cover: FactoryManagerExecutiveOverview['materialCover'];
+}) {
+    if (cover.status === 'UNAVAILABLE') {
+        return <ProductionSectionUnavailable label="Bahan hampir habis" />;
+    }
+    return <MaterialDaysOfCoverCard items={cover.data.items} />;
 }

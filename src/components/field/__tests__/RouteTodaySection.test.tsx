@@ -205,3 +205,45 @@ describe('RouteTodaySection', () => {
         expect(link.getAttribute('href')).toBe('/field/sales/customers/cust-d');
     });
 });
+
+describe('RouteTodaySection receivable chips', () => {
+    function renderWithReceivables(
+        routeReceivables: Array<{ customerId: string; openInvoiceCount: number; remainingAmount: number | null }> | null,
+    ) {
+        render(
+            <RouteTodaySection
+                businessDate={BUSINESS_DATE}
+                routePlan={makeRoutePlan(ROUTE_STOPS)}
+                activeCustomers={[]}
+                routeReceivables={routeReceivables}
+            />,
+        );
+    }
+
+    it('shows open invoice count and remaining balance when prices are visible', () => {
+        renderWithReceivables([
+            { customerId: 'cust-a', openInvoiceCount: 2, remainingAmount: 1250000 },
+        ]);
+
+        expect(screen.getByText(/Piutang 2 nota/)).toBeTruthy();
+        expect(screen.getByText(/1\.250\.000/)).toBeTruthy();
+    });
+
+    it('shows only the invoice count when prices are hidden', () => {
+        renderWithReceivables([
+            { customerId: 'cust-a', openInvoiceCount: 3, remainingAmount: null },
+        ]);
+
+        expect(screen.getByText('Piutang 3 nota')).toBeTruthy();
+        expect(screen.queryByText(/Rp/)).toBeNull();
+    });
+
+    it('shows no receivable chip for stops without open invoices or when receivables are unavailable', () => {
+        renderWithReceivables([]);
+        expect(screen.queryByText(/Piutang/)).toBeNull();
+        cleanup();
+
+        renderWithReceivables(null);
+        expect(screen.queryByText(/Piutang/)).toBeNull();
+    });
+});

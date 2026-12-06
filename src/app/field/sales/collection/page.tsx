@@ -16,6 +16,7 @@ type InvoiceRow = {
     salesOrder?: {
         customer?: { name?: string | null } | null;
         orderNumber?: string | null;
+        customerId?: string | null;
     } | null;
     daysOverdue?: number;
     lastPromise?: {
@@ -66,6 +67,7 @@ export default async function SalesMobileCollectionPage({
         creditedAmount: Number(inv.creditedAmount ?? 0),
         priceAdjustmentAmount: Number(inv.priceAdjustmentAmount ?? 0),
         status: inv.status,
+        customerId: inv.salesOrder?.customerId ?? null,
         customerName: inv.salesOrder?.customer?.name || 'Customer Umum',
         orderNumber: inv.salesOrder?.orderNumber || '',
         daysOverdue: typeof inv.daysOverdue === 'number' ? inv.daysOverdue : 0,

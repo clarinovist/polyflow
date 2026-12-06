@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import {
+    groupInvoicesByCustomer,
+    invoiceRemaining,
+} from './customer-receivable-groups';
+import { CustomerReceivableGroup } from './CustomerReceivableGroup';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -56,6 +61,7 @@ type InvoiceItem = {
     creditedAmount?: number;
     priceAdjustmentAmount?: number;
     status: string;
+    customerId: string | null;
     customerName: string;
     orderNumber: string;
     daysOverdue: number;
@@ -214,16 +220,12 @@ export function CollectionListClient({
     }, [invoices, search, filter]);
 
     const totalOutstanding = useMemo(
-        () =>
-            filtered.reduce(
-                (s, inv) =>
-                    s +
-                    (inv.totalAmount +
-                        Number(inv.priceAdjustmentAmount ?? 0) -
-                        inv.paidAmount -
-                        Number(inv.creditedAmount ?? 0)),
-                0,
-            ),
+        () => filtered.reduce((s, inv) => s + invoiceRemaining(inv), 0),
+        [filtered],
+    );
+
+    const customerGroups = useMemo(
+        () => groupInvoicesByCustomer(filtered, invoiceRemaining),
         [filtered],
     );
 
@@ -493,246 +495,286 @@ export function CollectionListClient({
                 </div>
             ) : (
                 <div className="space-y-3">
-                    {filtered.map((inv) => {
-                        const remaining =
-                            inv.totalAmount +
-                            Number(inv.priceAdjustmentAmount ?? 0) -
-                            inv.paidAmount -
-                            Number(inv.creditedAmount ?? 0);
-                        const expanded = expandedId === inv.id;
-                        const history = activitiesByInvoice[inv.id] ?? [];
-                        const isLoadingHist = loadingActivities === inv.id;
+                    {customerGroups.map((group) => (
+                        <CustomerReceivableGroup
+                            key={group.key}
+                            customerName={group.customerName}
+                            invoiceCount={group.invoices.length}
+                            totalRemaining={group.totalRemaining}
+                            defaultOpen={group.invoices.some(
+                                (inv) => inv.id === initialInvoiceId,
+                            )}
+                        >
+                            {group.invoices.map((inv) => {
+                                const remaining = invoiceRemaining(inv);
+                                const expanded = expandedId === inv.id;
+                                const history =
+                                    activitiesByInvoice[inv.id] ?? [];
+                                const isLoadingHist =
+                                    loadingActivities === inv.id;
 
-                        return (
-                            <div
-                                key={inv.id}
-                                className="border rounded-xl bg-card shadow-sm overflow-hidden"
-                            >
-                                {/* Main row */}
-                                <div className="p-4 space-y-3">
-                                    <div className="flex justify-between items-start gap-2">
-                                        <div className="min-w-0">
-                                            <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">
-                                                {inv.invoiceNumber}
-                                            </span>
-                                            <h3 className="font-bold text-sm text-foreground truncate mt-0.5">
-                                                {inv.customerName}
-                                            </h3>
-                                            <p className="text-xs text-muted-foreground">
-                                                Order:{' '}
-                                                <strong className="font-medium text-foreground">
-                                                    {inv.orderNumber}
-                                                </strong>
-                                            </p>
-                                        </div>
-                                        <Badge
-                                            variant="outline"
-                                            className={`text-xs uppercase font-bold shrink-0 ${getOverdueBadgeStyle(inv.daysOverdue)}`}
-                                        >
-                                            {formatOverdueLabel(
-                                                inv.daysOverdue,
-                                            )}
-                                        </Badge>
-                                    </div>
+                                return (
+                                    <div
+                                        key={inv.id}
+                                        className="border rounded-xl bg-card shadow-sm overflow-hidden"
+                                    >
+                                        {/* Main row */}
+                                        <div className="p-4 space-y-3">
+                                            <div className="flex justify-between items-start gap-2">
+                                                <div className="min-w-0">
+                                                    <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">
+                                                        {inv.invoiceNumber}
+                                                    </span>
+                                                    <h3 className="font-bold text-sm text-foreground truncate mt-0.5">
+                                                        {inv.customerName}
+                                                    </h3>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Order:{' '}
+                                                        <strong className="font-medium text-foreground">
+                                                            {inv.orderNumber}
+                                                        </strong>
+                                                    </p>
+                                                </div>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={`text-xs uppercase font-bold shrink-0 ${getOverdueBadgeStyle(inv.daysOverdue)}`}
+                                                >
+                                                    {formatOverdueLabel(
+                                                        inv.daysOverdue,
+                                                    )}
+                                                </Badge>
+                                            </div>
 
-                                    <div className="grid grid-cols-2 gap-2 pt-2.5 border-t text-xs">
-                                        <div>
-                                            <p className="text-xs text-muted-foreground">
-                                                Jatuh Tempo
-                                            </p>
-                                            <p
-                                                className={`font-semibold flex items-center gap-1 ${inv.daysOverdue > 0 ? 'text-destructive' : 'text-foreground'}`}
-                                            >
-                                                <Clock className="h-3 w-3" />
-                                                {inv.dueDate
-                                                    ? format(
-                                                          new Date(inv.dueDate),
-                                                          'dd MMM yyyy',
-                                                      )
-                                                    : '-'}
-                                            </p>
-                                        </div>
-                                        <div className="text-right">
-                                            <p className="text-xs text-muted-foreground">
-                                                Sisa Piutang
-                                            </p>
-                                            <p className="font-bold text-sm text-rose-600 dark:text-rose-400">
-                                                {formatRupiah(remaining)}
-                                            </p>
-                                        </div>
-                                    </div>
+                                            <div className="grid grid-cols-2 gap-2 pt-2.5 border-t text-xs">
+                                                <div>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Jatuh Tempo
+                                                    </p>
+                                                    <p
+                                                        className={`font-semibold flex items-center gap-1 ${inv.daysOverdue > 0 ? 'text-destructive' : 'text-foreground'}`}
+                                                    >
+                                                        <Clock className="h-3 w-3" />
+                                                        {inv.dueDate
+                                                            ? format(
+                                                                  new Date(
+                                                                      inv.dueDate,
+                                                                  ),
+                                                                  'dd MMM yyyy',
+                                                              )
+                                                            : '-'}
+                                                    </p>
+                                                </div>
+                                                <div className="text-right">
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Sisa Piutang
+                                                    </p>
+                                                    <p className="font-bold text-sm text-rose-600 dark:text-rose-400">
+                                                        {formatRupiah(
+                                                            remaining,
+                                                        )}
+                                                    </p>
+                                                </div>
+                                            </div>
 
-                                    {inv.lastPromise && (
-                                        <div className="flex gap-2 items-center p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 text-xs">
-                                            <CalendarClock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                                            <span className="text-amber-800 dark:text-amber-300">
-                                                Janji:{' '}
-                                                <strong>
-                                                    {inv.lastPromise
-                                                        .promisedDate
-                                                        ? format(
-                                                              new Date(
+                                            {inv.lastPromise && (
+                                                <div className="flex gap-2 items-center p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 text-xs">
+                                                    <CalendarClock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                                    <span className="text-amber-800 dark:text-amber-300">
+                                                        Janji:{' '}
+                                                        <strong>
+                                                            {inv.lastPromise
+                                                                .promisedDate
+                                                                ? format(
+                                                                      new Date(
+                                                                          inv
+                                                                              .lastPromise
+                                                                              .promisedDate,
+                                                                      ),
+                                                                      'dd MMM yyyy',
+                                                                  )
+                                                                : '-'}
+                                                        </strong>{' '}
+                                                        •{' '}
+                                                        {inv.lastPromise
+                                                            .promisedAmount !=
+                                                        null
+                                                            ? formatRupiah(
                                                                   inv
                                                                       .lastPromise
-                                                                      .promisedDate,
-                                                              ),
-                                                              'dd MMM yyyy',
-                                                          )
-                                                        : '-'}
-                                                </strong>{' '}
-                                                •{' '}
-                                                {inv.lastPromise
-                                                    .promisedAmount != null
-                                                    ? formatRupiah(
-                                                          inv.lastPromise
-                                                              .promisedAmount,
-                                                      )
-                                                    : '-'}
-                                            </span>
-                                        </div>
-                                    )}
-
-                                    {inv.daysOverdue > 0 && (
-                                        <div className="grid grid-cols-2 gap-2">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="min-h-12 text-xs"
-                                                onClick={() =>
-                                                    copyReminder(inv, remaining)
-                                                }
-                                            >
-                                                {copiedInvoiceIds.has(inv.id)
-                                                    ? 'Salin lagi'
-                                                    : 'Salin pengingat'}
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="min-h-12 text-xs"
-                                                disabled
-                                            >
-                                                WhatsApp (segera)
-                                            </Button>
-                                        </div>
-                                    )}
-                                    <div className="flex gap-2">
-                                        <Button
-                                            size="sm"
-                                            className="flex-1 h-9 text-xs"
-                                            onClick={() =>
-                                                openActivityDialog(inv.id)
-                                            }
-                                        >
-                                            Catat Aktivitas
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            className="h-9 text-xs"
-                                            onClick={() => toggleExpand(inv.id)}
-                                        >
-                                            {expanded ? (
-                                                <ChevronUp className="h-4 w-4" />
-                                            ) : (
-                                                <ChevronDown className="h-4 w-4" />
+                                                                      .promisedAmount,
+                                                              )
+                                                            : '-'}
+                                                    </span>
+                                                </div>
                                             )}
-                                            <span className="ml-1">
-                                                {expanded ? 'Tutup' : 'Riwayat'}
-                                            </span>
-                                        </Button>
-                                    </div>
-                                </div>
 
-                                {/* Expandable history */}
-                                {expanded && (
-                                    <div className="border-t bg-muted/30 p-3 space-y-2">
-                                        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                                            Riwayat Aktivitas
-                                        </p>
-                                        {isLoadingHist ? (
-                                            <p className="text-xs text-muted-foreground">
-                                                Memuat riwayat...
-                                            </p>
-                                        ) : history.length === 0 ? (
-                                            <p className="text-xs text-muted-foreground">
-                                                Belum ada aktivitas penagihan
-                                                untuk invoice ini.
-                                            </p>
-                                        ) : (
-                                            <div className="space-y-2">
-                                                {history.map((a) => (
-                                                    <div
-                                                        key={a.id}
-                                                        className="p-2.5 rounded-lg bg-card border text-xs space-y-1"
+                                            {inv.daysOverdue > 0 && (
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        className="min-h-12 text-xs"
+                                                        onClick={() =>
+                                                            copyReminder(
+                                                                inv,
+                                                                remaining,
+                                                            )
+                                                        }
                                                     >
-                                                        <div className="flex justify-between gap-2">
-                                                            <span className="font-semibold">
-                                                                {ACTIVITY_LABEL[
-                                                                    a.type
-                                                                ] ?? a.type}
-                                                            </span>
-                                                            <span className="text-xs text-muted-foreground">
-                                                                {format(
-                                                                    new Date(
-                                                                        a.activityDate,
-                                                                    ),
-                                                                    'dd MMM yyyy, HH:mm',
+                                                        {copiedInvoiceIds.has(
+                                                            inv.id,
+                                                        )
+                                                            ? 'Salin lagi'
+                                                            : 'Salin pengingat'}
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        className="min-h-12 text-xs"
+                                                        disabled
+                                                    >
+                                                        WhatsApp (segera)
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            <div className="flex gap-2">
+                                                <Button
+                                                    size="sm"
+                                                    className="flex-1 h-9 text-xs"
+                                                    onClick={() =>
+                                                        openActivityDialog(
+                                                            inv.id,
+                                                        )
+                                                    }
+                                                >
+                                                    Catat Aktivitas
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-9 text-xs"
+                                                    onClick={() =>
+                                                        toggleExpand(inv.id)
+                                                    }
+                                                >
+                                                    {expanded ? (
+                                                        <ChevronUp className="h-4 w-4" />
+                                                    ) : (
+                                                        <ChevronDown className="h-4 w-4" />
+                                                    )}
+                                                    <span className="ml-1">
+                                                        {expanded
+                                                            ? 'Tutup'
+                                                            : 'Riwayat'}
+                                                    </span>
+                                                </Button>
+                                            </div>
+                                        </div>
+
+                                        {/* Expandable history */}
+                                        {expanded && (
+                                            <div className="border-t bg-muted/30 p-3 space-y-2">
+                                                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                                    Riwayat Aktivitas
+                                                </p>
+                                                {isLoadingHist ? (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Memuat riwayat...
+                                                    </p>
+                                                ) : history.length === 0 ? (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        Belum ada aktivitas
+                                                        penagihan untuk invoice
+                                                        ini.
+                                                    </p>
+                                                ) : (
+                                                    <div className="space-y-2">
+                                                        {history.map((a) => (
+                                                            <div
+                                                                key={a.id}
+                                                                className="p-2.5 rounded-lg bg-card border text-xs space-y-1"
+                                                            >
+                                                                <div className="flex justify-between gap-2">
+                                                                    <span className="font-semibold">
+                                                                        {ACTIVITY_LABEL[
+                                                                            a
+                                                                                .type
+                                                                        ] ??
+                                                                            a.type}
+                                                                    </span>
+                                                                    <span className="text-xs text-muted-foreground">
+                                                                        {format(
+                                                                            new Date(
+                                                                                a.activityDate,
+                                                                            ),
+                                                                            'dd MMM yyyy, HH:mm',
+                                                                        )}
+                                                                    </span>
+                                                                </div>
+                                                                {a.type ===
+                                                                    'PROMISE_TO_PAY' && (
+                                                                    <div className="flex gap-2 text-xs">
+                                                                        <span>
+                                                                            Janji:{' '}
+                                                                            {a.promisedDate
+                                                                                ? format(
+                                                                                      new Date(
+                                                                                          a.promisedDate,
+                                                                                      ),
+                                                                                      'dd MMM yyyy',
+                                                                                  )
+                                                                                : '-'}
+                                                                        </span>
+                                                                        <span>
+                                                                            •{' '}
+                                                                            {a.promisedAmount !=
+                                                                            null
+                                                                                ? formatRupiah(
+                                                                                      a.promisedAmount,
+                                                                                  )
+                                                                                : '-'}
+                                                                        </span>
+                                                                    </div>
                                                                 )}
-                                                            </span>
-                                                        </div>
-                                                        {a.type ===
-                                                            'PROMISE_TO_PAY' && (
-                                                            <div className="flex gap-2 text-xs">
-                                                                <span>
-                                                                    Janji:{' '}
-                                                                    {a.promisedDate
-                                                                        ? format(
-                                                                              new Date(
-                                                                                  a.promisedDate,
-                                                                              ),
-                                                                              'dd MMM yyyy',
-                                                                          )
-                                                                        : '-'}
-                                                                </span>
-                                                                <span>
-                                                                    •{' '}
-                                                                    {a.promisedAmount !=
-                                                                    null
-                                                                        ? formatRupiah(
-                                                                              a.promisedAmount,
-                                                                          )
-                                                                        : '-'}
-                                                                </span>
+                                                                {a.outcome && (
+                                                                    <p className="text-muted-foreground">
+                                                                        Outcome:{' '}
+                                                                        {
+                                                                            a.outcome
+                                                                        }
+                                                                    </p>
+                                                                )}
+                                                                {a.notes && (
+                                                                    <p className="italic leading-relaxed">
+                                                                        &quot;
+                                                                        {
+                                                                            a.notes
+                                                                        }
+                                                                        &quot;
+                                                                    </p>
+                                                                )}
+                                                                {a.user
+                                                                    ?.name && (
+                                                                    <p className="text-xs text-muted-foreground">
+                                                                        oleh{' '}
+                                                                        {
+                                                                            a
+                                                                                .user
+                                                                                .name
+                                                                        }
+                                                                    </p>
+                                                                )}
                                                             </div>
-                                                        )}
-                                                        {a.outcome && (
-                                                            <p className="text-muted-foreground">
-                                                                Outcome:{' '}
-                                                                {a.outcome}
-                                                            </p>
-                                                        )}
-                                                        {a.notes && (
-                                                            <p className="italic leading-relaxed">
-                                                                &quot;
-                                                                {a.notes}&quot;
-                                                            </p>
-                                                        )}
-                                                        {a.user?.name && (
-                                                            <p className="text-xs text-muted-foreground">
-                                                                oleh{' '}
-                                                                {a.user.name}
-                                                            </p>
-                                                        )}
+                                                        ))}
                                                     </div>
-                                                ))}
+                                                )}
                                             </div>
                                         )}
                                     </div>
-                                )}
-                            </div>
-                        );
-                    })}
+                                );
+                            })}
+                        </CustomerReceivableGroup>
+                    ))}
                 </div>
             )}
 

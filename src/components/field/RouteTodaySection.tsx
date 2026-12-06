@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { CheckCircle2, Route } from 'lucide-react';
 import Link from 'next/link';
+import { formatRupiah } from '@/lib/utils/utils';
 
 type CustomerSummary = {
     id: string;
@@ -30,10 +31,18 @@ type RoutePlan = {
     items: RoutePlanItem[];
 };
 
+export type RouteReceivableSummary = {
+    customerId: string;
+    openInvoiceCount: number;
+    remainingAmount: number | null;
+};
+
 type RouteTodaySectionProps = {
     businessDate: string;
     routePlan?: RoutePlan | null;
     activeCustomers: CustomerSummary[];
+    /** null when receivables are unavailable; stops without open invoices are simply absent. */
+    routeReceivables?: readonly RouteReceivableSummary[] | null;
 };
 
 function getStorageKey(businessDate: string): string {
@@ -44,6 +53,7 @@ export function RouteTodaySection({
     businessDate,
     routePlan,
     activeCustomers,
+    routeReceivables,
 }: RouteTodaySectionProps) {
     const [localPlan, setLocalPlan] = useState<RouteItem[]>(() => {
         if (typeof window !== 'undefined') {
@@ -129,6 +139,12 @@ export function RouteTodaySection({
         return { total, completed, visiting, percent };
     }, [journeyPlan]);
 
+    const receivableByCustomer = new Map<string, RouteReceivableSummary>(
+        (routeReceivables ?? []).map(
+            (summary) => [summary.customerId, summary] as const,
+        ),
+    );
+
     if (activeCustomers.length === 0 && journeyPlan.length === 0) return null;
 
     return (
@@ -146,6 +162,9 @@ export function RouteTodaySection({
                             key={item.id}
                             item={item}
                             order={index + 1}
+                            receivable={
+                                receivableByCustomer.get(item.id) ?? null
+                            }
                         />
                     ))}
                 </div>
@@ -220,9 +239,13 @@ function RouteEmptyState() {
     );
 }
 
-type RouteStopCardProps = { item: RouteItem; order: number };
+type RouteStopCardProps = {
+    item: RouteItem;
+    order: number;
+    receivable: RouteReceivableSummary | null;
+};
 
-function RouteStopCard({ item, order }: RouteStopCardProps) {
+function RouteStopCard({ item, order, receivable }: RouteStopCardProps) {
     const isCompleted = item.status === 'COMPLETED';
     return (
         <div className="flex flex-col gap-2 rounded-2xl border bg-card p-3.5">
@@ -236,6 +259,7 @@ function RouteStopCard({ item, order }: RouteStopCardProps) {
                     <p className="text-xs text-muted-foreground">
                         {formatStopMeta(item)}
                     </p>
+                    {receivable && <ReceivableChip receivable={receivable} />}
                 </div>
                 <span className="shrink-0 font-mono text-sm tabular-nums text-muted-foreground">
                     {`#${order}`}
@@ -246,6 +270,25 @@ function RouteStopCard({ item, order }: RouteStopCardProps) {
                 href={`/field/sales/customers/${item.id}`}
             />
         </div>
+    );
+}
+
+function ReceivableChip({
+    receivable,
+}: {
+    receivable: RouteReceivableSummary;
+}) {
+    const countLabel = `Piutang ${receivable.openInvoiceCount} nota`;
+    const label =
+        receivable.remainingAmount === null
+            ? countLabel
+            : `${countLabel} · ${formatRupiah(receivable.remainingAmount)}`;
+    return (
+        <span
+            className={`${STOP_CHIP_CLASS} self-start bg-kiosk-warn-soft text-kiosk-warn-ink`}
+        >
+            {label}
+        </span>
     );
 }
 
