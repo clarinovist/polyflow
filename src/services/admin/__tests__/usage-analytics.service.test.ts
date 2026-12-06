@@ -303,4 +303,42 @@ describe('UsageAnalyticsService Hardened', () => {
         expect(data.activeUsersToday[0].userId).toBe('user-a');
         expect(data.activeUsersToday[1].userId).toBe('user-b');
     });
+    it('resolves employee-portal (emp_) ids against Employee, not User', async () => {
+        vi.mocked(prisma.usageEvent.count).mockResolvedValue(0);
+        vi.mocked(prisma.usageEvent.groupBy).mockResolvedValue([]);
+        vi.mocked(prisma.tenant.findMany)
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([
+                { id: 'tenant-1', name: 'Tenant Alpha', subdomain: 'alpha', dbUrl: 'postgres://tenant1' },
+            ] as never);
+        vi.mocked(prisma.$queryRaw)
+            .mockResolvedValueOnce([{ count: BigInt(0) }])
+            .mockResolvedValueOnce([{ count: BigInt(0) }])
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([])
+            .mockResolvedValueOnce([
+                { tenantId: 'tenant-1', userId: 'emp_e-1', viewCount: BigInt(3), lastActiveAt: new Date('2026-12-06T02:00:00Z') },
+                { tenantId: 'tenant-1', userId: 'user-a', viewCount: BigInt(2), lastActiveAt: new Date('2026-12-06T01:00:00Z') },
+            ])
+            .mockResolvedValueOnce([]);
+
+        const tenantDb = {
+            user: { findMany: vi.fn().mockResolvedValue([{ id: 'user-a', name: 'Alice', email: 'alice@alpha.test' }]) },
+            employee: { findMany: vi.fn().mockResolvedValue([{ id: 'e-1', name: 'Budi', code: 'K001' }]) },
+        };
+        vi.mocked(getTenantDb).mockReturnValue(tenantDb as never);
+
+        const data = await UsageAnalyticsService.getAnalytics({ range: '7d' });
+
+        expect(tenantDb.user.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: { in: ['user-a'] } } }),
+        );
+        expect(tenantDb.employee.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { id: { in: ['e-1'] } } }),
+        );
+        expect(data.activeUsersToday.map((u) => [u.userId, u.userName, u.userEmail])).toEqual([
+            ['emp_e-1', 'Budi', 'Portal karyawan · K001'],
+            ['user-a', 'Alice', 'alice@alpha.test'],
+        ]);
+    });
 });

@@ -6,6 +6,7 @@ import {
     normalizePathname,
     getAllRegisteredFeatures,
     isExcludedPath,
+    resolveEmployeePortalFeature,
 } from '../feature-registry';
 
 const APP_DIR = join(process.cwd(), 'src', 'app');
@@ -236,6 +237,24 @@ describe('Feature Registry', () => {
         }
     });
 
+    it('resolves employee portal pages only through the employee resolver', () => {
+        const cases: Array<[string, string]> = [
+            ['/my', 'my.home'],
+            ['/my/absensi', 'my.attendance'],
+            ['/my/produksi', 'my.production'],
+            ['/my/gaji', 'my.payroll'],
+            ['/my/gaji/', 'my.payroll'],
+        ];
+        for (const [path, featureKey] of cases) {
+            expect(resolveEmployeePortalFeature(path), path).toMatchObject({ featureKey, moduleKey: 'my' });
+            // next-auth tracker must never count /my under a User id
+            expect(resolveFeatureFromPath(path), path).toBeNull();
+        }
+        expect(resolveEmployeePortalFeature('/my/login')).toBeNull();
+        expect(resolveEmployeePortalFeature('/sales/orders')).toBeNull();
+        expect(resolveEmployeePortalFeature('')).toBeNull();
+    });
+
     describe('registry stays in sync with src/app pages', () => {
         const pagePaths = listAppPagePaths();
 
@@ -250,9 +269,23 @@ describe('Feature Registry', () => {
             expect(unmapped).toEqual([]);
         });
 
+        it('maps every employee portal page except login to an employee key', () => {
+            const portalPages = pagePaths.filter(
+                (path) => path === '/my' || path.startsWith('/my/'),
+            );
+            expect(portalPages.length).toBeGreaterThan(0);
+            const unmapped = portalPages.filter(
+                (path) => path !== '/my/login' && resolveEmployeePortalFeature(path) === null,
+            );
+            expect(unmapped).toEqual([]);
+        });
+
         it('has no stale or shadowed entries: each key wins for at least one page', () => {
             const winners = new Set(
-                pagePaths.map((path) => resolveFeatureFromPath(path)?.featureKey),
+                pagePaths.flatMap((path) => [
+                    resolveFeatureFromPath(path)?.featureKey,
+                    resolveEmployeePortalFeature(path)?.featureKey,
+                ]),
             );
             const neverResolved = getAllRegisteredFeatures()
                 .map((feature) => feature.featureKey)

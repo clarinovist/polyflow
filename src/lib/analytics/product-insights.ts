@@ -24,7 +24,8 @@ const FEATURE_MOVER_LIMIT = 5;
  * Tracker workspace key (feature-registry moduleKey) -> entitlement module.
  * Derived from module-registry workspaceRoots / actionPrefixes:
  * - field is a root of SALES; kiosk is a root of PRODUCTION.
- * - dashboard, support are CORE roots; settings is CORE via its action prefix.
+ * - dashboard, support, my (employee portal) are CORE roots; settings is CORE
+ *   via its action prefix.
  * - mobile is only the portal picker and no module owns it, so it stays
  *   unmapped and is surfaced rather than guessed.
  */
@@ -32,6 +33,7 @@ const WORKSPACE_TO_MODULE: Readonly<Record<string, ModuleKey>> = {
     dashboard: 'CORE',
     settings: 'CORE',
     support: 'CORE',
+    my: 'CORE',
     hrd: 'HRD',
     sales: 'SALES',
     field: 'SALES',

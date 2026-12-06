@@ -1254,6 +1254,46 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
     },
 ];
 
+/**
+ * Employee self-service portal (/my, PIN login). Tracked only by
+ * EmployeeUsageTracker via /my/api/track — the emp_session cookie is scoped to
+ * /my. /my stays in EXCLUDED_PATTERNS so a next-auth user who opens /my is
+ * never counted under their User id as well.
+ */
+const EMPLOYEE_PORTAL_FEATURES: FeatureDefinition[] = [
+    {
+        featureKey: 'my.home',
+        moduleKey: 'my',
+        label: 'Beranda Portal Karyawan',
+        pattern: /^\/my$/,
+        priority: 90,
+    },
+    {
+        featureKey: 'my.attendance',
+        moduleKey: 'my',
+        label: 'Absensi Portal Karyawan',
+        pattern: /^\/my\/absensi(?:\/.*)?$/,
+        priority: 90,
+    },
+    {
+        featureKey: 'my.production',
+        moduleKey: 'my',
+        label: 'Hasil Produksi Portal Karyawan',
+        pattern: /^\/my\/produksi(?:\/.*)?$/,
+        priority: 90,
+    },
+    {
+        featureKey: 'my.payroll',
+        moduleKey: 'my',
+        label: 'Gaji Portal Karyawan',
+        pattern: /^\/my\/gaji(?:\/.*)?$/,
+        priority: 90,
+    },
+];
+
+/** UsageEvent.source for events recorded from the employee portal. */
+export const EMPLOYEE_PORTAL_SOURCE = 'EMPLOYEE_PORTAL';
+
 // Patterns for paths that MUST BE EXCLUDED from feature usage analytics
 const EXCLUDED_PATTERNS = [
     /^\/$/, // Public marketing landing
@@ -1296,23 +1336,31 @@ export function resolveFeatureFromPath(
     rawPathname: string,
 ): FeatureResolveResult | null {
     if (isExcludedPath(rawPathname)) return null;
+    return matchFeature(FEATURE_REGISTRY, normalizePathname(rawPathname));
+}
+
+/** Resolves an employee portal (/my) page; null for /my/login and anything else. */
+export function resolveEmployeePortalFeature(
+    rawPathname: string,
+): FeatureResolveResult | null {
     const cleanPath = normalizePathname(rawPathname);
+    if (!cleanPath) return null;
+    return matchFeature(EMPLOYEE_PORTAL_FEATURES, cleanPath);
+}
 
-    const sortedFeatures = [...FEATURE_REGISTRY].sort(
-        (a, b) => b.priority - a.priority,
-    );
-
-    for (const feat of sortedFeatures) {
-        if (feat.pattern.test(cleanPath)) {
-            return {
-                featureKey: feat.featureKey,
-                moduleKey: feat.moduleKey,
-                label: feat.label,
-            };
-        }
-    }
-
-    return null;
+function matchFeature(
+    features: readonly FeatureDefinition[],
+    cleanPath: string,
+): FeatureResolveResult | null {
+    const match = [...features]
+        .sort((a, b) => b.priority - a.priority)
+        .find((feat) => feat.pattern.test(cleanPath));
+    if (!match) return null;
+    return {
+        featureKey: match.featureKey,
+        moduleKey: match.moduleKey,
+        label: match.label,
+    };
 }
 
 export function getAllRegisteredFeatures(): {
@@ -1320,7 +1368,7 @@ export function getAllRegisteredFeatures(): {
     moduleKey: string;
     label: string;
 }[] {
-    return FEATURE_REGISTRY.map((f) => ({
+    return [...FEATURE_REGISTRY, ...EMPLOYEE_PORTAL_FEATURES].map((f) => ({
         featureKey: f.featureKey,
         moduleKey: f.moduleKey,
         label: f.label,

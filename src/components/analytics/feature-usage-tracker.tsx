@@ -7,25 +7,14 @@ import {
     isExcludedPath,
     resolveFeatureFromPath,
 } from '@/lib/analytics/feature-registry';
+import {
+    USER_ANALYTICS_SESSION_KEY,
+    clearAnalyticsSessionId,
+    getOrCreateAnalyticsSessionId,
+    sendUsageBeacon,
+} from '@/lib/analytics/usage-beacon';
 
-const SESSION_STORAGE_KEY = 'pf_analytics_session_id';
-
-function getOrCreateSessionId(): string {
-    if (typeof window === 'undefined') return 'server-session';
-    try {
-        let sid = sessionStorage.getItem(SESSION_STORAGE_KEY);
-        if (!sid) {
-            sid =
-                typeof crypto !== 'undefined' && crypto.randomUUID
-                    ? crypto.randomUUID()
-                    : `sess_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
-            sessionStorage.setItem(SESSION_STORAGE_KEY, sid);
-        }
-        return sid;
-    } catch {
-        return 'fallback-session';
-    }
-}
+const TRACK_ENDPOINT = '/api/analytics/track';
 
 export function FeatureUsageTracker() {
     const pathname = usePathname();
@@ -36,11 +25,7 @@ export function FeatureUsageTracker() {
     // Clean session ID on signout or user change (Fix 3)
     useEffect(() => {
         if (status === 'unauthenticated') {
-            try {
-                sessionStorage.removeItem(SESSION_STORAGE_KEY);
-            } catch {
-                // Ignore storage errors
-            }
+            clearAnalyticsSessionId(USER_ANALYTICS_SESSION_KEY);
             lastTrackedKeyRef.current = null;
             activeUserIdRef.current = null;
         } else if (
@@ -48,11 +33,7 @@ export function FeatureUsageTracker() {
             activeUserIdRef.current !== session.user.id
         ) {
             if (activeUserIdRef.current !== null) {
-                try {
-                    sessionStorage.removeItem(SESSION_STORAGE_KEY);
-                } catch {
-                    // Ignore storage errors
-                }
+                clearAnalyticsSessionId(USER_ANALYTICS_SESSION_KEY);
             }
             activeUserIdRef.current = session.user.id;
             lastTrackedKeyRef.current = null;
@@ -75,48 +56,14 @@ export function FeatureUsageTracker() {
             return;
         }
 
-        const sessionId = getOrCreateSessionId();
-        const payload = {
+        void sendUsageBeacon(TRACK_ENDPOINT, {
             pathname,
-            sessionId,
-        };
-
-        const endpoint = '/api/analytics/track';
-        let queuedSuccessfully = false;
-
-        try {
-            if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-                const blob = new Blob([JSON.stringify(payload)], {
-                    type: 'application/json',
-                });
-                queuedSuccessfully = navigator.sendBeacon(endpoint, blob);
-            }
-        } catch {
-            queuedSuccessfully = false;
-        }
-
-        if (!queuedSuccessfully) {
-            try {
-                fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                    keepalive: true,
-                })
-                    .then((res) => {
-                        if (res.ok) {
-                            lastTrackedKeyRef.current = trackKey;
-                        }
-                    })
-                    .catch(() => {
-                        // Silent catch
-                    });
-            } catch {
-                // Silent catch
-            }
-        } else {
-            lastTrackedKeyRef.current = trackKey;
-        }
+            sessionId: getOrCreateAnalyticsSessionId(
+                USER_ANALYTICS_SESSION_KEY,
+            ),
+        }).then((sent) => {
+            if (sent) lastTrackedKeyRef.current = trackKey;
+        });
     }, [pathname, status, session]);
 
     return null;

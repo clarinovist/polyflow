@@ -1,4 +1,9 @@
 import { prisma, getTenantDb } from '@/lib/core/prisma';
+import {
+    fromEmployeeUserId,
+    isEmployeeUserId,
+    toEmployeeUserId,
+} from '@/lib/analytics/usage-event-recorder';
 import { Prisma } from '@prisma/client';
 import { getAllRegisteredFeatures } from '@/lib/analytics/feature-registry';
 import { BusinessRuleError } from '@/lib/errors/errors';
@@ -333,6 +338,48 @@ async function resolveActiveUsersToday(
     return merged;
 }
 
+/**
+ * Display name + secondary line per UsageEvent.userId in one tenant DB.
+ * Plain ids are User rows; `emp_`-prefixed ids come from the PIN employee
+ * portal and resolve against Employee.
+ */
+async function lookupTenantPeople(
+    dbUrl: string,
+    userIds: string[],
+): Promise<Map<string, { name: string; detail: string }>> {
+    const db = getTenantDb(dbUrl);
+    const employeeIds = userIds
+        .filter(isEmployeeUserId)
+        .map(fromEmployeeUserId);
+    const plainIds = userIds.filter((id) => !isEmployeeUserId(id));
+
+    const [users, employees] = await Promise.all([
+        plainIds.length > 0
+            ? db.user.findMany({
+                  where: { id: { in: plainIds } },
+                  select: { id: true, name: true, email: true },
+              })
+            : Promise.resolve([]),
+        employeeIds.length > 0
+            ? db.employee.findMany({
+                  where: { id: { in: employeeIds } },
+                  select: { id: true, name: true, code: true },
+              })
+            : Promise.resolve([]),
+    ]);
+
+    return new Map([
+        ...users.map((u): [string, { name: string; detail: string }] => [
+            u.id,
+            { name: u.name || u.email || u.id, detail: u.email || '-' },
+        ]),
+        ...employees.map((e): [string, { name: string; detail: string }] => [
+            toEmployeeUserId(e.id),
+            { name: e.name, detail: `Portal karyawan · ${e.code}` },
+        ]),
+    ]);
+}
+
 interface ResolvedIdentity {
     tenantName: string;
     subdomain: string;
@@ -377,24 +424,21 @@ async function resolveUserIdentities(
                 const tenantInfo = tenantInfoMap.get(tenantId);
                 if (!tenantInfo) return [];
 
-                const users = await getTenantDb(tenantInfo.dbUrl).user.findMany(
-                    {
-                        where: { id: { in: Array.from(userIds) } },
-                        select: { id: true, name: true, email: true },
-                    },
+                const people = await lookupTenantPeople(
+                    tenantInfo.dbUrl,
+                    Array.from(userIds),
                 );
-                const userMap = new Map(users.map((u) => [u.id, u]));
 
                 return Array.from(userIds).map(
                     (userId): [string, ResolvedIdentity] => {
-                        const user = userMap.get(userId);
+                        const person = people.get(userId);
                         return [
                             `${tenantId}:${userId}`,
                             {
                                 tenantName: tenantInfo.name,
                                 subdomain: tenantInfo.subdomain,
-                                userName: user?.name || user?.email || userId,
-                                userEmail: user?.email || '-',
+                                userName: person?.name || userId,
+                                userEmail: person?.detail || '-',
                             },
                         ];
                     },
@@ -762,7 +806,9 @@ export class UsageAnalyticsService {
 
         const userSummaries: UserUsageSummary[] = userSummariesRaw.flatMap(
             (r) => {
-                const identity = userIdentities.get(`${r.tenantId}:${r.userId}`);
+                const identity = userIdentities.get(
+                    `${r.tenantId}:${r.userId}`,
+                );
                 if (!identity) return [];
                 return [
                     {

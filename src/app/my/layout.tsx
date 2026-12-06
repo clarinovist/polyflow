@@ -1,5 +1,6 @@
 import { getCompanyConfigAsync } from '@/lib/config/company';
 import { MyNav } from '@/components/employee/MyNav';
+import { EmployeeUsageTracker } from '@/components/analytics/employee-usage-tracker';
 import { getEmployeeSession } from '@/lib/auth/employee-session';
 import { headers } from 'next/headers';
 import { extractSubdomain } from '@/lib/core/subdomain';
@@ -29,6 +30,7 @@ export default async function MyLayout({
 
     return (
         <div className="min-h-dvh bg-muted/40 dark:bg-zinc-950 flex flex-col">
+            {session && <EmployeeUsageTracker />}
             <header className="min-h-[calc(3.5rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] border-b bg-white dark:bg-zinc-900 px-4 flex items-center justify-between sticky top-0 z-40">
                 <div className="flex items-center gap-2">
                     <div className="h-8 w-8 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-black text-sm">
