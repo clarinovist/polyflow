@@ -5,6 +5,21 @@ import { redirect } from 'next/navigation';
 import { serializeData } from '@/lib/utils/utils';
 import { MobileOpnameDetailClient } from './MobileOpnameDetailClient';
 
+/** Hitung buta: saat sesi OPEN, angka sistem tidak ikut dikirim ke HP. */
+function withBlindCount<T extends { status?: string; items?: unknown[] }>(
+    session: T,
+): T {
+    if (session.status !== 'OPEN' || !Array.isArray(session.items))
+        return session;
+    return {
+        ...session,
+        items: session.items.map((item) => ({
+            ...(item as Record<string, unknown>),
+            systemQuantity: null,
+        })),
+    };
+}
+
 interface PageProps {
     params: Promise<{ id: string }>;
 }
@@ -41,7 +56,7 @@ export default async function MobileOpnameDetailPage({ params }: PageProps) {
 
     return (
         <MobileOpnameDetailClient
-            session={serializeData(result.data) as never}
+            session={withBlindCount(serializeData(result.data)) as never}
             currentUserId={currentUserId}
             attachments={attachments}
         />

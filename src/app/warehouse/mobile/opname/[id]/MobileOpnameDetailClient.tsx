@@ -6,7 +6,6 @@ import Link from 'next/link';
 import {
     ArrowLeft,
     Search,
-    Eye,
     EyeOff,
     Save,
     CheckCircle,
@@ -23,7 +22,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import {
     Dialog,
@@ -52,7 +50,11 @@ import {
     type OpnameEntryView,
 } from '@/components/warehouse/inventory/opname/OpnameEntryEditor';
 import { useOpnameAutosave } from '@/hooks/useOpnameAutosave';
-import { inputFailure, interruptedInput, type InputFailure } from '@/lib/errors/input-failure';
+import {
+    inputFailure,
+    interruptedInput,
+    type InputFailure,
+} from '@/lib/errors/input-failure';
 import { formatWibDate } from '@/lib/utils/timezone';
 import { FinalizeOpnameDialog } from '@/components/warehouse/inventory/opname/FinalizeOpnameDialog';
 
@@ -62,7 +64,8 @@ const CLIENT_ENTRY_ID_PATTERN =
 
 type OpnameItem = {
     id: string;
-    systemQuantity: number;
+    /** null saat sesi OPEN: hitung buta, angka sistem tidak dikirim ke HP. */
+    systemQuantity: number | null;
     countedQuantity: number | null;
     notes: string | null;
     productVariant: {
@@ -129,7 +132,8 @@ export function MobileOpnameDetailClient({
 
     const [counts, setCounts] = useState<Record<string, string>>({});
     const [notes, setNotes] = useState<Record<string, string>>({});
-    const [blindMode, setBlindMode] = useState(false);
+    // Hitung buta (keputusan 6 Des 2026): selama sesi OPEN angka sistem tidak ditampilkan.
+    const blindMode = isOpen;
     const [search, setSearch] = useState('');
     const [itemFilter, setItemFilter] = useState<ItemFilter>('ALL');
     const [isSaving, setIsSaving] = useState(false);
@@ -138,7 +142,9 @@ export function MobileOpnameDetailClient({
         new Set(),
     );
     const [isFinalizing, setIsFinalizing] = useState(false);
-    const [finalizeFailure, setFinalizeFailure] = useState<InputFailure | null>(null);
+    const [finalizeFailure, setFinalizeFailure] = useState<InputFailure | null>(
+        null,
+    );
     const [finalizeDialogOpen, setFinalizeDialogOpen] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [showVarianceSummary, setShowVarianceSummary] = useState(false);
@@ -296,7 +302,11 @@ export function MobileOpnameDetailClient({
             if (!rawDrafts) return;
 
             const parsed = JSON.parse(rawDrafts) as unknown;
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            if (
+                !parsed ||
+                typeof parsed !== 'object' ||
+                Array.isArray(parsed)
+            ) {
                 sessionStorage.removeItem(entryDraftStorageKey);
                 return;
             }
@@ -353,9 +363,7 @@ export function MobileOpnameDetailClient({
                         ...current,
                         ...drafts.filter(
                             (draft) =>
-                                !current.some(
-                                    (entry) => entry.id === draft.id,
-                                ),
+                                !current.some((entry) => entry.id === draft.id),
                         ),
                     ];
                 }
@@ -379,8 +387,7 @@ export function MobileOpnameDetailClient({
             Object.entries(entriesByItem).flatMap(([itemId, entries]) => {
                 const unsynced = entries.filter(
                     (entry) =>
-                        entry.status === 'pending' ||
-                        entry.status === 'failed',
+                        entry.status === 'pending' || entry.status === 'failed',
                 );
                 return unsynced.length > 0 ? [[itemId, unsynced]] : [];
             }),
@@ -398,12 +405,7 @@ export function MobileOpnameDetailClient({
         } catch {
             // The active in-memory guard remains authoritative for this page.
         }
-    }, [
-        entriesByItem,
-        entryDraftStorageKey,
-        entryDraftsRestored,
-        isOpen,
-    ]);
+    }, [entriesByItem, entryDraftStorageKey, entryDraftsRestored, isOpen]);
 
     // Dirty detection
     const dirtyItems = useMemo(() => {
@@ -486,7 +488,9 @@ export function MobileOpnameDetailClient({
     }, [session.items, saveableDirtyItems, counts, notes, entriesByItem]);
 
     const autosaveSaveFn = useCallback(
-        async (payload: { id: string; countedQuantity: number; notes: string }[]) => {
+        async (
+            payload: { id: string; countedQuantity: number; notes: string }[],
+        ) => {
             const result = await saveOpnameCount(session.id, payload);
             if (!result.success) {
                 throw new Error(result.error || 'Autosave gagal');
@@ -501,10 +505,14 @@ export function MobileOpnameDetailClient({
         lastSavedAt,
         flush: autosaveFlush,
         cancel: autosaveCancel,
-    } = useOpnameAutosave(autosaveDirtyPayload as NonNullable<typeof autosaveDirtyPayload>, autosaveSaveFn, {
+    } = useOpnameAutosave(
+        autosaveDirtyPayload as NonNullable<typeof autosaveDirtyPayload>,
+        autosaveSaveFn,
+        {
             enabled: isOpen && !isFinalizing,
             delayMs: 2500,
-        });
+        },
+    );
 
     // Stats
     const stats = useMemo(() => {
@@ -524,6 +532,7 @@ export function MobileOpnameDetailClient({
             const actual = parseFloat(countVal);
             if (!Number.isFinite(actual)) continue;
             const system = item.systemQuantity;
+            if (system === null) continue;
             if (actual === system) matched++;
             else if (actual > system) surplus++;
             else shortage++;
@@ -762,8 +771,7 @@ export function MobileOpnameDetailClient({
                     entry.label ?? undefined,
                 );
                 if (!result.success) {
-                    const error =
-                        result.error || 'Gagal mengirim ulang entri';
+                    const error = result.error || 'Gagal mengirim ulang entri';
                     setEntriesByItem((prev) => ({
                         ...prev,
                         [itemId]: (prev[itemId] ?? []).map((candidate) =>
@@ -871,11 +879,13 @@ export function MobileOpnameDetailClient({
     );
 
     const getVariance = (item: OpnameItem) => {
+        if (item.systemQuantity === null) return null;
+        const system = item.systemQuantity;
         const entries = entriesByItem[item.id] ?? [];
         if (entries.length > 0) {
             return (
                 entries.reduce((total, entry) => total + entry.quantity, 0) -
-                item.systemQuantity
+                system
             );
         }
 
@@ -883,7 +893,7 @@ export function MobileOpnameDetailClient({
         if (countVal === undefined || countVal === '') return null;
         const actual = parseFloat(countVal);
         if (!Number.isFinite(actual)) return null;
-        return actual - item.systemQuantity;
+        return actual - system;
     };
 
     const getVarianceColor = (variance: number) => {
@@ -970,28 +980,17 @@ export function MobileOpnameDetailClient({
                 </div>
             </div>
 
-            {/* Blind Mode Toggle */}
+            {/* Hitung buta: angka sistem disembunyikan selama sesi dibuka */}
             {isOpen && (
-                <div className="flex items-center justify-between p-3 border rounded-xl bg-card">
-                    <div className="flex items-center gap-2">
-                        {blindMode ? (
-                            <EyeOff className="h-4 w-4 text-muted-foreground" />
-                        ) : (
-                            <Eye className="h-4 w-4 text-primary" />
-                        )}
-                        <div>
-                            <Label className="text-sm font-medium">
-                                Blind Mode
-                            </Label>
-                            <p className="text-xs text-muted-foreground">
-                                Sembunyikan jumlah sistem
-                            </p>
-                        </div>
-                    </div>
-                    <Switch
-                        checked={blindMode}
-                        onCheckedChange={setBlindMode}
+                <div className="flex items-center gap-2 rounded-xl border bg-card p-3">
+                    <EyeOff
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-muted-foreground"
                     />
+                    <p className="text-xs text-muted-foreground">
+                        Hitung buta: angka sistem disembunyikan supaya hitungan
+                        jujur. Selisih dilihat admin setelah sesi ditutup.
+                    </p>
                 </div>
             )}
 
@@ -1164,7 +1163,7 @@ export function MobileOpnameDetailClient({
                                 </div>
 
                                 {/* System Qty (hidden in blind mode) */}
-                                {!blindMode && (
+                                {!blindMode && item.systemQuantity !== null && (
                                     <p className="text-xs text-muted-foreground mb-2">
                                         Sistem:{' '}
                                         {formatQuantity(item.systemQuantity)}
@@ -1210,14 +1209,17 @@ export function MobileOpnameDetailClient({
                                                     min="0"
                                                     step="any"
                                                     disabled={
-                                                        resettingItemId === item.id
+                                                        resettingItemId ===
+                                                        item.id
                                                     }
                                                 />
                                             )}
                                         </div>
                                         {!hasEntries &&
                                             item.countedQuantity !== null &&
-                                            !locallyResetItemIds.has(item.id) && (
+                                            !locallyResetItemIds.has(
+                                                item.id,
+                                            ) && (
                                                 <div className="flex justify-end">
                                                     <Button
                                                         type="button"
@@ -1256,9 +1258,7 @@ export function MobileOpnameDetailClient({
                                                         e.target.value,
                                                     )
                                                 }
-                                                onBlur={() =>
-                                                    autosaveFlush()
-                                                }
+                                                onBlur={() => autosaveFlush()}
                                                 placeholder="Opsional"
                                                 className="h-9 text-sm flex-1"
                                                 maxLength={500}
@@ -1455,7 +1455,8 @@ export function MobileOpnameDetailClient({
                         <div className="mb-2 text-center" aria-live="polite">
                             {unsyncedEntryCount > 0 ? (
                                 <span className="text-xs font-medium text-destructive">
-                                    {unsyncedEntryCount} rincian belum tersinkron
+                                    {unsyncedEntryCount} rincian belum
+                                    tersinkron
                                 </span>
                             ) : autosaveStatus === 'saving' ? (
                                 <span className="text-xs text-muted-foreground">
@@ -1496,9 +1497,7 @@ export function MobileOpnameDetailClient({
                         </Button>
                         <Button
                             onClick={openFinalizeDialog}
-                            disabled={
-                                isFinalizing || unsyncedEntryCount > 0
-                            }
+                            disabled={isFinalizing || unsyncedEntryCount > 0}
                             className="flex-1 h-11"
                         >
                             {isFinalizing ? (

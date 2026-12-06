@@ -269,3 +269,22 @@ describe('MobileOpnameDetailClient entry synchronization', () => {
         );
     });
 });
+
+
+describe('MobileOpnameDetailClient hitung buta', () => {
+    it('menyembunyikan angka sistem dan toggle selama sesi dibuka', () => {
+        render(
+            <MobileOpnameDetailClient
+                session={{
+                    ...session,
+                    items: [{ ...session.items[0], systemQuantity: null }],
+                }}
+                currentUserId="user-1"
+            />,
+        );
+
+        expect(screen.queryByText(/Sistem:/)).toBeNull();
+        expect(screen.queryByRole('switch')).toBeNull();
+        expect(screen.getByText(/Hitung buta/)).toBeTruthy();
+    });
+});
