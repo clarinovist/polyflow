@@ -19,7 +19,7 @@ const SALES_HEADER_TITLES = [
     { prefix: '/field/sales/stock', title: 'Stok siap kirim' },
     { prefix: '/field/sales/customers', title: 'Customer' },
     { prefix: '/field/sales/visits', title: 'Riwayat kunjungan' },
-    { prefix: '/field/sales/claims', title: 'Klaim biaya' },
+    { prefix: '/field/sales/claims', title: 'Klaim nota' },
 ];
 
 function buildSalesWho(name: string | null | undefined): string {

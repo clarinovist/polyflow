@@ -61,7 +61,7 @@ export default async function SalesMobileClaimsPage({
                     </Link>
                 </Button>
                 <div>
-                    <h1 className="text-xl font-bold">Klaim Nota</h1>
+                    <h1 className="sr-only">Klaim Nota</h1>
                     <p className="text-sm text-muted-foreground">
                         Ajukan reimburse biaya lapangan
                     </p>

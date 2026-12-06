@@ -177,7 +177,7 @@ export function CustomerListClient({
     return (
         <div className="p-4 space-y-4">
             <div>
-                <h1 className="text-xl font-bold">Customer</h1>
+                <h1 className="sr-only">Customer</h1>
                 <p className="text-sm text-muted-foreground">Daftar outlet</p>
             </div>
 

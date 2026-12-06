@@ -376,7 +376,7 @@ export function CollectionListClient({
                     <ArrowLeft className="h-5 w-5" />
                 </Button>
                 <div>
-                    <h1 className="text-xl font-bold">Penagihan</h1>
+                    <h1 className="sr-only">Penagihan</h1>
                     <p className="text-sm text-muted-foreground">
                         Catat aktivitas & janji bayar
                     </p>

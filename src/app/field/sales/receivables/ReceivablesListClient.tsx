@@ -86,7 +86,12 @@ export function ReceivablesListClient({
     // Sum of outstanding amounts for the filtered list
     const totalOutstanding = useMemo(() => {
         return filtered.reduce(
-            (sum, inv) => sum + (inv.totalAmount + Number(inv.priceAdjustmentAmount ?? 0) - inv.paidAmount - Number(inv.creditedAmount ?? 0)),
+            (sum, inv) =>
+                sum +
+                (inv.totalAmount +
+                    Number(inv.priceAdjustmentAmount ?? 0) -
+                    inv.paidAmount -
+                    Number(inv.creditedAmount ?? 0)),
             0,
         );
     }, [filtered]);
@@ -105,7 +110,7 @@ export function ReceivablesListClient({
                     <ArrowLeft className="h-5 w-5" />
                 </Button>
                 <div>
-                    <h1 className="text-xl font-bold">Daftar Piutang</h1>
+                    <h1 className="sr-only">Daftar Piutang</h1>
                     <p className="text-sm text-muted-foreground">
                         Faktur outstanding & jatuh tempo
                     </p>
@@ -207,7 +212,11 @@ export function ReceivablesListClient({
             ) : (
                 <div className="space-y-3">
                     {filtered.map((inv) => {
-                        const remaining = inv.totalAmount + Number(inv.priceAdjustmentAmount ?? 0) - inv.paidAmount - Number(inv.creditedAmount ?? 0);
+                        const remaining =
+                            inv.totalAmount +
+                            Number(inv.priceAdjustmentAmount ?? 0) -
+                            inv.paidAmount -
+                            Number(inv.creditedAmount ?? 0);
                         const isOverdue =
                             inv.status === 'OVERDUE' ||
                             (inv.dueDate && new Date(inv.dueDate) < new Date());

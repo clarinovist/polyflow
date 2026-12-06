@@ -22,7 +22,7 @@ import { MobileDataFreshness, MobileReadError } from '@/components/mobile';
 const SECONDARY_LINKS: { href: string; label: string; icon: LucideIcon }[] = [
     { href: '/field/sales/customers', label: 'Cari customer', icon: Search },
     { href: '/field/sales/visits', label: 'Riwayat kunjungan', icon: MapPin },
-    { href: '/field/sales/claims', label: 'Klaim biaya', icon: Wallet },
+    { href: '/field/sales/claims', label: 'Klaim nota', icon: Wallet },
     { href: '/field/sales/orders/create', label: 'Buat order', icon: Plus },
 ];
 

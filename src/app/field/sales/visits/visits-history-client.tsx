@@ -156,7 +156,7 @@ export default function SalesMobileVisitsHistoryClient({
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <div>
-                        <h1 className="text-xl font-bold">Riwayat Kunjungan</h1>
+                        <h1 className="sr-only">Riwayat Kunjungan</h1>
                         <p className="text-sm text-muted-foreground">
                             Log aktivitas lapangan Anda
                         </p>
