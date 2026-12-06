@@ -24,8 +24,8 @@ export default async function AdminAttentionPage() {
             )}
             <p className="text-sm text-muted-foreground">
                 Menampilkan {overview.counts.returned} dari{' '}
-                {overview.counts.total} kelompok tugas. Persetujuan tetap
-                dilakukan di desktop.
+                {overview.counts.total} kelompok tugas. PR dan izin bisa
+                disetujui dari Beranda; lainnya di desktop.
             </p>
             <div className="space-y-3">
                 {overview.tasks.map((item) => {

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowRight, ChevronRight, Monitor } from 'lucide-react';
+import { getAdminApprovalQueue } from '@/actions/dashboard/mobile-admin-approvals';
 import { getAdminMobileOverview } from '@/actions/dashboard/mobile-admin';
 import {
     MobileDataFreshness,
@@ -8,6 +9,7 @@ import {
     MobileSectionHeader,
 } from '@/components/mobile';
 import { DesktopViewButton } from '@/components/mobile/DesktopViewButton';
+import { ApprovalDeck } from './approval-deck';
 import { AdminMobileTaskLink } from './admin-mobile-task-link';
 import { ADMIN_TASK_CARD_CLASS } from './admin-mobile-classes';
 
@@ -26,7 +28,10 @@ function buildHeadline(total: number): string {
 }
 
 export default async function AdminMobilePage() {
-    const response = await getAdminMobileOverview();
+    const [response, approvals] = await Promise.all([
+        getAdminMobileOverview(),
+        getAdminApprovalQueue(),
+    ]);
     if (!response.success) {
         return <MobileReadError title="Ringkasan admin belum tersedia" />;
     }
@@ -34,7 +39,8 @@ export default async function AdminMobilePage() {
     const previewTasks = overview.tasks.slice(0, DECISION_PREVIEW_LIMIT);
 
     // Mode keputusan (mockup HP 6 Des): jumlah yang menunggu keputusan dulu,
-    // lalu antrean, lalu angka kunci, lalu pintasan portal. Tanpa aksi setuju/tolak.
+    // lalu kartu setuju/tolak PR dan izin (hanya bila kapabilitas diberikan),
+    // lalu antrean, angka kunci, dan pintasan portal.
     return (
         <div className="space-y-6">
             <header className="space-y-2">
@@ -71,6 +77,9 @@ export default async function AdminMobilePage() {
                         )
                     }
                 />
+                {approvals.success && (
+                    <ApprovalDeck items={approvals.data.items} />
+                )}
                 {overview.tasks.length === 0 ? (
                     <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">
                         Tidak ada yang menunggu keputusan.

@@ -311,6 +311,13 @@ const FEATURE_CATALOG: PermissionNode[] = [
         isFeature: true,
     },
     {
+        key: 'feature:mobile-admin-approvals',
+        label: 'Setujui PR & izin dari HP admin',
+        description:
+            'Setujui atau tolak PR dan izin karyawan dari portal admin mobile.',
+        isFeature: true,
+    },
+    {
         key: 'feature:mobile-purchasing-actions',
         label: 'Aksi Purchasing Mobile',
         isFeature: true,

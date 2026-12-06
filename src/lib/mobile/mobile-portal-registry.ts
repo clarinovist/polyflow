@@ -32,6 +32,7 @@ type MobileAdminAccess = 'NONE' | 'READ_ONLY' | 'EXISTING_GUARDS';
 
 export const MOBILE_ACTION_CAPABILITIES = [
     'feature:mobile-maintenance-approval',
+    'feature:mobile-admin-approvals',
     'feature:mobile-purchasing-actions',
     'feature:mobile-finance-actions',
     'feature:mobile-hrd-actions',
@@ -338,7 +339,7 @@ export const MOBILE_PORTAL_REGISTRY = [
     {
         id: 'admin',
         title: 'Admin Command Center',
-        description: 'Pantau pengecualian lintas modul tanpa mengubah data',
+        description: 'Pantau pengecualian lintas modul, setujui PR dan izin',
         path: '/mobile/admin',
         moduleKey: 'CORE',
         mode: 'EXECUTIVE',
@@ -376,8 +377,8 @@ export const MOBILE_PORTAL_REGISTRY = [
             { moduleKey: 'HRD', permissionRoots: ['/hrd'], match: 'ANY' },
         ],
         rolloutKey: 'mobile.portal.admin.enabled',
-        adminAccess: 'READ_ONLY',
-        capabilities: [],
+        adminAccess: 'EXISTING_GUARDS',
+        capabilities: ['feature:mobile-admin-approvals'],
         navigation: [
             { id: 'home', label: 'Hari Ini', path: '/mobile/admin' },
             {
@@ -390,7 +391,7 @@ export const MOBILE_PORTAL_REGISTRY = [
                 label: 'Insight',
                 path: '/mobile/admin/insights',
             },
-            { id: 'portals', label: 'Portal', path: '/mobile?choose=1' },
+            { id: 'ask', label: 'Tanya', path: '/mobile/admin/ask' },
         ],
         icon: 'ShieldCheck',
     },

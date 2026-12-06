@@ -95,6 +95,7 @@ const explicitHeadingPages = [
 ];
 
 const mobileRouteHeadingPages = [
+    'src/app/mobile/admin/ask/page.tsx',
     'src/app/finance/mobile/page.tsx',
     'src/app/finance/mobile/tasks/page.tsx',
     'src/app/finance/mobile/insights/page.tsx',

@@ -639,6 +639,13 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
 
     // ─── MOBILE PORTALS (P0: operator & lapangan) ──
     {
+        featureKey: 'dashboard.mobile_admin_ask',
+        moduleKey: 'dashboard',
+        label: 'Tanya Asisten Admin Mobile',
+        pattern: /^\/mobile\/admin\/ask(?:\/.*)?$/,
+        priority: 110,
+    },
+    {
         featureKey: 'dashboard.mobile_admin',
         moduleKey: 'dashboard',
         label: 'Admin Mobile Command Center',

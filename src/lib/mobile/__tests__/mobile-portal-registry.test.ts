@@ -52,15 +52,15 @@ describe('mobile-portal-registry', () => {
             });
         });
 
-        it('registers Admin Mobile as an opt-in beta with read-only navigation', () => {
+        it('registers Admin Mobile as an opt-in beta with approval capability and Tanya navigation', () => {
             expect(getMobilePortalById('admin')).toMatchObject({
                 path: '/mobile/admin',
                 status: 'BETA',
                 roles: ['ADMIN'],
                 roleMatch: 'ANY',
                 rolloutKey: 'mobile.portal.admin.enabled',
-                adminAccess: 'READ_ONLY',
-                capabilities: [],
+                adminAccess: 'EXISTING_GUARDS',
+                capabilities: ['feature:mobile-admin-approvals'],
                 dataDependencies: expect.arrayContaining([
                     { moduleKey: 'PRODUCTION', permissionRoots: ['/production'], match: 'ANY' },
                     { moduleKey: 'INVENTORY', permissionRoots: ['/warehouse/inventory'], match: 'ANY' },
@@ -73,7 +73,7 @@ describe('mobile-portal-registry', () => {
                 '/mobile/admin',
                 '/mobile/admin/attention',
                 '/mobile/admin/insights',
-                '/mobile?choose=1',
+                '/mobile/admin/ask',
             ]);
         });
 
@@ -116,7 +116,7 @@ describe('mobile-portal-registry', () => {
                 purchasing: 'EXISTING_GUARDS',
                 finance: 'EXISTING_GUARDS',
                 'hrd-supervisor': 'EXISTING_GUARDS',
-                admin: 'READ_ONLY',
+                admin: 'EXISTING_GUARDS',
                 maklon: 'NONE',
             });
             expect(getMobilePortalById('hrd-supervisor')?.roles).toEqual(['HRD']);

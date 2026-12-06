@@ -2,7 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Activity, Grid2X2, Home, ListChecks } from 'lucide-react';
+import {
+    Activity,
+    Grid2X2,
+    Home,
+    ListChecks,
+    MessageCircle,
+} from 'lucide-react';
 import { getMobilePortalById } from '@/lib/mobile/mobile-portal-registry';
 import { cn } from '@/lib/utils/utils';
 import { MobileNavActiveMarker } from '@/components/mobile/MobileNavActiveMarker';
@@ -17,7 +23,7 @@ const ICONS = {
     home: Home,
     attention: ListChecks,
     insights: Activity,
-    portals: Grid2X2,
+    ask: MessageCircle,
 } as const;
 const items = getMobilePortalById('admin')?.navigation ?? [];
 

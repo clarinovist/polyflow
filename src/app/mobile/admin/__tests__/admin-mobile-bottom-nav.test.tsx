@@ -15,6 +15,7 @@ describe('AdminMobileBottomNav decision marker', () => {
         ['/mobile/admin', 'Hari Ini'],
         ['/mobile/admin/attention', 'Perhatian'],
         ['/mobile/admin/insights', 'Insight'],
+        ['/mobile/admin/ask', 'Tanya'],
     ])('marks only the current destination at %s', (pathname, label) => {
         nav.pathname = pathname;
         render(<AdminMobileBottomNav />);

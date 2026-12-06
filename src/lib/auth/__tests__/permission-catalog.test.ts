@@ -75,6 +75,7 @@ describe('permission-catalog', () => {
         expect.arrayContaining([
           'feature:view-prices',
           'feature:mobile-maintenance-approval',
+          'feature:mobile-admin-approvals',
           'feature:mobile-purchasing-actions',
           'feature:mobile-finance-actions',
           'feature:mobile-hrd-actions',

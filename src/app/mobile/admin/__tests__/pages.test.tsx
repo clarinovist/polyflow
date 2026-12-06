@@ -12,6 +12,7 @@ import AdminError from '../error';
 
 const m = vi.hoisted(() => ({
     overview: vi.fn(),
+    approvalQueue: vi.fn(),
     guard: vi.fn(),
     retry: vi.fn(),
     taskStarted: vi.fn(),
@@ -19,6 +20,10 @@ const m = vi.hoisted(() => ({
 let pathname = '/mobile/admin';
 vi.mock('@/actions/dashboard/mobile-admin', () => ({
     getAdminMobileOverview: m.overview,
+}));
+vi.mock('@/actions/dashboard/mobile-admin-approvals', () => ({
+    getAdminApprovalQueue: m.approvalQueue,
+    decideAdminApproval: vi.fn(),
 }));
 vi.mock('@/lib/mobile/mobile-portal-page-access', () => ({ requireMobilePortalPageAccess: m.guard }));
 vi.mock('@/auth', () => ({
@@ -55,6 +60,7 @@ beforeEach(() => {
     pathname = '/mobile/admin';
     m.guard.mockResolvedValue({});
     m.overview.mockResolvedValue({ success: true, data });
+    m.approvalQueue.mockResolvedValue({ success: false, error: 'Portal mobile tidak tersedia untuk akun ini.', code: 'AUTHORIZATION_ERROR' });
 });
 afterEach(cleanup);
 
@@ -154,7 +160,7 @@ describe('Admin Mobile pages', () => {
         ['/mobile/admin', '/mobile/admin'],
         ['/mobile/admin/attention', '/mobile/admin/attention'],
         ['/mobile/admin/insights', '/mobile/admin/insights'],
-        ['/mobile', '/mobile?choose=1'],
+        ['/mobile/admin/ask', '/mobile/admin/ask'],
     ])('marks exactly one current nav item at %s', async (currentPath, expectedHref) => {
         pathname = currentPath;
         render(await AdminLayout({ children: <h1>Halaman Admin</h1> }));
@@ -164,8 +170,8 @@ describe('Admin Mobile pages', () => {
         );
         expect(current).toHaveLength(1);
         expect(current[0].getAttribute('href')).toBe(expectedHref);
-        if (currentPath.startsWith('/mobile/admin')) {
-            expect(screen.getByRole('link', { name: 'Portal' }).getAttribute('aria-current')).toBeNull();
+        if (currentPath.startsWith('/mobile/admin') && currentPath !== '/mobile/admin/ask') {
+            expect(screen.getByRole('link', { name: 'Tanya' }).getAttribute('aria-current')).toBeNull();
         }
     });
 
@@ -178,8 +184,36 @@ describe('Admin Mobile pages', () => {
         const current = screen.getAllByRole('link').filter((link) => link.closest('nav') === nav && link.getAttribute('aria-current') === 'page');
         expect(current).toHaveLength(1);
         expect(current[0].getAttribute('href')).toBe('/mobile/admin/attention');
-        expect(screen.getByRole('link', { name: 'Portal' }).getAttribute('href')).toBe('/mobile?choose=1');
+        expect(screen.getByRole('link', { name: 'Tanya' }).getAttribute('href')).toBe('/mobile/admin/ask');
         expect(screen.getByRole('main').className).toContain('min-w-0');
+    });
+
+    it('shows the approval deck above task cards when the capability is granted', async () => {
+        m.approvalQueue.mockResolvedValue({
+            success: true,
+            data: {
+                items: [
+                    {
+                        kind: 'LEAVE',
+                        id: 'leave-1',
+                        title: 'Sari',
+                        subtitle: 'Sakit · 10 Des',
+                        amount: null,
+                        urgent: false,
+                        createdAt: '2026-12-02T01:00:00.000Z',
+                    },
+                ],
+            },
+        });
+        render(await AdminHome());
+        expect(screen.getByRole('region', { name: 'Persetujuan dari HP' })).toBeTruthy();
+        expect(screen.getByText('Izin karyawan')).toBeTruthy();
+        expect(screen.getByText('Tugas baca')).toBeTruthy();
+    });
+
+    it('hides the approval deck when the capability is missing', async () => {
+        render(await AdminHome());
+        expect(screen.queryByRole('region', { name: 'Persetujuan dari HP' })).toBeNull();
     });
 
     it('does not emit task-open telemetry for a non-link task', async () => {

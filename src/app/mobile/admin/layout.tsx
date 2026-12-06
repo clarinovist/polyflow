@@ -10,6 +10,7 @@ const ADMIN_HEADER_TITLES = [
     { prefix: '/mobile/admin', title: 'Hari ini', exact: true },
     { prefix: '/mobile/admin/attention', title: 'Perhatian' },
     { prefix: '/mobile/admin/insights', title: 'Insight' },
+    { prefix: '/mobile/admin/ask', title: 'Tanya' },
 ];
 
 export default async function AdminMobileLayout({
