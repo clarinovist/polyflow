@@ -21,7 +21,9 @@ it('voids output before material and stores unique source edges for both reversa
     const issue = { ...base, id: 'issue', type: 'OUT', productVariantId: 'raw', fromLocationId: 'raw-stock' };
     const output = { ...base, id: 'output', type: 'IN', productVariantId: 'finished', toLocationId: 'output-stock' };
     const db = {
-        $queryRaw: vi.fn(), auditLog: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null) },
+        // Order lock and output-availability lock; the output is still fully in stock.
+        $queryRaw: vi.fn().mockResolvedValue([{ quantity: '10' }]),
+        auditLog: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null) },
         productionExecution: { findUnique: vi.fn().mockResolvedValue(execution), findMany: vi.fn().mockResolvedValue([]),
             count: vi.fn().mockResolvedValue(0), update: vi.fn() },
         productionOrder: { findUniqueOrThrow: vi.fn().mockResolvedValue({ actualQuantity: 10, plannedQuantity: 10 }), update: vi.fn() },

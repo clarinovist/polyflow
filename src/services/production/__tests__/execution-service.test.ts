@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 
 vi.mock('@/lib/core/prisma', () => {
@@ -51,6 +51,9 @@ vi.mock('@/lib/core/prisma', () => {
         },
         productVariant: {
             findUnique: vi.fn().mockResolvedValue({ id: 'pv-1', product: { type: 'FINISHED_GOOD' } }),
+        },
+        location: {
+            findUnique: vi.fn().mockResolvedValue({ name: 'Mixing Area' }),
         },
         journalEntry: {
             findFirst: vi.fn().mockResolvedValue(null),
@@ -189,11 +192,21 @@ describe('sealed or voided execution write protection', () => {
 });
 
 describe('ProductionExecutionService.voidExecution', () => {
+    const inventoryStock = { quantity: '1000.0000' };
+
     beforeEach(() => {
         vi.clearAllMocks();
+        inventoryStock.quantity = '1000.0000';
+        // Order lock returns no rows; the output-availability lock reads Inventory.
+        vi.mocked(tx.$queryRaw).mockImplementation((async (strings: TemplateStringsArray) =>
+            strings.join('').includes('"Inventory"') ? [{ quantity: inventoryStock.quantity }] : []) as never);
         vi.mocked(tx.auditLog.findFirst).mockResolvedValue(null);
         vi.mocked(tx.productionExecution.findFirst).mockResolvedValue(null);
         vi.mocked(tx.productionExecution.findMany).mockResolvedValue([] as never);
+    });
+
+    afterEach(() => {
+        vi.mocked(tx.$queryRaw).mockResolvedValue([]);
     });
 
     it('rejects executions that were already voided', async () => {
@@ -370,6 +383,45 @@ describe('ProductionExecutionService.voidExecution', () => {
             },
             data: { status: 'VOIDED' }
         });
+    });
+
+    it('rejects the void with a clear message before deducting when the output was already consumed', async () => {
+        vi.mocked(tx.productionExecution.findUnique).mockResolvedValue({
+            id: 'exec-1',
+            productionOrderId: 'po-1',
+            quantityProduced: new Prisma.Decimal(500),
+            createdAt: new Date('2026-12-11T01:08:28.000Z'),
+            status: 'COMPLETED',
+            endTime: new Date('2026-12-10T17:00:00.000Z'),
+            productionOrder: { id: 'po-1', actualPackagingEnabled: false },
+        } as never);
+        vi.mocked(tx.stockMovement.findMany)
+            .mockResolvedValueOnce([{
+                id: 'move-output', type: 'IN',
+                productVariantId: 'pv-mix',
+                toLocationId: 'loc-mix',
+                quantity: new Prisma.Decimal(500),
+                cost: new Prisma.Decimal(14285),
+                productionExecutionId: null,
+                createdAt: new Date('2026-12-11T01:08:29.000Z'),
+                reference: 'Production Output: WO#WO-1',
+            }] as never)
+            .mockResolvedValueOnce([{
+                quantity: new Prisma.Decimal(991.5), reference: 'Backflush (Batch): WO#WO-2',
+                productionOrder: { orderNumber: 'WO-2' }, salesOrder: null,
+            }] as never);
+        vi.mocked(tx.productVariant.findUnique).mockResolvedValueOnce({ name: 'Mixing HD Ungu Reguler' } as never);
+        inventoryStock.quantity = '33.6400';
+
+        await expect(ProductionExecutionService.voidExecution('exec-1')).rejects.toThrow(
+            'Tidak bisa membatalkan hasil produksi ini. 500 Mixing HD Ungu Reguler dari eksekusi ini sudah dipakai oleh WO-2 (991,5). Sisa di Mixing Area tinggal 33,64.',
+        );
+
+        const { InventoryCoreService } = await import('@/services/inventory/core-service');
+        expect(InventoryCoreService.deductStock).not.toHaveBeenCalled();
+        expect(tx.stockMovement.create).not.toHaveBeenCalled();
+        expect(tx.productionOrder.update).not.toHaveBeenCalled();
+        expect(tx.productionExecution.update).not.toHaveBeenCalled();
     });
 
     it('triggers cancelSpecificReservation when voiding an execution with linked reservation reference', async () => {

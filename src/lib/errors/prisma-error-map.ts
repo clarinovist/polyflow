@@ -16,6 +16,7 @@ import {
     ValidationError,
     ExternalServiceError,
     BusinessRuleError,
+    InsufficientStockError,
 } from './errors';
 import { ErrorCatalog } from './error-catalog';
 
@@ -48,11 +49,61 @@ function normalizeTarget(target: unknown): string[] {
     return [];
 }
 
+/** Postgres SQLSTATE for check_violation. */
+const CHECK_VIOLATION_SQLSTATE = '23514';
+const CHECK_CONSTRAINT_PATTERN = /violates check constraint \\?"([^"\\]+)\\?"/;
+const CHECK_SQLSTATE_PATTERN = /code: \\?"23514\\?"/;
+
+/**
+ * User-facing messages for named database CHECK constraints. Services should
+ * reject earlier with a specific message; this is the safety net so a DB-level
+ * rejection never surfaces as "kesalahan yang tidak terduga".
+ */
+const CHECK_CONSTRAINT_MESSAGES: Record<string, string> = {
+    chk_inventory_no_negative_mixing:
+        'Stok di Mixing Area tidak cukup untuk transaksi ini. Kemungkinan hasil mixing sudah terpakai oleh produksi lain. Periksa stok Mixing Area, atau hubungi admin untuk koreksi stok.',
+};
+
+const GENERIC_CHECK_MESSAGE =
+    'Transaksi ditolak karena melanggar aturan data sistem. Periksa kembali isian, atau hubungi admin bila terus berulang.';
+
+/**
+ * Prisma surfaces CHECK violations either as PrismaClientUnknownRequestError
+ * (ORM queries) or as P2010 (raw queries). Both carry the Postgres text.
+ */
+function mapCheckConstraintError(error: unknown): ApplicationError | null {
+    const isPrismaError =
+        error instanceof Prisma.PrismaClientUnknownRequestError ||
+        error instanceof Prisma.PrismaClientKnownRequestError;
+    if (!isPrismaError) return null;
+
+    const message = error.message;
+    const constraint = message.match(CHECK_CONSTRAINT_PATTERN)?.[1];
+    if (!constraint && !CHECK_SQLSTATE_PATTERN.test(message)) return null;
+    if (!constraint) {
+        return new BusinessRuleError(GENERIC_CHECK_MESSAGE, {
+            sqlState: CHECK_VIOLATION_SQLSTATE,
+        });
+    }
+
+    const details = { sqlState: CHECK_VIOLATION_SQLSTATE, constraint };
+    if (constraint === 'chk_inventory_no_negative_mixing') {
+        return new InsufficientStockError(CHECK_CONSTRAINT_MESSAGES[constraint], details);
+    }
+    return new BusinessRuleError(
+        CHECK_CONSTRAINT_MESSAGES[constraint] ?? GENERIC_CHECK_MESSAGE,
+        details,
+    );
+}
+
 /**
  * Map a known Prisma error code to an ApplicationError.
  * Returns null for unknown codes — caller should fall through to generic handling.
  */
 export function mapPrismaError(error: unknown): ApplicationError | null {
+    const checkViolation = mapCheckConstraintError(error);
+    if (checkViolation) return checkViolation;
+
     if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {
         return null;
     }

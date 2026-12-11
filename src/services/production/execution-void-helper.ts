@@ -15,6 +15,7 @@ import {
 } from '@/services/inventory/reservation-service';
 import { reversePackagedExecution } from './packaging-reversal-service';
 import { removeZeroCostScrapReceipt } from './zero-cost-scrap-removal';
+import { assertVoidOutputAvailable } from './execution-void-availability';
 import { VOID_PIECE_SNAPSHOT } from '@/services/hrd/piece-rate-helpers';
 import { syncProductionRunStatusFromOrders } from './routing-execution-guard';
 import { completionEndDate } from './order-end-date';
@@ -145,6 +146,7 @@ export async function voidProductionExecutionInTransaction(
         // Automatic scrap entered at zero allocated cost.
         await removeZeroCostScrapReceipt(tx, move, executionId);
       } else {
+        await assertVoidOutputAvailable(tx, move);
         await InventoryCoreService.deductStock(tx, move.toLocationId!, move.productVariantId, Number(move.quantity));
       }
       const reversal = await tx.stockMovement.create({
