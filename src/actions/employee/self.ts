@@ -3,7 +3,8 @@
 import { withTenant } from '@/lib/core/tenant';
 import { prisma as db } from '@/lib/core/prisma';
 import { PayrollService } from '@/services/hrd/payroll-service';
-import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
+import { resolveDateInWeek } from '@/services/hrd/week-range';
+import { todayWibDateString } from '@/services/hrd/shift-window';
 import { AttendanceService } from '@/services/hrd/attendance-service';
 import { requireEmployeeSession } from '@/lib/auth/employee-session';
 import { PayrollMonthlyService } from '@/services/hrd/payroll-monthly-service';
@@ -19,14 +20,12 @@ export const getMyWeeklyPayroll = withTenant(async function getMyWeeklyPayroll(
     try {
         const session = await requireEmployeeSession();
         if (!session) return { success: false, error: 'Unauthorized' };
-        const base = dateInWeek ? new Date(dateInWeek) : new Date();
-        const ws = startOfWeek(base);
-        const we = endOfWeek(base);
-        const data = await PayrollService.getWeeklyPayroll(
+        // Minggu gajian dan aturan hitungnya mengikuti aturan tenant; tanpa tanggal
+        // (atau tanggal tidak valid) memakai hari ini menurut WIB.
+        const data = await PayrollService.getWeeklyPayrollByDate(
             db,
             session.employeeId,
-            ws,
-            we,
+            resolveDateInWeek(dateInWeek, todayWibDateString()),
         );
         return { success: true, data };
     } catch (e) {

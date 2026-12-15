@@ -1,0 +1,651 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PayrollService } from '../payroll-service';
+import {
+    DEFAULT_WEEKLY_PAYROLL_POLICY,
+    WEEKLY_PAYROLL_POLICY_KEY,
+    type WeeklyPayrollPolicy,
+} from '../weekly-payroll-policy';
+
+function dec(n: number) {
+    return { toNumber: () => n, valueOf: () => n };
+}
+
+const mockDb = {
+    employee: { findUnique: vi.fn(), findMany: vi.fn() },
+    attendanceRecord: { findMany: vi.fn() },
+    productionExecution: { findMany: vi.fn() },
+    appSetting: { findMany: vi.fn() },
+    leaveRequest: { findMany: vi.fn() },
+    employeeAttendanceBonus: { findMany: vi.fn() },
+};
+const db = mockDb as never;
+
+const utc = (iso: string) => new Date(iso + 'T00:00:00.000Z');
+/** Senin 20 Jul 2026 10.00 WIB: minggu 13–19 Jul sudah lewat seluruhnya. */
+const AFTER_THE_WEEK = new Date('2026-07-20T03:00:00.000Z');
+const WEEK_START = utc('2026-07-13');
+const WEEK_END = new Date('2026-07-19T23:59:59.999Z');
+const IN_WEEK = utc('2026-07-15');
+const WORK_WEEK = [
+    '2026-07-13',
+    '2026-07-14',
+    '2026-07-15',
+    '2026-07-16',
+    '2026-07-17',
+    '2026-07-18',
+];
+
+function employee(overrides: Record<string, unknown> = {}) {
+    return {
+        id: 'emp-1',
+        name: 'Budi',
+        code: 'EMP-001',
+        payType: 'DAILY',
+        bpjsParticipant: false,
+        bpjsEmployeeDeduction: null,
+        joinDate: utc('2025-01-06'),
+        ...overrides,
+    };
+}
+
+function attendance(date: string, overrides: Record<string, unknown> = {}) {
+    return {
+        workDate: utc(date),
+        status: 'PRESENT',
+        clockInAt: new Date(`${date}T07:00:00+07:00`),
+        clockOutAt: new Date(`${date}T15:00:00+07:00`),
+        isOvertimeShift: false,
+        plannedHours: dec(8),
+        actualHours: dec(8),
+        regularHours: dec(8),
+        overtimeHours: dec(0),
+        standardDayHours: dec(8),
+        dailyRateSnapshot: dec(88000),
+        overtimeRateSnapshot: dec(16500),
+        dailyEarnings: dec(88000),
+        overtimeEarnings: dec(0),
+        totalEarnings: dec(88000),
+        workShift: { name: 'Shift I', startTime: '07:00' },
+        ...overrides,
+    };
+}
+
+function storeRules(
+    overrides: Partial<WeeklyPayrollPolicy>,
+    lateGraceMinutes?: number,
+) {
+    mockDb.appSetting.findMany.mockResolvedValue([
+        {
+            key: WEEKLY_PAYROLL_POLICY_KEY,
+            value: JSON.stringify({
+                ...DEFAULT_WEEKLY_PAYROLL_POLICY,
+                ...overrides,
+            }),
+        },
+        ...(lateGraceMinutes === undefined
+            ? []
+            : [
+                  {
+                      key: 'attendance.lateGraceMinutes',
+                      value: String(lateGraceMinutes),
+                  },
+              ]),
+    ]);
+}
+
+const bonusRule = (
+    overrides: Partial<WeeklyPayrollPolicy['attendanceBonus']> = {},
+): WeeklyPayrollPolicy['attendanceBonus'] => ({
+    enabled: true,
+    defaultAmount: 50000,
+    minDaysPresent: 6,
+    leaveRule: 'STRICT',
+    lateForfeits: false,
+    ...overrides,
+});
+
+const byDate = () =>
+    PayrollService.getWeeklyPayrollByDate(db, 'emp-1', IN_WEEK);
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(AFTER_THE_WEEK);
+    mockDb.employee.findUnique.mockResolvedValue(employee());
+    mockDb.employee.findMany.mockResolvedValue([{ id: 'emp-1' }]);
+    mockDb.attendanceRecord.findMany.mockResolvedValue([]);
+    mockDb.productionExecution.findMany.mockResolvedValue([]);
+    mockDb.appSetting.findMany.mockResolvedValue([]);
+    mockDb.leaveRequest.findMany.mockResolvedValue([]);
+    mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([]);
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+describe('PayrollService by date — rules not saved yet', () => {
+    it('gives exactly the result of the explicit-week (pre-rules) calculation', async () => {
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({
+                bpjsParticipant: true,
+                bpjsEmployeeDeduction: dec(150_000),
+            }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-13'),
+            attendance('2026-07-14', {
+                actualHours: dec(7.5),
+                dailyEarnings: dec(82500),
+                totalEarnings: dec(82500),
+            }),
+            attendance('2026-07-15', {
+                actualHours: dec(9),
+                overtimeHours: dec(1),
+                overtimeEarnings: dec(16500),
+                totalEarnings: dec(104500),
+            }),
+            attendance('2026-07-16', {
+                status: 'ABSENT',
+                clockInAt: null,
+                clockOutAt: null,
+                actualHours: null,
+                dailyEarnings: dec(0),
+                totalEarnings: dec(0),
+            }),
+        ]);
+
+        const legacy = await PayrollService.getWeeklyPayroll(
+            db,
+            'emp-1',
+            WEEK_START,
+            WEEK_END,
+        );
+        const current = await byDate();
+
+        expect(current).toEqual(legacy);
+        expect(current.totalEarnings).toBe(275000);
+        expect(current.netPay).toBe(275000);
+        expect(current.attendanceBonus).toBe(0);
+        expect(current.roundingAdjustment).toBe(0);
+        expect(current.grossPay).toBe(275000);
+    });
+
+    it('the explicit-week call runs no settings, leave or bonus query', async () => {
+        storeRules({ dailyWage: { mode: 'FULL_DAY', toleranceMinutes: 15 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-14', {
+                actualHours: dec(7.5),
+                dailyEarnings: dec(82500),
+                totalEarnings: dec(82500),
+            }),
+        ]);
+
+        const legacy = await PayrollService.getWeeklyPayroll(
+            db,
+            'emp-1',
+            WEEK_START,
+            WEEK_END,
+        );
+
+        expect(legacy.totalDailyEarnings).toBe(82500);
+        expect(mockDb.appSetting.findMany).not.toHaveBeenCalled();
+        expect(mockDb.leaveRequest.findMany).not.toHaveBeenCalled();
+        expect(mockDb.employeeAttendanceBonus.findMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('PayrollService by date — pay week', () => {
+    it('follows the first day of the week chosen by the tenant', async () => {
+        storeRules({ weekStartDay: 5 });
+
+        const result = await byDate();
+
+        expect(result.weekStart.toISOString()).toBe('2026-07-10T00:00:00.000Z');
+        expect(result.weekEnd.toISOString()).toBe('2026-07-16T23:59:59.999Z');
+        expect(result.days.map((d) => d.date)).toEqual([
+            '2026-07-10',
+            '2026-07-11',
+            '2026-07-12',
+            '2026-07-13',
+            '2026-07-14',
+            '2026-07-15',
+            '2026-07-16',
+        ]);
+        expect(
+            mockDb.attendanceRecord.findMany.mock.calls[0][0].where.workDate,
+        ).toEqual({ gte: result.weekStart, lte: result.weekEnd });
+    });
+});
+
+describe('PayrollService by date — daily wage and overtime rules', () => {
+    const shortDay = attendance('2026-07-14', {
+        actualHours: dec(7.5),
+        dailyEarnings: dec(82500),
+        totalEarnings: dec(82500),
+    });
+
+    it('FULL_DAY pays a short day in full', async () => {
+        storeRules({ dailyWage: { mode: 'FULL_DAY', toleranceMinutes: 15 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([shortDay]);
+
+        const result = await byDate();
+
+        expect(result.totalDailyEarnings).toBe(88000);
+        expect(result.records[0]).toMatchObject({
+            dailyEarnings: 88000,
+            totalEarnings: 88000,
+        });
+        expect(result.days.find((d) => d.date === '2026-07-14')?.amount).toBe(
+            88000,
+        );
+        expect(result.netPay).toBe(88000);
+    });
+
+    it('FULL_DAY leaves a second session of the day at its hour-prorated wage', async () => {
+        storeRules({ dailyWage: { mode: 'FULL_DAY', toleranceMinutes: 15 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            shortDay,
+            attendance('2026-07-14', {
+                isOvertimeShift: true,
+                actualHours: dec(3),
+                regularHours: dec(3),
+                dailyEarnings: dec(33000),
+                totalEarnings: dec(33000),
+                workShift: { name: 'Shift II', startTime: '15:00' },
+            }),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records.map((r) => r.dailyEarnings)).toEqual([
+            88000, 33000,
+        ]);
+        expect(result.days.find((d) => d.date === '2026-07-14')?.amount).toBe(
+            121000,
+        );
+        expect(result.netPay).toBe(121000);
+    });
+
+    it('TOLERANCE pays in full only within the tolerance', async () => {
+        storeRules({ dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 10 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-13', {
+                actualHours: dec(7.9),
+                dailyEarnings: dec(86900),
+                totalEarnings: dec(86900),
+            }),
+            shortDay,
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records.map((r) => r.dailyEarnings)).toEqual([
+            88000, 82500,
+        ]);
+        expect(result.totalEarnings).toBe(170500);
+    });
+
+    it('overtime NONE keeps the overtime hours but pays no overtime', async () => {
+        storeRules({ overtime: { source: 'NONE' } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-15', {
+                actualHours: dec(9),
+                overtimeHours: dec(1),
+                overtimeEarnings: dec(16500),
+                totalEarnings: dec(104500),
+            }),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeHours).toBe(1);
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.records[0].totalEarnings).toBe(88000);
+        expect(result.totalEarnings).toBe(88000);
+    });
+
+    it('never applies the daily wage rule to a piece worker', async () => {
+        storeRules({ dailyWage: { mode: 'FULL_DAY', toleranceMinutes: 15 } });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-14', {
+                actualHours: dec(7.5),
+                dailyEarnings: dec(0),
+                totalEarnings: dec(0),
+            }),
+        ]);
+        mockDb.productionExecution.findMany.mockResolvedValue([
+            {
+                id: 'exec-1',
+                startTime: new Date('2026-07-14T02:00:00.000Z'),
+                quantityProduced: dec(100),
+                pieceRateSnapshot: dec(150),
+                pieceEarnings: dec(15000),
+                pieceMachineType: 'RAFIA',
+            },
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records[0].dailyEarnings).toBe(0);
+        expect(result.totalDailyEarnings).toBe(0);
+        expect(result.totalEarnings).toBe(15000);
+        expect(result.days.find((d) => d.date === '2026-07-14')).toMatchObject(
+            { status: 'PRESENT', pieceEarnings: 15000, amount: 15000 },
+        );
+    });
+
+    it('applies no weekly rule to a monthly employee', async () => {
+        storeRules({
+            dailyWage: { mode: 'FULL_DAY', toleranceMinutes: 15 },
+            overtime: { source: 'NONE' },
+            attendanceBonus: bonusRule({ minDaysPresent: 1 }),
+            bpjs: { timing: 'EVERY_WEEK' },
+            rounding: { unit: 1000, direction: 'UP' },
+        });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({
+                payType: 'MONTHLY',
+                bpjsParticipant: true,
+                bpjsEmployeeDeduction: dec(150_000),
+            }),
+        );
+        mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', amount: null },
+        ]);
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-15', {
+                actualHours: dec(8.5),
+                overtimeHours: dec(0.5),
+                dailyEarnings: dec(82500),
+                overtimeEarnings: dec(8250),
+                totalEarnings: dec(90750),
+            }),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.totalEarnings).toBe(90750);
+        expect(result.attendanceBonus).toBe(0);
+        expect(result.roundingAdjustment).toBe(0);
+        expect(result.bpjsDeduction).toBe(0);
+        expect(result.netPay).toBe(90750);
+    });
+});
+
+describe('PayrollService by date — attendance bonus', () => {
+    const fullWeek = () => WORK_WEEK.map((date) => attendance(date));
+    const asRecipient = (amount: number | null = null) =>
+        mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', amount },
+        ]);
+
+    it('adds the bonus for a recipient who was present enough days', async () => {
+        storeRules({ attendanceBonus: bonusRule() });
+        asRecipient();
+        mockDb.attendanceRecord.findMany.mockResolvedValue(fullWeek());
+
+        const result = await byDate();
+
+        expect(result.attendanceBonus).toBe(50000);
+        expect(result.attendanceBonusStatus).toBe('EARNED');
+        expect(result.totalEarnings).toBe(528000);
+        expect(result.grossPay).toBe(578000);
+        expect(result.netPay).toBe(578000);
+    });
+
+    it('uses the personal amount of the recipient', async () => {
+        storeRules({ attendanceBonus: bonusRule() });
+        asRecipient(75000);
+        mockDb.attendanceRecord.findMany.mockResolvedValue(fullWeek());
+
+        expect((await byDate()).attendanceBonus).toBe(75000);
+    });
+
+    it('gives nothing to an employee who is not a recipient', async () => {
+        storeRules({ attendanceBonus: bonusRule() });
+        mockDb.attendanceRecord.findMany.mockResolvedValue(fullWeek());
+
+        const result = await byDate();
+
+        expect(result.attendanceBonus).toBe(0);
+        expect(result.attendanceBonusStatus).toBe('NOT_RECIPIENT');
+        expect(result.netPay).toBe(528000);
+    });
+
+    it('does not read the recipients while the bonus is off', async () => {
+        mockDb.attendanceRecord.findMany.mockResolvedValue(fullWeek());
+
+        const result = await byDate();
+
+        expect(result.attendanceBonusStatus).toBe('DISABLED');
+        expect(mockDb.employeeAttendanceBonus.findMany).not.toHaveBeenCalled();
+    });
+
+    it('counts sick leave only under the rule that allows it', async () => {
+        const fiveDaysAndSickLeave = [
+            ...WORK_WEEK.slice(0, 5).map((date) => attendance(date)),
+            attendance('2026-07-18', {
+                status: 'ON_LEAVE',
+                clockInAt: null,
+                clockOutAt: null,
+                actualHours: null,
+                dailyEarnings: dec(0),
+                totalEarnings: dec(0),
+            }),
+        ];
+        mockDb.leaveRequest.findMany.mockResolvedValue([
+            {
+                employeeId: 'emp-1',
+                type: 'SICK',
+                startDate: utc('2026-07-18'),
+                endDate: utc('2026-07-18'),
+            },
+        ]);
+        mockDb.attendanceRecord.findMany.mockResolvedValue(fiveDaysAndSickLeave);
+        asRecipient();
+
+        storeRules({ attendanceBonus: bonusRule({ leaveRule: 'STRICT' }) });
+        const strict = await byDate();
+        storeRules({
+            attendanceBonus: bonusRule({ leaveRule: 'PAID_LEAVE_COUNTS' }),
+        });
+        const lenient = await byDate();
+
+        expect(strict.attendanceBonusStatus).toBe('NOT_MET');
+        expect(strict.attendanceBonus).toBe(0);
+        expect(lenient.attendanceBonusStatus).toBe('EARNED');
+        expect(lenient.attendanceBonus).toBe(50000);
+        expect(
+            lenient.days.find((d) => d.date === '2026-07-18'),
+        ).toMatchObject({ status: 'PAID_LEAVE', leaveTypes: ['SICK'] });
+    });
+
+    it('forfeits the bonus for a late day only beyond the grace minutes', async () => {
+        const withLateDay = [
+            ...WORK_WEEK.slice(0, 5).map((date) => attendance(date)),
+            attendance('2026-07-18', {
+                clockInAt: new Date('2026-07-18T07:20:00+07:00'),
+            }),
+        ];
+        mockDb.attendanceRecord.findMany.mockResolvedValue(withLateDay);
+        asRecipient();
+
+        storeRules({ attendanceBonus: bonusRule({ lateForfeits: true }) }, 10);
+        const strict = await byDate();
+        storeRules({ attendanceBonus: bonusRule({ lateForfeits: true }) }, 30);
+        const withinGrace = await byDate();
+        storeRules({ attendanceBonus: bonusRule({ lateForfeits: false }) }, 10);
+        const lateAllowed = await byDate();
+
+        expect(strict.attendanceBonusStatus).toBe('FORFEITED_LATE');
+        expect(strict.attendanceBonus).toBe(0);
+        expect(withinGrace.attendanceBonusStatus).toBe('EARNED');
+        expect(lateAllowed.attendanceBonusStatus).toBe('EARNED');
+    });
+});
+
+describe('PayrollService by date — rounding and BPJS', () => {
+    it('rounds the total and reports the adjustment', async () => {
+        storeRules({ rounding: { unit: 1000, direction: 'NEAREST' } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue(
+            WORK_WEEK.slice(0, 3).map((date) =>
+                attendance(date, {
+                    actualHours: dec(7.97),
+                    dailyEarnings: dec(87670),
+                    totalEarnings: dec(87670),
+                }),
+            ),
+        );
+
+        const result = await byDate();
+
+        expect(result.totalEarnings).toBe(263010);
+        expect(result.grossPay).toBe(263000);
+        expect(result.roundingAdjustment).toBe(-10);
+        expect(result.netPay).toBe(263000);
+    });
+
+    it('EVERY_WEEK deducts a quarter of the monthly BPJS after rounding', async () => {
+        storeRules({
+            bpjs: { timing: 'EVERY_WEEK' },
+            rounding: { unit: 1000, direction: 'UP' },
+        });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({
+                bpjsParticipant: true,
+                bpjsEmployeeDeduction: dec(150_000),
+            }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-13', {
+                dailyEarnings: dec(87670),
+                totalEarnings: dec(87670),
+            }),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.isBpjsWeek).toBe(true);
+        expect(result.bpjsDeduction).toBe(37500);
+        expect(result.grossPay).toBe(88000);
+        expect(result.netPay).toBe(50500);
+    });
+});
+
+describe('PayrollService by date — days', () => {
+    it('lists leave, missing and upcoming days of the week', async () => {
+        vi.setSystemTime(new Date('2026-07-16T03:00:00.000Z')); // Kamis 16 Jul
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-13'),
+        ]);
+        mockDb.leaveRequest.findMany.mockResolvedValue([
+            {
+                employeeId: 'emp-1',
+                type: 'PERMISSION',
+                startDate: utc('2026-07-14'),
+                endDate: utc('2026-07-14'),
+            },
+        ]);
+
+        const result = await byDate();
+
+        expect(result.days.map((d) => d.status)).toEqual([
+            'PRESENT',
+            'UNPAID_LEAVE',
+            'NO_RECORD',
+            'NO_RECORD',
+            'UPCOMING',
+            'UPCOMING',
+            'UPCOMING',
+        ]);
+    });
+});
+
+describe('PayrollService.getWeeklyPayrollWeekForEmployee', () => {
+    const forEmployee = (employeeId: string) =>
+        PayrollService.getWeeklyPayrollWeekForEmployee(db, employeeId, IN_WEEK);
+
+    it('returns the week of one employee without listing the others', async () => {
+        storeRules({
+            weekStartDay: 5,
+            rounding: { unit: 1000, direction: 'UP' },
+        });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-14'),
+        ]);
+
+        const week = await forEmployee('emp-1');
+
+        expect(week.weekStart.toISOString()).toBe('2026-07-10T00:00:00.000Z');
+        expect(week.weekEnd.toISOString()).toBe('2026-07-16T23:59:59.999Z');
+        expect(week.policy.rounding.unit).toBe(1000);
+        expect(week.rows).toHaveLength(1);
+        expect(week.rows[0]).toMatchObject({
+            employeeId: 'emp-1',
+            netPay: 88000,
+        });
+        expect(mockDb.employee.findMany).not.toHaveBeenCalled();
+        expect(
+            mockDb.leaveRequest.findMany.mock.calls[0][0].where.employeeId,
+        ).toEqual({ in: ['emp-1'] });
+    });
+
+    it('returns no row for an unknown employee instead of failing', async () => {
+        mockDb.employee.findUnique.mockResolvedValue(null);
+
+        const week = await forEmployee('ghost');
+
+        expect(week.rows).toEqual([]);
+        expect(week.weekStart.toISOString()).toBe('2026-07-13T00:00:00.000Z');
+        expect(week.policy).toEqual(DEFAULT_WEEKLY_PAYROLL_POLICY);
+    });
+
+    it('still fails on an unexpected error', async () => {
+        mockDb.attendanceRecord.findMany.mockRejectedValue(
+            new Error('db down'),
+        );
+
+        await expect(forEmployee('emp-1')).rejects.toThrow('db down');
+    });
+});
+
+describe('PayrollService.getAllWeeklyPayrollByDate', () => {
+    it('loads the rules and the leave data once for all employees', async () => {
+        storeRules({ weekStartDay: 5 });
+        mockDb.employee.findMany.mockResolvedValue([
+            { id: 'emp-1' },
+            { id: 'emp-2' },
+        ]);
+
+        const week = await PayrollService.getAllWeeklyPayrollByDate(db, IN_WEEK);
+
+        expect(week.weekStart.toISOString()).toBe('2026-07-10T00:00:00.000Z');
+        expect(week.weekEnd.toISOString()).toBe('2026-07-16T23:59:59.999Z');
+        expect(week.policy.weekStartDay).toBe(5);
+        expect(week.rows).toHaveLength(2);
+        expect(week.rows[1].weekStart).toEqual(week.weekStart);
+        expect(mockDb.appSetting.findMany).toHaveBeenCalledTimes(1);
+        expect(mockDb.leaveRequest.findMany).toHaveBeenCalledTimes(1);
+        expect(
+            mockDb.leaveRequest.findMany.mock.calls[0][0].where.employeeId,
+        ).toEqual({ in: ['emp-1', 'emp-2'] });
+        expect(mockDb.employee.findMany.mock.calls[0][0].where).toEqual({
+            status: 'ACTIVE',
+        });
+    });
+
+    it('still reports the week and the rules when there is no active employee', async () => {
+        mockDb.employee.findMany.mockResolvedValue([]);
+
+        const week = await PayrollService.getAllWeeklyPayrollByDate(db, IN_WEEK);
+
+        expect(week.rows).toEqual([]);
+        expect(week.weekStart.toISOString()).toBe('2026-07-13T00:00:00.000Z');
+        expect(week.policy).toEqual(DEFAULT_WEEKLY_PAYROLL_POLICY);
+        expect(mockDb.leaveRequest.findMany).not.toHaveBeenCalled();
+    });
+});

@@ -1,46 +1,259 @@
-import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Download } from 'lucide-react';
-import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
+import { Download, Printer } from 'lucide-react';
+import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
 import { UrlWeekPicker } from '@/components/common/url-week-picker';
-import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
+import { weekLabel } from '@/components/hrd/attendance/attendance-format';
 import {
     IncompleteDaysBadge,
     IncompleteDaysSummaryNotice,
 } from '@/components/hrd/IncompleteDaysNotice';
+import { formatIdr, formatSignedIdr } from '@/components/hrd/payslipFormat';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PageHeader } from '@/components/ui/page-header';
+import type { WeeklyPayroll } from '@/services/hrd/payroll-service';
+import { todayWibDateString } from '@/services/hrd/shift-window';
+import {
+    DEFAULT_WEEK_START_DAY,
+    endOfWeek,
+    parseIsoDateParam,
+    startOfWeek,
+} from '@/services/hrd/week-range';
+import {
+    describeAttendanceBonusShortfall,
+    describeBpjsTiming,
+    describeWeeklyPayrollPolicy,
+    type WeeklyPayrollPolicy,
+} from '@/services/hrd/weekly-payroll-policy';
+import { hasWeeklyPayslip } from '@/services/hrd/weekly-payslip-view';
 
-function formatIdr(n: number) {
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        maximumFractionDigits: 0,
-    }).format(n);
-}
+const RULES_HREF = '/hrd/payroll/rules';
+const SLIPS_HREF = '/hrd/payroll/slips';
+/** Kolom tetap; premi hadir dan pembulatan ditambahkan bila aturannya dipakai. */
+const BASE_COLUMN_COUNT = 14;
 
-const kgOrHourFormat = new Intl.NumberFormat('id-ID', {
-    maximumFractionDigits: 2,
-});
+const qtyFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 
 function formatQty(n: number) {
-    return kgOrHourFormat.format(n);
+    return qtyFormat.format(n);
 }
 
-/** ?date=YYYY-MM-DD yang valid; selain itu minggu berjalan. */
-function parseWeekDate(value: string | undefined): string | undefined {
-    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-    return Number.isNaN(new Date(value).getTime()) ? undefined : value;
+function sumOf(
+    rows: readonly WeeklyPayroll[],
+    pick: (row: WeeklyPayroll) => number,
+): number {
+    return rows.reduce((total, row) => total + pick(row), 0);
 }
 
-function weekLabel(start: Date, end: Date) {
-    const opts: Intl.DateTimeFormatOptions = {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-    };
-    return `${start.toLocaleDateString('id-ID', opts)} – ${end.toLocaleDateString('id-ID', opts)}`;
+function payTypeLabel(payType: WeeklyPayroll['payType']): string {
+    if (payType === 'PIECE') return 'Borongan';
+    return payType === 'MONTHLY' ? 'Bulanan' : 'Harian';
+}
+
+interface ColumnFlags {
+    hasBonus: boolean;
+    hasRounding: boolean;
+}
+
+function BonusCell({ row }: { row: WeeklyPayroll }) {
+    if (row.attendanceBonusStatus === 'EARNED') {
+        return <>{formatIdr(row.attendanceBonus)}</>;
+    }
+    const reason = describeAttendanceBonusShortfall(row.attendanceBonusStatus);
+    return (
+        <span className="text-muted-foreground text-xs">{reason ?? '—'}</span>
+    );
+}
+
+function BpjsCell({
+    row,
+    offWeekLabel,
+}: {
+    row: WeeklyPayroll;
+    offWeekLabel: string;
+}) {
+    if (row.bpjsDeduction > 0) {
+        return (
+            <span className="text-red-600">
+                -{formatIdr(row.bpjsDeduction)}
+            </span>
+        );
+    }
+    return row.isBpjsWeek ? (
+        <span className="text-muted-foreground">—</span>
+    ) : (
+        <span className="text-muted-foreground text-xs">{offWeekLabel}</span>
+    );
+}
+
+function PayrollRow({
+    row,
+    flags,
+    offWeekLabel,
+    weekDate,
+}: {
+    row: WeeklyPayroll;
+    flags: ColumnFlags;
+    offWeekLabel: string;
+    weekDate: string;
+}) {
+    return (
+        <tr className="border-t">
+            <td className="p-3 font-mono text-xs">{row.employeeCode}</td>
+            <td className="p-3">
+                {row.employeeName}
+                <IncompleteDaysBadge days={row.incompleteDays} />
+            </td>
+            <td className="p-3">
+                <span
+                    className={
+                        row.payType === 'PIECE'
+                            ? 'text-amber-600 font-medium'
+                            : 'text-muted-foreground'
+                    }
+                >
+                    {payTypeLabel(row.payType)}
+                </span>
+            </td>
+            <td className="p-3 text-right">{row.daysWorked}</td>
+            <td className="p-3 text-right">
+                {formatQty(row.totalActualHours)}
+            </td>
+            <td className="p-3 text-right">{formatQty(row.totalKgPaid)}</td>
+            <td className="p-3 text-right">
+                {row.totalKgUnpaid > 0 ? (
+                    <span className="text-red-600">
+                        {formatQty(row.totalKgUnpaid)}
+                    </span>
+                ) : (
+                    0
+                )}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(row.totalDailyEarnings)}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(row.totalOvertimeEarnings)}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(row.totalPieceEarnings)}
+            </td>
+            {flags.hasBonus && (
+                <td className="p-3 text-right">
+                    <BonusCell row={row} />
+                </td>
+            )}
+            {flags.hasRounding && (
+                <td className="p-3 text-right">
+                    {formatSignedIdr(row.roundingAdjustment)}
+                </td>
+            )}
+            <td className="p-3 text-right">{formatIdr(row.grossPay)}</td>
+            <td className="p-3 text-right">
+                <BpjsCell row={row} offWeekLabel={offWeekLabel} />
+            </td>
+            <td className="p-3 text-right font-semibold">
+                {formatIdr(row.netPay)}
+            </td>
+            <td className="p-3 text-right">
+                {hasWeeklyPayslip(row) ? (
+                    <Link
+                        href={`${SLIPS_HREF}?date=${weekDate}&employeeId=${encodeURIComponent(row.employeeId)}`}
+                        aria-label={`Cetak slip ${row.employeeName}`}
+                        className="text-primary hover:underline"
+                    >
+                        Slip
+                    </Link>
+                ) : (
+                    <span className="text-muted-foreground">—</span>
+                )}
+            </td>
+        </tr>
+    );
+}
+
+function TotalsRow({
+    rows,
+    flags,
+}: {
+    rows: readonly WeeklyPayroll[];
+    flags: ColumnFlags;
+}) {
+    const kgUnpaid = sumOf(rows, (r) => r.totalKgUnpaid);
+    const bpjs = sumOf(rows, (r) => r.bpjsDeduction);
+    return (
+        <tr className="border-t-2 bg-muted/30 font-semibold">
+            <td className="p-3" colSpan={3}>
+                Total ({rows.length} karyawan)
+            </td>
+            <td className="p-3 text-right">
+                {sumOf(rows, (r) => r.daysWorked)}
+            </td>
+            <td className="p-3 text-right">
+                {formatQty(sumOf(rows, (r) => r.totalActualHours))}
+            </td>
+            <td className="p-3 text-right">
+                {formatQty(sumOf(rows, (r) => r.totalKgPaid))}
+            </td>
+            <td className="p-3 text-right">
+                {kgUnpaid > 0 ? (
+                    <span className="text-red-600">{formatQty(kgUnpaid)}</span>
+                ) : (
+                    0
+                )}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(sumOf(rows, (r) => r.totalDailyEarnings))}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(sumOf(rows, (r) => r.totalOvertimeEarnings))}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(sumOf(rows, (r) => r.totalPieceEarnings))}
+            </td>
+            {flags.hasBonus && (
+                <td className="p-3 text-right">
+                    {formatIdr(sumOf(rows, (r) => r.attendanceBonus))}
+                </td>
+            )}
+            {flags.hasRounding && (
+                <td className="p-3 text-right">
+                    {formatSignedIdr(sumOf(rows, (r) => r.roundingAdjustment))}
+                </td>
+            )}
+            <td className="p-3 text-right">
+                {formatIdr(sumOf(rows, (r) => r.grossPay))}
+            </td>
+            <td className="p-3 text-right text-red-600">
+                {bpjs > 0 ? '-' + formatIdr(bpjs) : '—'}
+            </td>
+            <td className="p-3 text-right">
+                {formatIdr(sumOf(rows, (r) => r.netPay))}
+            </td>
+            <td className="p-3" />
+        </tr>
+    );
+}
+
+function RulesSummary({ policy }: { policy: WeeklyPayrollPolicy }) {
+    return (
+        <details className="rounded-lg border bg-background/40 px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium">
+                Aturan hitung yang dipakai
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+                {describeWeeklyPayrollPolicy(policy).map((line) => (
+                    <li key={line}>{line}</li>
+                ))}
+            </ul>
+            <Link
+                href={RULES_HREF}
+                className="mt-2 inline-block font-medium text-primary hover:underline"
+            >
+                Ubah aturan gaji mingguan
+            </Link>
+        </details>
+    );
 }
 
 export default async function PayrollPage({
@@ -49,69 +262,80 @@ export default async function PayrollPage({
     searchParams: Promise<{ date?: string }>;
 }) {
     const params = await searchParams;
-    const date = parseWeekDate(params.date);
+    const date = parseIsoDateParam(params.date);
     const res = await getAllWeeklyPayroll(date);
-    const rows = res.success && res.data ? res.data : [];
-    const loadError = res.success
-        ? null
-        : 'Gagal memuat gaji mingguan. Muat ulang halaman.';
-    // Fase 3: derive current picker date explicitly (was implicit from rows[0]).
-    const baseDate = date ? new Date(date) : new Date();
-    const weekStart = rows[0]?.weekStart ?? startOfWeek(baseDate).toISOString();
-    const weekEnd = rows[0]?.weekEnd ?? endOfWeek(baseDate).toISOString();
+    const week = res.success && res.data ? res.data : null;
+    const rows = week?.rows ?? [];
+    const policy = week?.policy ?? null;
 
+    // Minggu yang tampil mengikuti hasil hitung (aturan tenant); bila gagal
+    // dimuat, pemilih minggu tetap bisa dipakai dengan minggu Senin–Minggu.
+    const today = new Date(`${todayWibDateString()}T00:00:00.000Z`);
+    const baseDate = date ? new Date(date) : today;
+    const weekStart = week ? new Date(week.weekStart) : startOfWeek(baseDate);
+    const weekEnd = week ? new Date(week.weekEnd) : endOfWeek(baseDate);
+    const weekDate = weekStart.toISOString().slice(0, 10);
+
+    const flags: ColumnFlags = {
+        hasBonus: policy?.attendanceBonus.enabled === true,
+        hasRounding: policy !== null && policy.rounding.unit !== 0,
+    };
+    const columnCount =
+        BASE_COLUMN_COUNT +
+        (flags.hasBonus ? 1 : 0) +
+        (flags.hasRounding ? 1 : 0);
+    const bpjsRule = policy ? `${describeBpjsTiming(policy.bpjs.timing)}.` : '';
+    const offWeekLabel =
+        policy?.bpjs.timing === 'EVERY_WEEK'
+            ? 'minggu kelima'
+            : 'bukan minggu akhir';
     const incompleteEmployeeCount = rows.filter(
         (r) => (r.incompleteDays ?? 0) > 0,
     ).length;
-
-    const totals = rows.reduce(
-        (acc, r) => {
-            acc.daysWorked += r.daysWorked;
-            acc.totalActualHours += r.totalActualHours;
-            acc.totalKgPaid += r.totalKgPaid;
-            acc.totalKgUnpaid += r.totalKgUnpaid;
-            acc.totalDailyEarnings += r.totalDailyEarnings;
-            acc.totalOvertimeEarnings += r.totalOvertimeEarnings;
-            acc.totalPieceEarnings += r.totalPieceEarnings;
-            acc.totalEarnings += r.totalEarnings;
-            acc.bpjsDeduction += r.bpjsDeduction;
-            acc.netPay += r.netPay;
-            return acc;
-        },
-        {
-            daysWorked: 0,
-            totalActualHours: 0,
-            totalKgPaid: 0,
-            totalKgUnpaid: 0,
-            totalDailyEarnings: 0,
-            totalOvertimeEarnings: 0,
-            totalPieceEarnings: 0,
-            totalEarnings: 0,
-            bpjsDeduction: 0,
-            netPay: 0,
-        },
-    );
 
     return (
         <div className="space-y-6">
             <PageHeader
                 title="Gaji Mingguan"
-                description={`Karyawan harian dan borongan. Harian dari absensi, borongan dari hasil produksi operator, BPJS dipotong di minggu terakhir bulan.${
-                    weekStart && weekEnd
-                        ? ` Periode ${weekLabel(new Date(weekStart), new Date(weekEnd))}.`
-                        : ''
-                }`}
+                description={`Karyawan harian dan borongan. Harian dari absensi, borongan dari hasil produksi operator. ${bpjsRule ? `${bpjsRule} ` : ''}Periode ${weekLabel(weekStart, weekEnd)}.`}
                 actions={
                     <>
-                        <UrlWeekPicker currentDate={baseDate} />
+                        <UrlWeekPicker
+                            currentDate={weekStart}
+                            weekStartDay={
+                                policy?.weekStartDay ?? DEFAULT_WEEK_START_DAY
+                            }
+                            today={today}
+                        />
                         {rows.length > 0 && (
-                            <Button asChild size="sm" variant="outline" className="gap-1">
-                                <a
-                                    href={`/api/hrd/payroll/export${date ? `?date=${date}` : ''}`}
+                            <>
+                                <Button
+                                    asChild
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1"
                                 >
-                                    <Download className="h-4 w-4" /> Unduh CSV
-                                </a>
-                            </Button>
+                                    <a
+                                        href={`/api/hrd/payroll/export${date ? `?date=${date}` : ''}`}
+                                    >
+                                        <Download className="h-4 w-4" /> Unduh
+                                        CSV
+                                    </a>
+                                </Button>
+                                <Button
+                                    asChild
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1"
+                                >
+                                    <Link
+                                        href={`${SLIPS_HREF}?date=${weekDate}`}
+                                    >
+                                        <Printer className="h-4 w-4" /> Cetak
+                                        slip
+                                    </Link>
+                                </Button>
+                            </>
                         )}
                         <Link
                             href="/hrd/payroll-monthly"
@@ -123,11 +347,13 @@ export default async function PayrollPage({
                 }
             />
 
-            {loadError && (
+            {!week && (
                 <p role="alert" className="text-sm text-destructive">
-                    {loadError}
+                    Gagal memuat gaji mingguan. Muat ulang halaman.
                 </p>
             )}
+
+            {policy && <RulesSummary policy={policy} />}
 
             <IncompleteDaysSummaryNotice
                 employeeCount={incompleteEmployeeCount}
@@ -155,154 +381,51 @@ export default async function PayrollPage({
                                     <th className="p-3 text-right">
                                         Kg tidak dibayar
                                     </th>
-                                    <th className="p-3 text-right">Upah harian</th>
+                                    <th className="p-3 text-right">
+                                        Upah harian
+                                    </th>
                                     <th className="p-3 text-right">Lembur</th>
                                     <th className="p-3 text-right">Borongan</th>
+                                    {flags.hasBonus && (
+                                        <th className="p-3 text-right">
+                                            Premi hadir
+                                        </th>
+                                    )}
+                                    {flags.hasRounding && (
+                                        <th className="p-3 text-right">
+                                            Pembulatan
+                                        </th>
+                                    )}
                                     <th className="p-3 text-right">Bruto</th>
                                     <th className="p-3 text-right">BPJS</th>
                                     <th className="p-3 text-right">Netto</th>
+                                    <th className="p-3 text-right">Slip</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {rows.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={13}
+                                            colSpan={columnCount}
                                             className="p-6 text-center text-muted-foreground"
                                         >
                                             Tidak ada data
                                         </td>
                                     </tr>
                                 )}
-                                {rows.map((r) => (
-                                    <tr key={r.employeeId} className="border-t">
-                                        <td className="p-3 font-mono text-xs">
-                                            {r.employeeCode}
-                                        </td>
-                                        <td className="p-3">
-                                            {r.employeeName}
-                                            <IncompleteDaysBadge
-                                                days={r.incompleteDays}
-                                            />
-                                        </td>
-                                        <td className="p-3">
-                                            <span
-                                                className={
-                                                    r.payType === 'PIECE'
-                                                        ? 'text-amber-600 font-medium'
-                                                        : 'text-muted-foreground'
-                                                }
-                                            >
-                                                {r.payType === 'PIECE'
-                                                    ? 'Borongan'
-                                                    : r.payType === 'MONTHLY'
-                                                      ? 'Bulanan'
-                                                      : 'Harian'}
-                                            </span>
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {r.daysWorked}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatQty(r.totalActualHours)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatQty(r.totalKgPaid)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {r.totalKgUnpaid > 0 ? (
-                                                <span className="text-red-600">
-                                                    {formatQty(r.totalKgUnpaid)}
-                                                </span>
-                                            ) : (
-                                                0
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(r.totalDailyEarnings)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(r.totalOvertimeEarnings)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(r.totalPieceEarnings)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(r.totalEarnings)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {r.bpjsDeduction > 0 ? (
-                                                <span className="text-red-600">
-                                                    -
-                                                    {formatIdr(r.bpjsDeduction)}
-                                                </span>
-                                            ) : r.isBpjsWeek ? (
-                                                <span className="text-muted-foreground">
-                                                    —
-                                                </span>
-                                            ) : (
-                                                <span className="text-muted-foreground text-xs">
-                                                    bukan minggu akhir
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right font-semibold">
-                                            {formatIdr(r.netPay)}
-                                        </td>
-                                    </tr>
+                                {rows.map((row) => (
+                                    <PayrollRow
+                                        key={row.employeeId}
+                                        row={row}
+                                        flags={flags}
+                                        offWeekLabel={offWeekLabel}
+                                        weekDate={weekDate}
+                                    />
                                 ))}
                             </tbody>
                             {rows.length > 0 && (
                                 <tfoot>
-                                    <tr className="border-t-2 bg-muted/30 font-semibold">
-                                        <td className="p-3" colSpan={3}>
-                                            Total ({rows.length} karyawan)
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {totals.daysWorked}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatQty(totals.totalActualHours)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatQty(totals.totalKgPaid)}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {totals.totalKgUnpaid > 0 ? (
-                                                <span className="text-red-600">
-                                                    {formatQty(totals.totalKgUnpaid)}
-                                                </span>
-                                            ) : (
-                                                0
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(
-                                                totals.totalDailyEarnings,
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(
-                                                totals.totalOvertimeEarnings,
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(
-                                                totals.totalPieceEarnings,
-                                            )}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(totals.totalEarnings)}
-                                        </td>
-                                        <td className="p-3 text-right text-red-600">
-                                            {totals.bpjsDeduction > 0
-                                                ? `-${formatIdr(totals.bpjsDeduction)}`
-                                                : '—'}
-                                        </td>
-                                        <td className="p-3 text-right">
-                                            {formatIdr(totals.netPay)}
-                                        </td>
-                                    </tr>
+                                    <TotalsRow rows={rows} flags={flags} />
                                 </tfoot>
                             )}
                         </table>
@@ -310,8 +433,7 @@ export default async function PayrollPage({
                     <p className="p-3 text-xs text-muted-foreground border-t">
                         Kg tidak dibayar = hasil produksi tanpa absensi hadir di
                         hari yang sama, atau tarif prosesnya belum diatur.
-                        Potongan BPJS sebulan penuh hanya di minggu yang memuat
-                        akhir bulan.{' '}
+                        {bpjsRule ? ` ${bpjsRule}` : ''}{' '}
                         <Link href="/hrd/piece-rates" className="underline">
                             Atur tarif borongan
                         </Link>

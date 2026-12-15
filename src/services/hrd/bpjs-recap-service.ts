@@ -1,13 +1,28 @@
 /**
  * HRD BPJS company remittance recap (read-only compose).
- * Shopfloor (DAILY/PIECE): potong di minggu yang memuat akhir bulan.
+ * Shopfloor (DAILY/PIECE): mengikuti aturan gaji mingguan tenant — sekali di minggu
+ * yang memuat akhir bulan (bawaan), atau dibagi empat minggu. Totalnya per bulan
+ * tetap sebesar iuran karyawan di master.
  * MONTHLY: potongan dari payslip periode.
  */
 
 import type { PrismaClient } from '@prisma/client';
-import { endOfWeek, startOfWeek } from '@/services/hrd/week-range';
+import {
+    payWeekFor,
+    type BpjsTiming,
+} from '@/services/hrd/weekly-payroll-policy';
+import { readWeeklyPayrollPolicy } from '@/services/hrd/weekly-payroll-policy-reader';
 
-type BpjsSource = 'WEEKLY_LAST' | 'MONTHLY_SLIP' | 'NONE';
+export type BpjsSource =
+    | 'WEEKLY_LAST'
+    | 'WEEKLY_SPLIT'
+    | 'MONTHLY_SLIP'
+    | 'NONE';
+
+const WEEKLY_SOURCE_BY_TIMING: Record<BpjsTiming, BpjsSource> = {
+    MONTH_END_WEEK: 'WEEKLY_LAST',
+    EVERY_WEEK: 'WEEKLY_SPLIT',
+};
 
 interface BpjsRecapRow {
     employeeId: string;
@@ -26,6 +41,9 @@ interface BpjsRecapRow {
 export interface BpjsRecapResult {
     year: number;
     month: number;
+    /** Aturan waktu potong BPJS gaji mingguan milik tenant. */
+    bpjsTiming: BpjsTiming;
+    /** Minggu gajian yang memuat akhir bulan (minggu potong bila MONTH_END_WEEK). */
     bpjsWeekStart: string;
     bpjsWeekEnd: string;
     rows: BpjsRecapRow[];
@@ -51,8 +69,9 @@ export const BpjsRecapService = {
         month: number,
     ): Promise<BpjsRecapResult> {
         const monthEnd = monthEndUtc(year, month);
-        const weekStart = startOfWeek(monthEnd);
-        const weekEnd = endOfWeek(monthEnd);
+        const { policy } = await readWeeklyPayrollPolicy(db);
+        const { weekStart, weekEnd } = payWeekFor(monthEnd, policy);
+        const bpjsTiming = policy.bpjs.timing;
 
         const [employees, period] = await Promise.all([
             db.employee.findMany({
@@ -100,9 +119,10 @@ export const BpjsRecapService = {
             let source: BpjsSource = 'NONE';
 
             if (isShopfloor) {
-                // Same rule as PayrollService: full master on last week of month
+                // Same rule as PayrollService: the full master per month, either in the
+                // month-end week or split over four weeks (parts add up to the master).
                 actualDeducted = round2(empMaster);
-                source = 'WEEKLY_LAST';
+                source = WEEKLY_SOURCE_BY_TIMING[bpjsTiming];
             } else if (e.payType === 'MONTHLY') {
                 if (payslipByEmp.has(e.id)) {
                     actualDeducted = round2(payslipByEmp.get(e.id)!);
@@ -147,6 +167,7 @@ export const BpjsRecapService = {
         return {
             year,
             month,
+            bpjsTiming,
             bpjsWeekStart: weekStart.toISOString(),
             bpjsWeekEnd: weekEnd.toISOString(),
             rows,

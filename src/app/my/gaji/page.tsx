@@ -6,6 +6,11 @@ import {
     getMyLoansAndBpjs,
 } from '@/actions/employee/self';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    formatSignedIdr,
+    formatWeekDate,
+} from '@/components/hrd/payslipFormat';
+import { describeAttendanceBonusShortfall } from '@/services/hrd/weekly-payroll-policy';
 
 const SECTION_HEADING_CLASS =
     'text-xs font-semibold uppercase tracking-wider text-muted-foreground';
@@ -56,6 +61,9 @@ export default async function MyGajiPage({
     const weekly: WeeklyData | null = weeklyRes.data ?? null;
     const payslips: PayslipRow[] = payslipsRes.data ?? [];
     const finance: FinanceData | null = financeRes.data ?? null;
+    const bonusNote = weekly
+        ? describeAttendanceBonusShortfall(weekly.attendanceBonusStatus)
+        : null;
 
     return (
         <div className="space-y-4">
@@ -66,8 +74,14 @@ export default async function MyGajiPage({
                     <CardHeader className="pb-2">
                         <CardTitle className={SECTION_HEADING_CLASS}>
                             Estimasi Minggu Ini (
-                            {weekly.weekStart ? fmtDate(weekly.weekStart) : ''}{' '}
-                            - {weekly.weekEnd ? fmtDate(weekly.weekEnd) : ''})
+                            {weekly.weekStart
+                                ? formatWeekDate(weekly.weekStart)
+                                : ''}{' '}
+                            -{' '}
+                            {weekly.weekEnd
+                                ? formatWeekDate(weekly.weekEnd)
+                                : ''}
+                            )
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -135,6 +149,23 @@ export default async function MyGajiPage({
                                 </div>
                             )}
                         </div>
+                        {weekly.attendanceBonus > 0 && (
+                            <div className="text-xs">
+                                Premi hadir minggu ini: +
+                                {fmtIdr(weekly.attendanceBonus)}
+                            </div>
+                        )}
+                        {bonusNote && (
+                            <div className="text-xs text-muted-foreground">
+                                Premi hadir: {bonusNote}
+                            </div>
+                        )}
+                        {weekly.roundingAdjustment !== 0 && (
+                            <div className="text-xs text-muted-foreground">
+                                Pembulatan:{' '}
+                                {formatSignedIdr(weekly.roundingAdjustment)}
+                            </div>
+                        )}
                         {weekly.bpjsDeduction > 0 && (
                             <div className="text-xs text-kiosk-stop-ink">
                                 Potongan BPJS minggu ini: -

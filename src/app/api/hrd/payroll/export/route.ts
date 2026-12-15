@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { withTenantRoute } from '@/lib/core/tenant';
 import { prisma } from '@/lib/core/prisma';
 import { PayrollService } from '@/services/hrd/payroll-service';
-import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
+import { resolveDateInWeek } from '@/services/hrd/week-range';
 import { requireModuleOrNextResponse } from '@/lib/modules/guard';
 import { todayWibDateString } from '@/services/hrd/shift-window';
 import { csvRow } from '@/lib/hrd/csv';
@@ -18,17 +18,13 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
     const forbidden = denyUnlessRoles(session.user, HRD_FINANCE_ROLES);
     if (forbidden) return forbidden;
 
-    const dateStr = req.nextUrl.searchParams.get('date');
-    const baseDate = dateStr
-        ? new Date(dateStr)
-        : new Date(`${todayWibDateString()}T00:00:00.000Z`);
-    const weekStart = startOfWeek(baseDate);
-    const weekEnd = endOfWeek(baseDate);
-
-    const rows = await PayrollService.getWeeklyPayrollForAll(
+    // Minggu gajian dan aturan hitungnya mengikuti aturan tenant.
+    const { weekStart, rows } = await PayrollService.getAllWeeklyPayrollByDate(
         prisma,
-        weekStart,
-        weekEnd,
+        resolveDateInWeek(
+            req.nextUrl.searchParams.get('date'),
+            todayWibDateString(),
+        ),
     );
 
     const header = [
@@ -46,6 +42,11 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
         'BPJS',
         'Netto',
         'Minggu BPJS',
+        // Kolom baru selalu di akhir supaya posisi kolom lama tidak bergeser.
+        // Bruto = Daily + OT (atau Piece) + Premi Hadir + Pembulatan, sama dengan
+        // kolom Bruto di layar; Netto = Bruto − BPJS.
+        'Premi Hadir',
+        'Pembulatan',
     ];
     const lines = rows.map((r) =>
         csvRow([
@@ -63,10 +64,12 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
             r.totalDailyEarnings,
             r.totalOvertimeEarnings,
             r.totalPieceEarnings,
-            r.totalEarnings,
+            r.grossPay,
             r.bpjsDeduction,
             r.netPay,
             r.isBpjsWeek ? 'Ya' : 'Tidak',
+            r.attendanceBonus,
+            r.roundingAdjustment,
         ]),
     );
     const csv = [header.join(','), ...lines].join('\n');

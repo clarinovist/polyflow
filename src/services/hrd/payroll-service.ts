@@ -1,7 +1,33 @@
-import { EmployeePayType, PrismaClient } from '@prisma/client';
+import { EmployeePayType, PrismaClient, type Prisma } from '@prisma/client';
 import { NotFoundError } from '@/lib/errors/errors';
+import {
+    joinDateToWibDate,
+    todayWibDate,
+} from '@/services/hrd/payroll-attendance-basis';
+import { round2 } from '@/services/hrd/payroll-monthly-math';
 import { wibDateStringFrom } from '@/services/hrd/shift-window';
-import { isLastWeekOfMonth, weekQueryRange } from '@/services/hrd/week-range';
+import { weekQueryRange } from '@/services/hrd/week-range';
+import {
+    buildWeeklyDays,
+    type WeeklyDayRecordInput,
+    type WeeklyPayrollDay,
+} from '@/services/hrd/weekly-payroll-days';
+import {
+    DEFAULT_WEEKLY_PAYROLL_POLICY,
+    payWeekFor,
+    resolveDailyWage,
+    resolveOvertimePay,
+    type AttendanceBonusStatus,
+    type WeeklyPayrollContext,
+    type WeeklyPayrollPolicy,
+} from '@/services/hrd/weekly-payroll-policy';
+import {
+    EMPTY_WEEKLY_PAYROLL_SOURCES,
+    loadWeeklyPayrollContext,
+    loadWeeklyPayrollSources,
+    type WeeklyPayrollSources,
+} from '@/services/hrd/weekly-payroll-policy-reader';
+import { settleWeeklyPay } from '@/services/hrd/weekly-payroll-settlement';
 
 type PayrollExceptionReason = 'NO_ATTENDANCE' | 'RATE_MISSING';
 
@@ -43,17 +69,27 @@ export interface WeeklyPayroll {
     totalPieceEarnings: number;
     totalKgPaid: number;
     totalKgUnpaid: number;
-    /** Gross from work (daily+OT or piece) before BPJS. */
+    /** Gross from work (daily+OT or piece) before premi hadir, pembulatan, and BPJS. */
     totalEarnings: number;
+    /** Premi hadir minggu ini; 0 bila tidak aktif, bukan penerima, atau syarat tidak terpenuhi. */
+    attendanceBonus: number;
+    attendanceBonusStatus: AttendanceBonusStatus;
+    /** totalEarnings + attendanceBonus setelah pembulatan, sebelum potongan. */
+    grossPay: number;
+    /** grossPay − (totalEarnings + attendanceBonus); 0 bila total tidak dibulatkan. */
+    roundingAdjustment: number;
     /**
-     * Full monthly BPJS employee deduction, applied only on the last week of the month
-     * for DAILY/PIECE participants. 0 otherwise (including MONTHLY — handled by payslip bulanan).
+     * BPJS employee deduction for this week, DAILY/PIECE participants only, following the
+     * tenant's BPJS timing rule (default: the full monthly amount in the week that contains
+     * month-end). 0 otherwise (including MONTHLY — handled by payslip bulanan).
      */
     bpjsDeduction: number;
-    /** true when this week is the last week of a calendar month (contains month-end day). */
+    /** true when this week carries the BPJS deduction under the tenant's timing rule. */
     isBpjsWeek: boolean;
-    /** totalEarnings − bpjsDeduction */
+    /** grossPay − bpjsDeduction */
     netPay: number;
+    /** Satu entri per tanggal minggu gajian: hadir/izin/alpa beserta nominalnya. */
+    days: WeeklyPayrollDay[];
     records: PayrollRecord[];
     pieceLines: PiecePayrollLine[];
     exceptions: PiecePayrollLine[];
@@ -109,13 +145,134 @@ function collectIncompleteDates(
     return [...dates].sort();
 }
 
+/** Rekap satu minggu gajian: batas minggu dan aturan yang dipakai, plus baris per karyawan. */
+export interface WeeklyPayrollWeek {
+    weekStart: Date;
+    weekEnd: Date;
+    policy: WeeklyPayrollPolicy;
+    rows: WeeklyPayroll[];
+}
+
+/** Aturan tenant dan data pendukung yang sudah dimuat untuk satu minggu gajian. */
+export interface WeeklyPayrollOptions {
+    context: WeeklyPayrollContext;
+    /** Wajib bersama `context`: tanpa izin dan penerima premi, premi hadir terhitung salah. */
+    sources: WeeklyPayrollSources;
+}
+
+type AttendanceWithShift = Prisma.AttendanceRecordGetPayload<{
+    include: { workShift: { select: { name: true; startTime: true } } };
+}>;
+
+/** Tanpa aturan tenant: perilaku lama, tanpa query tambahan. */
+function defaultContext(): WeeklyPayrollContext {
+    return {
+        policy: DEFAULT_WEEKLY_PAYROLL_POLICY,
+        lateGraceMinutes: 0,
+        today: todayWibDate(),
+    };
+}
+
+/** Upah satu record absensi setelah aturan upah harian dan lembur diterapkan. */
+function toPayrollRecord(
+    r: AttendanceWithShift,
+    rules: Pick<WeeklyPayrollPolicy, 'dailyWage' | 'overtime'>,
+): PayrollRecord {
+    const actualHours = r.actualHours == null ? null : toNum(r.actualHours);
+    const storedDaily = toNum(r.dailyEarnings);
+    const storedOvertime = toNum(r.overtimeEarnings);
+    const dailyEarnings = resolveDailyWage(
+        {
+            status: r.status,
+            actualHours,
+            plannedHours: toNum(r.plannedHours),
+            standardDayHours: toNum(r.standardDayHours),
+            dailyRate: toNum(r.dailyRateSnapshot),
+            storedDailyEarnings: storedDaily,
+            isOvertimeShift: r.isOvertimeShift,
+        },
+        rules.dailyWage,
+    );
+    const overtimeEarnings = resolveOvertimePay(storedOvertime, rules.overtime);
+    const isStoredPay =
+        dailyEarnings === storedDaily && overtimeEarnings === storedOvertime;
+
+    return {
+        date: r.workDate,
+        shiftName: r.workShift.name,
+        status: r.status,
+        actualHours,
+        overtimeHours: toNum(r.overtimeHours),
+        dailyEarnings,
+        overtimeEarnings,
+        totalEarnings: isStoredPay
+            ? toNum(r.totalEarnings)
+            : round2(dailyEarnings + overtimeEarnings),
+    };
+}
+
+function toDayRecord(
+    r: AttendanceWithShift,
+    record: PayrollRecord,
+    isPiece: boolean,
+): WeeklyDayRecordInput {
+    return {
+        workDate: r.workDate,
+        status: r.status,
+        clockInAt: r.clockInAt,
+        isOvertimeShift: r.isOvertimeShift,
+        shiftStartTime: r.workShift.startTime,
+        actualHours: record.actualHours,
+        // Borongan dibayar per kg: uang absensi tidak ikut dibayar.
+        dailyWage: isPiece ? 0 : record.dailyEarnings,
+        overtimePay: isPiece ? 0 : record.overtimeEarnings,
+    };
+}
+
+/** Batas minggu gajian dan data pendukung (izin, penerima premi) untuk karyawan yang diminta. */
+async function loadWeek(
+    db: PrismaClient,
+    dateInWeek: Date,
+    context: WeeklyPayrollContext,
+    employeeIds: readonly string[],
+): Promise<{ weekStart: Date; weekEnd: Date; options: WeeklyPayrollOptions }> {
+    const { weekStart, weekEnd } = payWeekFor(dateInWeek, context.policy);
+    const sources = await loadWeeklyPayrollSources(
+        db,
+        employeeIds,
+        weekStart,
+        weekEnd,
+        context.policy,
+    );
+    return { weekStart, weekEnd, options: { context, sources } };
+}
+
+async function listActiveEmployeeIds(db: PrismaClient): Promise<string[]> {
+    const employees = await db.employee.findMany({
+        where: { status: 'ACTIVE' },
+        select: { id: true },
+        orderBy: { code: 'asc' },
+    });
+    return employees.map((e) => e.id);
+}
+
 export const PayrollService = {
+    /**
+     * Gaji mingguan untuk rentang minggu yang ditentukan pemanggil.
+     * Tanpa `options` memakai aturan bawaan (perilaku lama, tanpa query tambahan).
+     * Layar dan ekspor memakai `getWeeklyPayrollByDate` / `getAllWeeklyPayrollByDate`
+     * supaya aturan gaji mingguan tenant ikut berlaku.
+     */
     async getWeeklyPayroll(
         db: PrismaClient,
         employeeId: string,
         weekStart: Date,
         weekEnd: Date,
+        options?: WeeklyPayrollOptions,
     ): Promise<WeeklyPayroll> {
+        const context = options?.context ?? defaultContext();
+        const sources = options?.sources ?? EMPTY_WEEKLY_PAYROLL_SOURCES;
+
         const employee = await db.employee.findUnique({
             where: { id: employeeId },
             select: {
@@ -123,11 +280,20 @@ export const PayrollService = {
                 name: true,
                 code: true,
                 payType: true,
+                joinDate: true,
                 bpjsParticipant: true,
                 bpjsEmployeeDeduction: true,
             },
         });
         if (!employee) throw new NotFoundError('Karyawan tidak ditemukan');
+
+        const isPiece = employee.payType === EmployeePayType.PIECE;
+        // Aturan upah harian & lembur hanya untuk karyawan harian: borongan dibayar
+        // per kg, bulanan lewat slip bulanan.
+        const wageRules =
+            employee.payType === EmployeePayType.DAILY
+                ? context.policy
+                : DEFAULT_WEEKLY_PAYROLL_POLICY;
 
         const attendance = await db.attendanceRecord.findMany({
             where: {
@@ -135,7 +301,7 @@ export const PayrollService = {
                 workDate: { gte: weekStart, lte: weekEnd },
             },
             include: {
-                workShift: { select: { name: true } },
+                workShift: { select: { name: true, startTime: true } },
             },
             orderBy: { workDate: 'asc' },
         });
@@ -148,35 +314,23 @@ export const PayrollService = {
         let totalOvertimeEarnings = 0;
         const attendedDates = new Set<string>();
 
-        const records: PayrollRecord[] = attendance.map((r) => {
-            const actualHours =
-                r.actualHours == null ? null : toNum(r.actualHours);
-            const overtimeHours = toNum(r.overtimeHours);
-            const dailyEarnings = toNum(r.dailyEarnings);
-            const overtimeEarnings = toNum(r.overtimeEarnings);
-            const totalEarnings = toNum(r.totalEarnings);
+        const computed = attendance.map((r) => {
+            const record = toPayrollRecord(r, wageRules);
 
             if (r.status === 'PRESENT') {
                 daysWorked += 1;
                 attendedDates.add(dateKeyFromWorkDate(r.workDate));
             }
             if (r.status === 'ABSENT') daysAbsent += 1;
-            if (actualHours != null) totalActualHours += actualHours;
-            totalOvertimeHours += overtimeHours;
-            totalDailyEarnings += dailyEarnings;
-            totalOvertimeEarnings += overtimeEarnings;
+            if (record.actualHours != null)
+                totalActualHours += record.actualHours;
+            totalOvertimeHours += record.overtimeHours;
+            totalDailyEarnings += record.dailyEarnings;
+            totalOvertimeEarnings += record.overtimeEarnings;
 
-            return {
-                date: r.workDate,
-                shiftName: r.workShift.name,
-                status: r.status,
-                actualHours,
-                overtimeHours,
-                dailyEarnings,
-                overtimeEarnings,
-                totalEarnings,
-            };
+            return { record, dayRecord: toDayRecord(r, record, isPiece) };
         });
+        const records: PayrollRecord[] = computed.map((c) => c.record);
 
         let totalPieceEarnings = 0;
         let totalKgPaid = 0;
@@ -204,7 +358,7 @@ export const PayrollService = {
                 orderBy: { startTime: 'asc' },
             });
 
-            // Week bounds are UTC calendar dates (Mon..Sun); do not shift by WIB offset.
+            // Week bounds are UTC calendar dates of the pay week; do not shift by WIB offset.
             const weekStartKey = weekStart.toISOString().slice(0, 10);
             const weekEndKey = weekEnd.toISOString().slice(0, 10);
 
@@ -264,16 +418,36 @@ export const PayrollService = {
                 ? totalPieceEarnings
                 : totalDailyEarnings + totalOvertimeEarnings;
 
-        // BPJS once/month on last week — only for shopfloor (DAILY/PIECE). MONTHLY uses payslip bulanan.
-        const isBpjsWeek = isLastWeekOfMonth(weekStart, weekEnd);
-        const isShopfloor =
-            employee.payType === EmployeePayType.DAILY ||
-            employee.payType === EmployeePayType.PIECE;
-        const bpjsDeduction =
-            isShopfloor && isBpjsWeek && employee.bpjsParticipant
-                ? Math.round(toNum(employee.bpjsEmployeeDeduction) * 100) / 100
-                : 0;
-        const netPay = Math.round((totalEarnings - bpjsDeduction) * 100) / 100;
+        const days = buildWeeklyDays({
+            weekStart,
+            weekEnd,
+            today: context.today,
+            joinDate: joinDateToWibDate(employee.joinDate),
+            records: computed.map((c) => c.dayRecord),
+            leaves: sources.leavesByEmployee.get(employee.id) ?? [],
+            pieceLines: pieceLines
+                .filter((line) => line.paid)
+                .map((line) => ({
+                    date: dateKeyFromWorkDate(line.date),
+                    earnings: line.pieceEarnings ?? 0,
+                })),
+            lateGraceMinutes: context.lateGraceMinutes,
+            isPiece,
+        });
+        // Premi hadir, pembulatan, dan BPJS mengikuti aturan tenant. Aturan bawaan =
+        // hitungan lama: BPJS penuh di minggu yang memuat akhir bulan, hanya untuk
+        // DAILY/PIECE; MONTHLY lewat slip bulanan.
+        const settlement = settleWeeklyPay({
+            policy: context.policy,
+            payType: employee.payType,
+            workEarnings: totalEarnings,
+            days,
+            bonusRecipient: sources.bonusByEmployee.get(employee.id) ?? null,
+            isBpjsParticipant: employee.bpjsParticipant,
+            monthlyBpjsDeduction: toNum(employee.bpjsEmployeeDeduction),
+            weekStart,
+            weekEnd,
+        });
         const incompleteDates = collectIncompleteDates(
             employee.payType,
             attendance,
@@ -297,9 +471,14 @@ export const PayrollService = {
             totalKgPaid: Math.round(totalKgPaid * 100) / 100,
             totalKgUnpaid: Math.round(totalKgUnpaid * 100) / 100,
             totalEarnings: Math.round(totalEarnings * 100) / 100,
-            bpjsDeduction,
-            isBpjsWeek,
-            netPay,
+            attendanceBonus: settlement.attendanceBonus,
+            attendanceBonusStatus: settlement.attendanceBonusStatus,
+            grossPay: settlement.grossPay,
+            roundingAdjustment: settlement.roundingAdjustment,
+            bpjsDeduction: settlement.bpjsDeduction,
+            isBpjsWeek: settlement.isBpjsWeek,
+            netPay: settlement.netPay,
+            days,
             records,
             pieceLines,
             exceptions,
@@ -308,21 +487,105 @@ export const PayrollService = {
         };
     },
 
+    /**
+     * Semua karyawan aktif untuk rentang minggu eksplisit, dengan aturan bawaan.
+     * Tidak membaca aturan gaji mingguan tenant: layar dan ekspor memakai
+     * `getAllWeeklyPayrollByDate`. Dipertahankan sebagai pembanding hitungan lama.
+     */
     async getWeeklyPayrollForAll(
         db: PrismaClient,
         weekStart: Date,
         weekEnd: Date,
     ): Promise<WeeklyPayroll[]> {
-        const employees = await db.employee.findMany({
-            where: { status: 'ACTIVE' },
-            select: { id: true },
-            orderBy: { code: 'asc' },
-        });
+        const employeeIds = await listActiveEmployeeIds(db);
 
         return Promise.all(
-            employees.map((e) =>
-                this.getWeeklyPayroll(db, e.id, weekStart, weekEnd),
+            employeeIds.map((id) =>
+                this.getWeeklyPayroll(db, id, weekStart, weekEnd),
             ),
         );
+    },
+
+    /**
+     * Gaji mingguan satu karyawan menurut aturan tenant, untuk minggu gajian yang
+     * memuat `dateInWeek` (tanggal kalender WIB pada tengah malam UTC).
+     */
+    async getWeeklyPayrollByDate(
+        db: PrismaClient,
+        employeeId: string,
+        dateInWeek: Date,
+    ): Promise<WeeklyPayroll> {
+        const context = await loadWeeklyPayrollContext(db);
+        const { weekStart, weekEnd, options } = await loadWeek(
+            db,
+            dateInWeek,
+            context,
+            [employeeId],
+        );
+        return this.getWeeklyPayroll(
+            db,
+            employeeId,
+            weekStart,
+            weekEnd,
+            options,
+        );
+    },
+
+    /**
+     * Rekap minggu gajian untuk satu karyawan saja (slip perorangan): bentuknya sama
+     * dengan `getAllWeeklyPayrollByDate` tanpa menghitung karyawan lain. Karyawan
+     * yang tidak dikenal menghasilkan `rows` kosong, bukan error. Status karyawan
+     * tidak disaring: yang baru dinonaktifkan tetap bisa dicetak slip minggu terakhirnya.
+     */
+    async getWeeklyPayrollWeekForEmployee(
+        db: PrismaClient,
+        employeeId: string,
+        dateInWeek: Date,
+    ): Promise<WeeklyPayrollWeek> {
+        const context = await loadWeeklyPayrollContext(db);
+        const { weekStart, weekEnd, options } = await loadWeek(
+            db,
+            dateInWeek,
+            context,
+            [employeeId],
+        );
+        const week = { weekStart, weekEnd, policy: context.policy };
+        try {
+            const row = await this.getWeeklyPayroll(
+                db,
+                employeeId,
+                weekStart,
+                weekEnd,
+                options,
+            );
+            return { ...week, rows: [row] };
+        } catch (error) {
+            if (error instanceof NotFoundError) return { ...week, rows: [] };
+            throw error;
+        }
+    },
+
+    /** Semua karyawan aktif menurut aturan tenant; aturan dan izin dimuat sekali. */
+    async getAllWeeklyPayrollByDate(
+        db: PrismaClient,
+        dateInWeek: Date,
+    ): Promise<WeeklyPayrollWeek> {
+        const [context, employeeIds] = await Promise.all([
+            loadWeeklyPayrollContext(db),
+            listActiveEmployeeIds(db),
+        ]);
+        const { weekStart, weekEnd, options } = await loadWeek(
+            db,
+            dateInWeek,
+            context,
+            employeeIds,
+        );
+        const rows = await Promise.all(
+            employeeIds.map((id) =>
+                this.getWeeklyPayroll(db, id, weekStart, weekEnd, options),
+            ),
+        );
+
+        return { weekStart, weekEnd, policy: context.policy, rows };
     },
 };

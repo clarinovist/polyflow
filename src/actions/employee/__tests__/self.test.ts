@@ -14,7 +14,7 @@ vi.mock('@/lib/auth/employee-session', () => ({
     requireEmployeeSession: vi.fn(),
 }));
 vi.mock('@/services/hrd/payroll-service', () => ({
-    PayrollService: { getWeeklyPayroll: vi.fn() },
+    PayrollService: { getWeeklyPayrollByDate: vi.fn() },
 }));
 vi.mock('@/services/hrd/attendance-service', () => ({
     AttendanceService: { listByEmployee: vi.fn() },
@@ -50,24 +50,41 @@ describe('getMyWeeklyPayroll', () => {
 
         expect(result.success).toBe(false);
         expect(result.error).toBe('Unauthorized');
-        expect(PayrollService.getWeeklyPayroll).not.toHaveBeenCalled();
+        expect(PayrollService.getWeeklyPayrollByDate).not.toHaveBeenCalled();
     });
 
     it('returns weekly payroll scoped to the session employee', async () => {
         vi.mocked(requireEmployeeSession).mockResolvedValue(session as any);
-        vi.mocked(PayrollService.getWeeklyPayroll).mockResolvedValue({
+        vi.mocked(PayrollService.getWeeklyPayrollByDate).mockResolvedValue({
             netPay: 500000,
         } as any);
 
         const result = await getMyWeeklyPayroll();
 
         expect(result.success).toBe(true);
-        expect(PayrollService.getWeeklyPayroll).toHaveBeenCalledWith(
+        expect(PayrollService.getWeeklyPayrollByDate).toHaveBeenCalledWith(
             expect.anything(),
             'emp-1',
             expect.any(Date),
-            expect.any(Date),
         );
+    });
+
+    it('uses today in WIB when no week is given', async () => {
+        vi.useFakeTimers();
+        // Senin 13 Jul 2026 00.30 WIB = Minggu 12 Jul 17.30 UTC.
+        vi.setSystemTime(new Date('2026-07-12T17:30:00.000Z'));
+        vi.mocked(requireEmployeeSession).mockResolvedValue(session as any);
+        vi.mocked(PayrollService.getWeeklyPayrollByDate).mockResolvedValue({} as any);
+
+        await getMyWeeklyPayroll();
+        await getMyWeeklyPayroll('bukan-tanggal');
+        await getMyWeeklyPayroll('2026-07-01');
+        vi.useRealTimers();
+
+        const dates = vi
+            .mocked(PayrollService.getWeeklyPayrollByDate)
+            .mock.calls.map(([, , date]) => date.toISOString().slice(0, 10));
+        expect(dates).toEqual(['2026-07-13', '2026-07-13', '2026-07-01']);
     });
 });
 

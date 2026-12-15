@@ -23,6 +23,11 @@ import { getEmployeeWeeklyPayroll } from '@/actions/hrd/payroll';
 import { attendanceStatusLabel } from '@/lib/hrd/attendance-status-label';
 import { formatQuantity } from '@/lib/utils/utils';
 import { IncompleteDaysEmployeeNotice } from '@/components/hrd/IncompleteDaysNotice';
+import {
+    formatIdr,
+    formatSignedIdr,
+    formatWeekDate,
+} from '@/components/hrd/payslipFormat';
 
 type PayrollRecord = {
     date: Date;
@@ -63,6 +68,8 @@ type WeeklyPayroll = {
     totalKgPaid: number;
     totalKgUnpaid: number;
     totalEarnings: number;
+    attendanceBonus: number;
+    roundingAdjustment: number;
     bpjsDeduction: number;
     isBpjsWeek: boolean;
     netPay: number;
@@ -74,13 +81,6 @@ type WeeklyPayroll = {
     incompleteDates?: string[];
 };
 
-function formatIdr(n: number): string {
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        maximumFractionDigits: 0,
-    }).format(n);
-}
 function formatDate(d: Date): string {
     return new Intl.DateTimeFormat('id-ID', {
         day: 'numeric',
@@ -161,8 +161,8 @@ export function Employee360PayrollWeeklyTab({
                                     Gaji Mingguan
                                 </CardTitle>
                                 <CardDescription>
-                                    {formatDate(payroll.weekStart)} —{' '}
-                                    {formatDate(payroll.weekEnd)}
+                                    {formatWeekDate(payroll.weekStart)} —{' '}
+                                    {formatWeekDate(payroll.weekEnd)}
                                 </CardDescription>
                             </div>
                         </div>
@@ -280,6 +280,28 @@ export function Employee360PayrollWeeklyTab({
                                     </div>
                                 </div>
                             </>
+                        )}
+                        {payroll.attendanceBonus > 0 && (
+                            <div className="bg-primary/5 p-3 rounded-lg border border-primary/10">
+                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    Premi Hadir
+                                </div>
+                                <div className="text-lg font-bold">
+                                    {formatIdr(payroll.attendanceBonus)}
+                                </div>
+                            </div>
+                        )}
+                        {payroll.roundingAdjustment !== 0 && (
+                            <div className="bg-muted/30 p-3 rounded-lg border">
+                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    Pembulatan
+                                </div>
+                                <div className="text-lg font-bold">
+                                    {formatSignedIdr(
+                                        payroll.roundingAdjustment,
+                                    )}
+                                </div>
+                            </div>
                         )}
                         {payroll.bpjsDeduction > 0 && (
                             <div className="bg-rose-500/5 p-3 rounded-lg border border-rose-500/10">
@@ -429,7 +451,9 @@ export function Employee360PayrollWeeklyTab({
                                                                   : 'bg-amber-500/10 text-amber-600 border-amber-500/10'
                                                         }`}
                                                     >
-                                                        {attendanceStatusLabel(r.status)}
+                                                        {attendanceStatusLabel(
+                                                            r.status,
+                                                        )}
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-right font-mono text-sm">

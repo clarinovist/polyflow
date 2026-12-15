@@ -6,43 +6,69 @@ import {
     ChevronRight,
     Calendar as CalendarIcon,
 } from 'lucide-react';
-import { format } from 'date-fns';
-import { id } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils/utils';
-import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
+import {
+    DEFAULT_WEEK_START_DAY,
+    endOfWeek,
+    startOfWeek,
+} from '@/services/hrd/week-range';
+
+/** Batas minggu disimpan sebagai tanggal UTC; label ikut UTC agar tidak bergeser di zona WIB. */
+const dayMonthFormat = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'UTC',
+});
+const fullDateFormat = new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+});
 
 interface WeekPickerProps {
     currentDate: Date;
     onDateChange: (date: { from: Date; to: Date }) => void;
     className?: string;
+    /** Hari pertama minggu (0 = Minggu … 6 = Sabtu); bawaan Senin. */
+    weekStartDay?: number;
+    /** Tanggal hari ini menurut server (WIB); bawaan jam perangkat. */
+    today?: Date;
 }
 
 export function WeekPicker({
     currentDate,
     onDateChange,
     className,
+    weekStartDay = DEFAULT_WEEK_START_DAY,
+    today,
 }: WeekPickerProps) {
+    const weekOf = (date: Date) => ({
+        from: startOfWeek(date, weekStartDay),
+        to: endOfWeek(date, weekStartDay),
+    });
+
     const handlePrev = () => {
         const d = new Date(currentDate);
         d.setUTCDate(d.getUTCDate() - 7);
-        onDateChange({ from: startOfWeek(d), to: endOfWeek(d) });
+        onDateChange(weekOf(d));
     };
 
     const handleNext = () => {
         const d = new Date(currentDate);
         d.setUTCDate(d.getUTCDate() + 7);
-        onDateChange({ from: startOfWeek(d), to: endOfWeek(d) });
+        onDateChange(weekOf(d));
     };
+
+    const thisWeek = () => weekOf(today ?? new Date());
 
     const handleThisWeek = () => {
-        const now = new Date();
-        onDateChange({ from: startOfWeek(now), to: endOfWeek(now) });
+        onDateChange(thisWeek());
     };
 
-    const ws = startOfWeek(currentDate);
-    const we = endOfWeek(currentDate);
-    const isThisWeek = ws.getTime() === startOfWeek(new Date()).getTime();
+    const { from: ws, to: we } = weekOf(currentDate);
+    const isThisWeek = ws.getTime() === thisWeek().from.getTime();
 
     return (
         <div className={cn('flex items-center gap-2', className)}>
@@ -58,8 +84,8 @@ export function WeekPicker({
                 <div className="flex items-center gap-2 px-4 py-1.5 min-w-[200px] justify-center text-sm font-medium">
                     <CalendarIcon className="h-4 w-4 text-muted-foreground" />
                     <span>
-                        {format(ws, 'dd MMM', { locale: id })} —{' '}
-                        {format(we, 'dd MMM yyyy', { locale: id })}
+                        {dayMonthFormat.format(ws)} —{' '}
+                        {fullDateFormat.format(we)}
                     </span>
                 </div>
                 <Button

@@ -29,7 +29,7 @@ describe('HRD sidebar', () => {
             [
                 'Penggajian',
                 '/hrd/payroll',
-                ['/hrd/payroll', '/hrd/payroll-monthly', '/hrd/bpjs', '/hrd/piece-rates', '/hrd/loans'],
+                ['/hrd/payroll', '/hrd/payroll/rules', '/hrd/payroll-monthly', '/hrd/bpjs', '/hrd/piece-rates', '/hrd/loans'],
             ],
         ]);
     });
@@ -40,7 +40,7 @@ describe('HRD sidebar', () => {
 
     it('collapses only the pages the user may open', () => {
         expect(entries(['/hrd/payroll-monthly', '/hrd/bpjs'])).toEqual([
-            ['Penggajian', '/hrd/payroll-monthly', ['/hrd/payroll', '/hrd/payroll-monthly', '/hrd/bpjs', '/hrd/piece-rates', '/hrd/loans']],
+            ['Penggajian', '/hrd/payroll-monthly', ['/hrd/payroll', '/hrd/payroll/rules', '/hrd/payroll-monthly', '/hrd/bpjs', '/hrd/piece-rates', '/hrd/loans']],
         ]);
     });
 });

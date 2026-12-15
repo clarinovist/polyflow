@@ -16,6 +16,8 @@ import {
     buildYearOptions,
     currentWibYear,
 } from '@/components/hrd/attendance/attendance-recap-helpers';
+import type { BpjsSource } from '@/services/hrd/bpjs-recap-service';
+import type { BpjsTiming } from '@/services/hrd/weekly-payroll-policy';
 
 const MONTH_NAMES = [
     'Januari',
@@ -31,6 +33,21 @@ const MONTH_NAMES = [
     'November',
     'Desember',
 ];
+
+const SOURCE_LABELS: Record<BpjsSource, string> = {
+    WEEKLY_LAST: 'Minggu akhir',
+    WEEKLY_SPLIT: 'Dicicil mingguan',
+    MONTHLY_SLIP: 'Slip bulanan',
+    NONE: '—',
+};
+
+/** Cara potong BPJS karyawan harian/borongan menurut aturan gaji mingguan tenant. */
+const WEEKLY_DEDUCTION_TEXT: Record<BpjsTiming, string> = {
+    MONTH_END_WEEK:
+        'dipotong sebesar iuran karyawan di minggu yang memuat akhir bulan',
+    EVERY_WEEK:
+        'dipotong seperempat iuran karyawan tiap minggu gajian, empat kali sebulan',
+};
 
 function formatIdr(n: number) {
     return new Intl.NumberFormat('id-ID', {
@@ -51,7 +68,7 @@ type Row = {
     employeeDeductionMaster: number;
     employerCostMaster: number;
     actualDeducted: number;
-    source: string;
+    source: BpjsSource;
 };
 
 export function BpjsRecap() {
@@ -67,6 +84,7 @@ export function BpjsRecap() {
         sumActualDeducted: 0,
     });
     const [weekLabel, setWeekLabel] = useState('');
+    const [timing, setTiming] = useState<BpjsTiming>('MONTH_END_WEEK');
 
     const load = async () => {
         setLoading(true);
@@ -75,6 +93,7 @@ export function BpjsRecap() {
             if (res.success && res.data) {
                 setRows(res.data.rows);
                 setTotals(res.data.totals);
+                setTiming(res.data.bpjsTiming);
                 const opts: Intl.DateTimeFormatOptions = {
                     day: '2-digit',
                     month: 'short',
@@ -103,15 +122,19 @@ export function BpjsRecap() {
         <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
                 <p className="text-sm text-muted-foreground">
-                    Minggu potong BPJS karyawan harian/borongan:{' '}
-                    {weekLabel || '—'}
+                    {timing === 'EVERY_WEEK'
+                        ? 'BPJS karyawan harian/borongan dicicil seperempat tiap minggu gajian, empat kali sebulan.'
+                        : `Minggu potong BPJS karyawan harian/borongan: ${weekLabel || '—'}`}
                 </p>
                 <div className="flex items-center gap-2">
                     <Select
                         value={String(month)}
                         onValueChange={(v) => setMonth(Number(v))}
                     >
-                        <SelectTrigger aria-label="Bulan" className="w-[140px] h-9">
+                        <SelectTrigger
+                            aria-label="Bulan"
+                            className="w-[140px] h-9"
+                        >
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -126,15 +149,20 @@ export function BpjsRecap() {
                         value={String(year)}
                         onValueChange={(v) => setYear(Number(v))}
                     >
-                        <SelectTrigger aria-label="Tahun" className="w-[100px] h-9">
+                        <SelectTrigger
+                            aria-label="Tahun"
+                            className="w-[100px] h-9"
+                        >
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            {buildYearOptions(year, currentWibYear()).map((y) => (
-                                <SelectItem key={y} value={String(y)}>
-                                    {y}
-                                </SelectItem>
-                            ))}
+                            {buildYearOptions(year, currentWibYear()).map(
+                                (y) => (
+                                    <SelectItem key={y} value={String(y)}>
+                                        {y}
+                                    </SelectItem>
+                                ),
+                            )}
                         </SelectContent>
                     </Select>
                     <Button
@@ -268,11 +296,7 @@ export function BpjsRecap() {
                                         )}
                                     </td>
                                     <td className="p-3 text-xs text-muted-foreground">
-                                        {r.source === 'WEEKLY_LAST'
-                                            ? 'Minggu akhir'
-                                            : r.source === 'MONTHLY_SLIP'
-                                              ? 'Slip bulanan'
-                                              : '—'}
+                                        {SOURCE_LABELS[r.source]}
                                     </td>
                                 </tr>
                             ))}
@@ -280,10 +304,10 @@ export function BpjsRecap() {
                 </table>
             </div>
             <p className="text-xs text-muted-foreground">
-                Iuran diambil dari data karyawan. Harian/borongan: dipotong
-                sebesar iuran karyawan di minggu yang memuat akhir bulan.
-                Kantor (bulanan): dipotong dari slip gaji yang sudah dibuat.
-                Belum potong berarti slip belum ada atau iuran 0.
+                Iuran diambil dari data karyawan. Harian/borongan:{' '}
+                {WEEKLY_DEDUCTION_TEXT[timing]}. Kantor (bulanan): dipotong dari
+                slip gaji yang sudah dibuat. Belum potong berarti slip belum ada
+                atau iuran 0.
             </p>
         </div>
     );

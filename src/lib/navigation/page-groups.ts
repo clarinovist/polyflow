@@ -141,6 +141,7 @@ export const PAGE_GROUPS: readonly PageGroup[] = [
         label: 'Penggajian',
         items: [
             { href: '/hrd/payroll', label: 'Gaji Mingguan' },
+            { href: '/hrd/payroll/rules', label: 'Aturan Gaji Mingguan' },
             { href: '/hrd/payroll-monthly', label: 'Gaji Bulanan' },
             { href: '/hrd/bpjs', label: 'BPJS' },
             { href: '/hrd/piece-rates', label: 'Tarif Borongan' },

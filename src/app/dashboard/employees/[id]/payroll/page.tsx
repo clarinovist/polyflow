@@ -20,20 +20,20 @@ import {
 import { ChevronLeft, ChevronRight, CalendarDays } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import {
+    formatIdr,
+    formatSignedIdr,
+    formatWeekDate,
+} from '@/components/hrd/payslipFormat';
 import { formatQuantity } from '@/lib/utils/utils';
+import { parseIsoDateParam } from '@/services/hrd/week-range';
 
 interface EmployeePayrollPageProps {
     params: Promise<{ id: string }>;
     searchParams: Promise<{ week?: string }>;
 }
 
-function formatIdr(n: number): string {
-    return new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        maximumFractionDigits: 0,
-    }).format(n);
-}
+const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
 
 function formatDate(d: Date): string {
     return new Intl.DateTimeFormat('id-ID', {
@@ -41,6 +41,13 @@ function formatDate(d: Date): string {
         month: 'short',
         year: 'numeric',
     }).format(d);
+}
+
+/** Parameter `?week=` untuk minggu gajian sebelum (-1) atau sesudahnya (+1). */
+function shiftedWeekParam(weekStart: Date, weeks: number): string {
+    return new Date(weekStart.getTime() + weeks * MS_PER_WEEK)
+        .toISOString()
+        .slice(0, 10);
 }
 
 function formatHours(n: number): string {
@@ -60,8 +67,12 @@ export default async function EmployeePayrollPage({
     }
     const employee = employeeResult.data;
 
-    const baseDate = week ? new Date(week) : new Date();
-    const payrollResult = await getEmployeeWeeklyPayroll(id, baseDate);
+    // Parameter kosong atau tidak valid = minggu gajian berjalan (WIB), ditentukan action.
+    const weekParam = parseIsoDateParam(week);
+    const payrollResult = await getEmployeeWeeklyPayroll(
+        id,
+        weekParam ? new Date(weekParam) : undefined,
+    );
     if (!payrollResult.success || !payrollResult.data) {
         return (
             <div className="space-y-6">
@@ -84,10 +95,9 @@ export default async function EmployeePayrollPage({
     const payroll = payrollResult.data;
     const isPiece = payroll.payType === 'PIECE';
 
-    const prevWeek = new Date(baseDate);
-    prevWeek.setDate(prevWeek.getDate() - 7);
-    const nextWeek = new Date(baseDate);
-    nextWeek.setDate(nextWeek.getDate() + 7);
+    const payrollHref = `/dashboard/employees/${id}/payroll`;
+    const prevWeekHref = `${payrollHref}?week=${shiftedWeekParam(payroll.weekStart, -1)}`;
+    const nextWeekHref = `${payrollHref}?week=${shiftedWeekParam(payroll.weekStart, 1)}`;
 
     return (
         <div className="space-y-6">
@@ -128,22 +138,18 @@ export default async function EmployeePayrollPage({
                                     Periode Mingguan
                                 </CardTitle>
                                 <CardDescription>
-                                    {formatDate(payroll.weekStart)} —{' '}
-                                    {formatDate(payroll.weekEnd)}
+                                    {formatWeekDate(payroll.weekStart)} —{' '}
+                                    {formatWeekDate(payroll.weekEnd)}
                                 </CardDescription>
                             </div>
                         </div>
                         <div className="flex items-center gap-1">
-                            <Link
-                                href={`/dashboard/employees/${id}/payroll?week=${prevWeek.toISOString().slice(0, 10)}`}
-                            >
+                            <Link href={prevWeekHref}>
                                 <Button variant="ghost" size="icon">
                                     <ChevronLeft className="h-4 w-4" />
                                 </Button>
                             </Link>
-                            <Link
-                                href={`/dashboard/employees/${id}/payroll?week=${nextWeek.toISOString().slice(0, 10)}`}
-                            >
+                            <Link href={nextWeekHref}>
                                 <Button variant="ghost" size="icon">
                                     <ChevronRight className="h-4 w-4" />
                                 </Button>
@@ -251,12 +257,34 @@ export default async function EmployeePayrollPage({
                                 </div>
                             </>
                         )}
+                        {payroll.attendanceBonus > 0 && (
+                            <div className="bg-primary/5 p-4 rounded-lg border border-primary/10">
+                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    Premi Hadir
+                                </div>
+                                <div className="text-xl font-bold">
+                                    {formatIdr(payroll.attendanceBonus)}
+                                </div>
+                            </div>
+                        )}
+                        {payroll.roundingAdjustment !== 0 && (
+                            <div className="bg-muted/30 p-4 rounded-lg border">
+                                <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    Pembulatan
+                                </div>
+                                <div className="text-xl font-bold">
+                                    {formatSignedIdr(
+                                        payroll.roundingAdjustment,
+                                    )}
+                                </div>
+                            </div>
+                        )}
                         <div className="bg-emerald-500/10 p-4 rounded-lg border border-emerald-500/10">
                             <div className="text-[10px] uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                                 Total Gaji
                             </div>
                             <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-400">
-                                {formatIdr(payroll.totalEarnings)}
+                                {formatIdr(payroll.grossPay)}
                             </div>
                         </div>
                     </div>

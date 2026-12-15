@@ -108,6 +108,8 @@ function weekly(overrides: Record<string, unknown>) {
         totalKgPaid: 0,
         totalKgUnpaid: 0,
         totalEarnings: 100,
+        attendanceBonus: 0,
+        roundingAdjustment: 0,
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 100,
@@ -218,5 +220,64 @@ describe('Employee360PayrollWeeklyTab incomplete days warning', () => {
 
         await waitFor(() => expect(screen.getByText('Gaji Mingguan')).toBeTruthy());
         expect(screen.queryByText(/belum ada jam pulang/)).toBeNull();
+    });
+});
+
+describe('Employee360PayrollWeeklyTab weekly rules', () => {
+    beforeEach(() => vi.resetAllMocks());
+
+    it('shows premi hadir and the rounding adjustment when the week has them', async () => {
+        vi.mocked(getEmployeeWeeklyPayroll).mockResolvedValue({
+            success: true,
+            data: weekly({
+                totalDailyEarnings: 263600,
+                totalEarnings: 263600,
+                attendanceBonus: 50000,
+                roundingAdjustment: 400,
+                netPay: 314000,
+            }),
+        } as never);
+
+        render(<Employee360PayrollWeeklyTab employeeId="e-1" />);
+
+        await waitFor(() => expect(screen.getByText('Premi Hadir')).toBeTruthy());
+        expect(
+            screen.getByText('Premi Hadir').parentElement?.textContent,
+        ).toContain('50.000');
+        expect(
+            screen.getByText('Pembulatan').parentElement?.textContent,
+        ).toMatch(/\+Rp\s400/);
+        expect(
+            screen.getByText('Net Pay').parentElement?.textContent,
+        ).toContain('314.000');
+    });
+
+    it('keeps the summary unchanged for a week without premi or rounding', async () => {
+        vi.mocked(getEmployeeWeeklyPayroll).mockResolvedValue({
+            success: true,
+            data: weekly({ attendanceBonus: 0, roundingAdjustment: 0 }),
+        } as never);
+
+        render(<Employee360PayrollWeeklyTab employeeId="e-1" />);
+
+        await waitFor(() => expect(screen.getByText('Gaji Mingguan')).toBeTruthy());
+        expect(screen.queryByText('Premi Hadir')).toBeNull();
+        expect(screen.queryByText('Pembulatan')).toBeNull();
+    });
+
+    it('labels the pay week by its calendar dates in any device time zone', async () => {
+        vi.mocked(getEmployeeWeeklyPayroll).mockResolvedValue({
+            success: true,
+            data: weekly({
+                weekStart: new Date('2026-05-02T00:00:00.000Z'),
+                weekEnd: new Date('2026-05-08T23:59:59.999Z'),
+            }),
+        } as never);
+
+        render(<Employee360PayrollWeeklyTab employeeId="e-1" />);
+
+        await waitFor(() =>
+            expect(screen.getByText('2 Mei 2026 — 8 Mei 2026')).toBeTruthy(),
+        );
     });
 });

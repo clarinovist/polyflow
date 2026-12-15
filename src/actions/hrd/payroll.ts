@@ -3,8 +3,12 @@
 import { withTenant } from '@/lib/core/tenant';
 import { prisma } from '@/lib/core/prisma';
 import { PayrollService } from '@/services/hrd/payroll-service';
-import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
-import { safeAction, BusinessRuleError } from '@/lib/errors/errors';
+import { resolveDateInWeek } from '@/services/hrd/week-range';
+import {
+    safeAction,
+    BusinessRuleError,
+    isNextControlFlowError,
+} from '@/lib/errors/errors';
 import { logger } from '@/lib/config/logger';
 import { requireHrdFinance } from '@/lib/auth/hrd-access';
 import { todayWibDateString } from '@/services/hrd/shift-window';
@@ -17,18 +21,15 @@ export const getEmployeeWeeklyPayroll = withTenant(
         return safeAction(async () => {
             try {
                 await requireHrdFinance();
-                const baseDate = dateInWeek
-                    ? new Date(dateInWeek)
-                    : new Date(`${todayWibDateString()}T00:00:00.000Z`);
-                const weekStart = startOfWeek(baseDate);
-                const weekEnd = endOfWeek(baseDate);
-                return await PayrollService.getWeeklyPayroll(
+                // Minggu gajian dan aturan hitungnya mengikuti aturan tenant.
+                return await PayrollService.getWeeklyPayrollByDate(
                     prisma,
                     employeeId,
-                    weekStart,
-                    weekEnd,
+                    resolveDateInWeek(dateInWeek, todayWibDateString()),
                 );
             } catch (error) {
+                // Redirect ke /login (sesi habis) bukan kegagalan, lempar ulang.
+                if (isNextControlFlowError(error)) throw error;
                 logger.error('Failed to get weekly payroll', {
                     error,
                     employeeId,
@@ -43,22 +44,46 @@ export const getEmployeeWeeklyPayroll = withTenant(
     },
 );
 
+/** Rekap minggu gajian untuk satu karyawan saja (slip perorangan), tanpa menghitung karyawan lain. */
+export const getEmployeeWeeklyPayrollWeek = withTenant(
+    async function getEmployeeWeeklyPayrollWeek(
+        employeeId: string,
+        dateInWeek?: string,
+    ) {
+        return safeAction(async () => {
+            try {
+                await requireHrdFinance();
+                return await PayrollService.getWeeklyPayrollWeekForEmployee(
+                    prisma,
+                    employeeId,
+                    resolveDateInWeek(dateInWeek, todayWibDateString()),
+                );
+            } catch (error) {
+                // Redirect ke /login (sesi habis) bukan kegagalan, lempar ulang.
+                if (isNextControlFlowError(error)) throw error;
+                logger.error('Failed to get weekly payroll week for employee', {
+                    error,
+                    employeeId,
+                    module: 'PayrollActions',
+                });
+                throw new BusinessRuleError('Gagal memuat slip gaji mingguan');
+            }
+        });
+    },
+);
+
 export const getAllWeeklyPayroll = withTenant(
     async function getAllWeeklyPayroll(dateInWeek?: string) {
         return safeAction(async () => {
             try {
                 await requireHrdFinance();
-                const baseDate = dateInWeek
-                    ? new Date(dateInWeek)
-                    : new Date(`${todayWibDateString()}T00:00:00.000Z`);
-                const weekStart = startOfWeek(baseDate);
-                const weekEnd = endOfWeek(baseDate);
-                return await PayrollService.getWeeklyPayrollForAll(
+                return await PayrollService.getAllWeeklyPayrollByDate(
                     prisma,
-                    weekStart,
-                    weekEnd,
+                    resolveDateInWeek(dateInWeek, todayWibDateString()),
                 );
             } catch (error) {
+                // Redirect ke /login (sesi habis) bukan kegagalan, lempar ulang.
+                if (isNextControlFlowError(error)) throw error;
                 logger.error('Failed to get all weekly payroll', {
                     error,
                     module: 'PayrollActions',

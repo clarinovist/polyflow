@@ -16,10 +16,20 @@ vi.mock('@/lib/modules/guard', () => ({
 }));
 vi.mock('@/lib/core/prisma', () => ({ prisma: {} }));
 vi.mock('@/services/hrd/payroll-service', () => ({
-    PayrollService: { getWeeklyPayrollForAll: mocks.weekly },
+    PayrollService: { getAllWeeklyPayrollByDate: mocks.weekly },
 }));
 
+import { endOfWeek, startOfWeek } from '@/services/hrd/week-range';
 import { GET } from '../route';
+
+/** Stand-in for the service under the default (Monday–Sunday) pay week. */
+function weekOf(rows: unknown[] = []) {
+    return async (_db: unknown, dateInWeek: Date) => ({
+        weekStart: startOfWeek(dateInWeek),
+        weekEnd: endOfWeek(dateInWeek),
+        rows,
+    });
+}
 
 function request(query = ''): NextRequest {
     return {
@@ -37,7 +47,7 @@ const call = (query = '') =>
 beforeEach(() => {
     vi.resetAllMocks();
     mocks.moduleGuard.mockResolvedValue(null);
-    mocks.weekly.mockResolvedValue([]);
+    mocks.weekly.mockImplementation(weekOf());
 });
 
 describe('payroll export access', () => {
@@ -74,28 +84,68 @@ describe('payroll export access', () => {
 
     it('keeps negative numbers numeric and neutralises formula names', async () => {
         mocks.auth.mockResolvedValue(sessionFor('HRD'));
-        mocks.weekly.mockResolvedValue([
-            {
-                employeeCode: 'E1',
-                employeeName: '=cmd|calc',
-                payType: 'DAILY',
-                daysWorked: 5,
-                totalActualHours: 40,
-                totalKgPaid: 0,
-                totalKgUnpaid: 0,
-                totalDailyEarnings: 100,
-                totalOvertimeEarnings: 0,
-                totalPieceEarnings: 0,
-                totalEarnings: 100,
-                bpjsDeduction: 150,
-                netPay: -50,
-                isBpjsWeek: true,
-            },
-        ]);
+        mocks.weekly.mockImplementation(
+            weekOf([
+                {
+                    employeeCode: 'E1',
+                    employeeName: '=cmd|calc',
+                    payType: 'DAILY',
+                    daysWorked: 5,
+                    totalActualHours: 40,
+                    totalKgPaid: 0,
+                    totalKgUnpaid: 0,
+                    totalDailyEarnings: 100,
+                    totalOvertimeEarnings: 0,
+                    totalPieceEarnings: 0,
+                    totalEarnings: 100,
+                    grossPay: 100,
+                    attendanceBonus: 0,
+                    roundingAdjustment: 0,
+                    bpjsDeduction: 150,
+                    netPay: -50,
+                    isBpjsWeek: true,
+                },
+            ]),
+        );
         const body = await (await call('?date=2026-01-07')).text();
         const row = body.split('\n')[1];
         expect(row).toContain("'=cmd|calc");
         expect(row).toContain(',-50,');
+    });
+
+    it('appends premi hadir and pembulatan, and reports the same Bruto as the screen', async () => {
+        mocks.auth.mockResolvedValue(sessionFor('HRD'));
+        mocks.weekly.mockImplementation(
+            weekOf([
+                {
+                    employeeCode: 'E1',
+                    employeeName: 'Budi',
+                    payType: 'DAILY',
+                    daysWorked: 3,
+                    totalActualHours: 24,
+                    totalKgPaid: 0,
+                    totalKgUnpaid: 0,
+                    totalDailyEarnings: 264200,
+                    totalOvertimeEarnings: 0,
+                    totalPieceEarnings: 0,
+                    totalEarnings: 264200,
+                    grossPay: 315000,
+                    attendanceBonus: 50000,
+                    roundingAdjustment: 800,
+                    bpjsDeduction: 37500,
+                    netPay: 277500,
+                    isBpjsWeek: true,
+                },
+            ]),
+        );
+
+        const [header, row] = (await (await call('?date=2026-07-15')).text()).split('\n');
+
+        expect(header).toBe(
+            'Kode,Nama,Basis,Hadir,Jam,Kg dibayar,Kg exception,Daily,OT,Piece,Bruto,BPJS,Netto,Minggu BPJS,Premi Hadir,Pembulatan',
+        );
+        // Bruto 315000 = Daily 264200 + Premi Hadir 50000 + Pembulatan 800; Netto = Bruto − BPJS.
+        expect(row).toBe('E1,Budi,Harian,3,24,0,0,264200,0,0,315000,37500,277500,Ya,50000,800');
     });
 });
 
@@ -118,17 +168,19 @@ describe('payroll export default week (WIB)', () => {
 
         const res = await call();
 
-        const weekStart = mocks.weekly.mock.calls[0][1] as Date;
-        expect(weekStart.toISOString().slice(0, 10)).toBe(expected);
+        // The route hands the service a date; the service derives the pay week.
+        const dateInWeek = mocks.weekly.mock.calls[0][1] as Date;
+        expect(startOfWeek(dateInWeek).toISOString().slice(0, 10)).toBe(expected);
         expect(res.headers.get('Content-Disposition')).toContain(`gaji-${expected}.csv`);
     });
 
     it('explicit date is unchanged', async () => {
         vi.setSystemTime(new Date('2026-07-12T22:00:00.000Z'));
 
-        await call('?date=2026-07-01');
+        const res = await call('?date=2026-07-01');
 
-        const weekStart = mocks.weekly.mock.calls[0][1] as Date;
-        expect(weekStart.toISOString().slice(0, 10)).toBe('2026-06-29');
+        const dateInWeek = mocks.weekly.mock.calls[0][1] as Date;
+        expect(dateInWeek.toISOString().slice(0, 10)).toBe('2026-07-01');
+        expect(res.headers.get('Content-Disposition')).toContain('gaji-2026-06-29.csv');
     });
 });

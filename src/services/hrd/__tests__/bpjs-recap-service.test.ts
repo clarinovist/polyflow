@@ -10,10 +10,53 @@ describe('BpjsRecapService.getRecap', () => {
     employee: { findMany: vi.fn() },
     payrollPeriod: { findFirst: vi.fn() },
     payslip: { findMany: vi.fn() },
+    appSetting: { findUnique: vi.fn() },
+  };
+
+  const shopfloor = {
+    id: 'e1',
+    code: 'EMP-1',
+    name: 'Ali',
+    payType: 'DAILY',
+    status: 'ACTIVE',
+    bpjsEmployeeDeduction: dec(150_000),
+    bpjsEmployerCost: dec(200_000),
+    bpjsKesehatanNo: 'K1',
+    bpjsKetenagakerjaanNo: 'T1',
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Tenant belum menyimpan aturan gaji mingguan → aturan bawaan.
+    mockDb.appSetting.findUnique.mockResolvedValue(null);
+  });
+
+  it('defaults to the month-end week of a Monday–Sunday pay week', async () => {
+    mockDb.employee.findMany.mockResolvedValue([shopfloor]);
+    mockDb.payrollPeriod.findFirst.mockResolvedValue(null);
+
+    const res = await BpjsRecapService.getRecap(mockDb as never, 2026, 7);
+
+    expect(res.bpjsTiming).toBe('MONTH_END_WEEK');
+    expect(res.bpjsWeekStart).toBe('2026-07-27T00:00:00.000Z');
+    expect(res.bpjsWeekEnd).toBe('2026-08-02T23:59:59.999Z');
+  });
+
+  it('follows the pay week and the split timing chosen by the tenant', async () => {
+    mockDb.appSetting.findUnique.mockResolvedValue({
+      value: JSON.stringify({ weekStartDay: 5, bpjs: { timing: 'EVERY_WEEK' } }),
+    });
+    mockDb.employee.findMany.mockResolvedValue([shopfloor]);
+    mockDb.payrollPeriod.findFirst.mockResolvedValue(null);
+
+    const res = await BpjsRecapService.getRecap(mockDb as never, 2026, 7);
+
+    // 31 Jul 2026 = Jumat → minggu gajian Jumat–Kamis yang memuatnya.
+    expect(res.bpjsTiming).toBe('EVERY_WEEK');
+    expect(res.bpjsWeekStart).toBe('2026-07-31T00:00:00.000Z');
+    expect(res.bpjsWeekEnd).toBe('2026-08-06T23:59:59.999Z');
+    expect(res.rows[0].source).toBe('WEEKLY_SPLIT');
+    expect(res.rows[0].actualDeducted).toBe(150_000);
   });
 
   it('shopfloor participant uses master deduction as actual (WEEKLY_LAST)', async () => {
