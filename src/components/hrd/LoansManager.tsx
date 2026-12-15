@@ -188,7 +188,7 @@ export function LoansManager() {
             return;
         }
         if (!isInstallmentValid) {
-            toast.error('Isi cicilan per bulan lebih dari 0');
+            toast.error('Isi cicilan per gajian lebih dari 0');
             return;
         }
         setIsSubmitting(true);
@@ -431,7 +431,7 @@ export function LoansManager() {
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="INSTALLMENT">
-                                        Cicilan per bulan
+                                        Cicilan per gajian
                                     </SelectItem>
                                     <SelectItem value="FULL_NEXT_MONTH">
                                         Lunas bulan depan
@@ -442,7 +442,7 @@ export function LoansManager() {
                         {form.repaymentType === 'INSTALLMENT' && (
                             <div className="space-y-1">
                                 <Label className="text-xs font-semibold">
-                                    Cicilan per bulan (Rp)
+                                    Cicilan per gajian (Rp)
                                 </Label>
                                 <Input
                                     type="number"
@@ -640,7 +640,7 @@ export function LoansManager() {
                                             <td className="p-2 text-xs">
                                                 {l.repaymentType ===
                                                 'INSTALLMENT'
-                                                    ? `Cicilan ${formatIdr(toN(l.installmentAmount))}/bln`
+                                                    ? `Cicilan ${formatIdr(toN(l.installmentAmount))}/gajian`
                                                     : 'Lunas bulan depan'}
                                             </td>
                                             <td className="p-2">

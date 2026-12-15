@@ -1,5 +1,5 @@
 /**
- * Penutup hitungan gaji mingguan: premi hadir, pembulatan, BPJS, gaji diterima.
+ * Penutup hitungan gaji mingguan: premi hadir, pembulatan, BPJS, kasbon, gaji diterima.
  *
  * Murni, tanpa DB. Urutannya mengikuti slip HRD:
  *   upah kerja + premi hadir → dibulatkan → dikurangi potongan.
@@ -28,6 +28,8 @@ export interface WeeklySettlementInput {
     isBpjsParticipant: boolean;
     /** Potongan BPJS karyawan per bulan (master). */
     monthlyBpjsDeduction: number;
+    /** Potongan kasbon yang sudah dicatat HRD untuk minggu ini. */
+    loanDeduction: number;
     weekStart: Date;
     weekEnd: Date;
 }
@@ -41,14 +43,17 @@ export interface WeeklySettlement {
     bpjsDeduction: number;
     /** Minggu ini memuat potongan BPJS menurut aturan waktu potong. */
     isBpjsWeek: boolean;
+    loanDeduction: number;
+    /** grossPay − bpjsDeduction − loanDeduction. */
     netPay: number;
 }
 
 export function settleWeeklyPay(
     input: WeeklySettlementInput,
 ): WeeklySettlement {
-    // Karyawan bulanan digaji lewat slip bulanan: tanpa premi, pembulatan, atau BPJS mingguan.
+    // Karyawan bulanan digaji lewat slip bulanan: tanpa premi, pembulatan, BPJS, atau kasbon mingguan.
     const isWeeklyPaid = input.payType !== 'MONTHLY';
+    const loanDeduction = isWeeklyPaid ? input.loanDeduction : 0;
     const bonus = evaluateAttendanceBonus({
         rule: input.policy.attendanceBonus,
         payType: input.payType,
@@ -78,11 +83,13 @@ export function settleWeeklyPay(
         roundingAdjustment: rounding.adjustment,
         bpjsDeduction: bpjs.amount,
         isBpjsWeek: bpjs.isBpjsWeek,
+        loanDeduction,
         netPay: round2(
             input.workEarnings +
                 bonus.amount +
                 rounding.adjustment -
-                bpjs.amount,
+                bpjs.amount -
+                loanDeduction,
         ),
     };
 }

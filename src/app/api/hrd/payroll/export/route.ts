@@ -44,9 +44,10 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
         'Minggu BPJS',
         // Kolom baru selalu di akhir supaya posisi kolom lama tidak bergeser.
         // Bruto = Daily + OT (atau Piece) + Premi Hadir + Pembulatan, sama dengan
-        // kolom Bruto di layar; Netto = Bruto − BPJS.
+        // kolom Bruto di layar; Netto = Bruto − BPJS − Kasbon.
         'Premi Hadir',
         'Pembulatan',
+        'Kasbon',
     ];
     const lines = rows.map((r) =>
         csvRow([
@@ -70,6 +71,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
             r.isBpjsWeek ? 'Ya' : 'Tidak',
             r.attendanceBonus,
             r.roundingAdjustment,
+            r.loanDeduction,
         ]),
     );
     const csv = [header.join(','), ...lines].join('\n');

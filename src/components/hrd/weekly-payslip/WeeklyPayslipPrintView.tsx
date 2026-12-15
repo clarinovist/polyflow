@@ -201,10 +201,24 @@ function PayslipCard({
                     }
                 />
                 <SummaryLine
+                    label="Pot. Kas Bon"
+                    value={
+                        slip.loanDeduction !== 0
+                            ? money(slip.loanDeduction)
+                            : EMPTY_AMOUNT
+                    }
+                />
+                <SummaryLine
                     label="Gaji yang diterima"
                     value={'Rp ' + money(slip.netPay)}
                     isStrong
                 />
+                {slip.loanBalance !== null && (
+                    <SummaryLine
+                        label="Sisa kas bon"
+                        value={money(slip.loanBalance)}
+                    />
+                )}
             </div>
         </article>
     );
@@ -215,9 +229,22 @@ export function WeeklyPayslipPrintView({
     isRoundingOn,
     backHref,
 }: WeeklyPayslipPrintViewProps) {
+    const pendingNames = slips
+        .filter((slip) => slip.isLoanDeductionPending)
+        .map((slip) => slip.employeeName);
     return (
         <>
             <style>{PRINT_STYLES}</style>
+            {pendingNames.length > 0 && (
+                <p
+                    role="status"
+                    className="weekly-slip-toolbar mb-4 text-sm text-amber-700"
+                >
+                    Potongan kasbon minggu ini belum dicatat untuk{' '}
+                    {pendingNames.join(', ')}. Catat dulu di Gaji Mingguan bila
+                    ingin dipotong.
+                </p>
+            )}
             <div className="weekly-slip-toolbar mb-4 flex flex-wrap items-center gap-3">
                 <Button
                     type="button"

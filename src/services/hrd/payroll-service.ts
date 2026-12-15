@@ -28,6 +28,10 @@ import {
     type WeeklyPayrollSources,
 } from '@/services/hrd/weekly-payroll-policy-reader';
 import { settleWeeklyPay } from '@/services/hrd/weekly-payroll-settlement';
+import {
+    totalDeducted,
+    type WeeklyLoanLine,
+} from '@/services/hrd/weekly-loan-deduction';
 
 type PayrollExceptionReason = 'NO_ATTENDANCE' | 'RATE_MISSING';
 
@@ -86,8 +90,12 @@ export interface WeeklyPayroll {
     bpjsDeduction: number;
     /** true when this week carries the BPJS deduction under the tenant's timing rule. */
     isBpjsWeek: boolean;
-    /** grossPay − bpjsDeduction */
+    /** Potongan kasbon yang sudah dicatat HRD untuk minggu ini (usulan tidak dihitung). */
+    loanDeduction: number;
+    /** grossPay − bpjsDeduction − loanDeduction */
     netPay: number;
+    /** Kasbon untuk potongan dan saldo akhir minggu; kosong untuk karyawan bulanan. */
+    loans: readonly WeeklyLoanLine[];
     /** Satu entri per tanggal minggu gajian: hadir/izin/alpa beserta nominalnya. */
     days: WeeklyPayrollDay[];
     records: PayrollRecord[];
@@ -229,7 +237,7 @@ function toDayRecord(
     };
 }
 
-/** Batas minggu gajian dan data pendukung (izin, penerima premi) untuk karyawan yang diminta. */
+/** Batas minggu gajian dan data pendukung (izin, premi, kasbon) untuk karyawan yang diminta. */
 async function loadWeek(
     db: PrismaClient,
     dateInWeek: Date,
@@ -437,6 +445,10 @@ export const PayrollService = {
         // Premi hadir, pembulatan, dan BPJS mengikuti aturan tenant. Aturan bawaan =
         // hitungan lama: BPJS penuh di minggu yang memuat akhir bulan, hanya untuk
         // DAILY/PIECE; MONTHLY lewat slip bulanan.
+        const loans =
+            employee.payType === 'MONTHLY'
+                ? []
+                : (sources.loansByEmployee.get(employee.id) ?? []);
         const settlement = settleWeeklyPay({
             policy: context.policy,
             payType: employee.payType,
@@ -445,6 +457,7 @@ export const PayrollService = {
             bonusRecipient: sources.bonusByEmployee.get(employee.id) ?? null,
             isBpjsParticipant: employee.bpjsParticipant,
             monthlyBpjsDeduction: toNum(employee.bpjsEmployeeDeduction),
+            loanDeduction: totalDeducted(loans),
             weekStart,
             weekEnd,
         });
@@ -477,7 +490,9 @@ export const PayrollService = {
             roundingAdjustment: settlement.roundingAdjustment,
             bpjsDeduction: settlement.bpjsDeduction,
             isBpjsWeek: settlement.isBpjsWeek,
+            loanDeduction: settlement.loanDeduction,
             netPay: settlement.netPay,
+            loans,
             days,
             records,
             pieceLines,

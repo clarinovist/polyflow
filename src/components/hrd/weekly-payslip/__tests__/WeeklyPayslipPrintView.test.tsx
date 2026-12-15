@@ -41,6 +41,9 @@ function slip(overrides: Partial<WeeklyPayslipView> = {}): WeeklyPayslipView {
         total: 314000,
         roundedTotal: 314000,
         bpjsDeduction: 0,
+        loanDeduction: 0,
+        loanBalance: null,
+        isLoanDeductionPending: false,
         netPay: 314000,
         ...overrides,
     };
@@ -224,5 +227,61 @@ describe('WeeklyPayslipPrintView', () => {
             (screen.getByRole('button', { name: 'Cetak' }) as HTMLButtonElement)
                 .disabled,
         ).toBe(true);
+    });
+
+    it('prints the kasbon deduction between BPJS and take-home pay, with the balance left', () => {
+        render(
+            <WeeklyPayslipPrintView
+                slips={[
+                    slip({
+                        loanDeduction: 100000,
+                        netPay: 214000,
+                        loanBalance: 400000,
+                    }),
+                ]}
+                isRoundingOn={false}
+                backHref="/hrd/payroll"
+            />,
+        );
+
+        const text = screen.getByRole('article').textContent ?? '';
+        expect(text).toMatch(
+            /Pot\. BPJS.*Pot\. Kas Bon100\.000.*Gaji yang diterimaRp 214\.000.*Sisa kas bon400\.000/,
+        );
+        expect(screen.queryByText(/belum dicatat/)).toBeNull();
+    });
+
+    it('prints a dash and no balance without a kasbon', () => {
+        render(
+            <WeeklyPayslipPrintView
+                slips={[slip()]}
+                isRoundingOn={false}
+                backHref="/hrd/payroll"
+            />,
+        );
+
+        const text = screen.getByRole('article').textContent ?? '';
+        expect(text).toContain('Pot. Kas Bon–');
+        expect(text).not.toContain('Sisa kas bon');
+    });
+
+    it('names employees whose kasbon is not recorded yet, outside the printed area', () => {
+        render(
+            <WeeklyPayslipPrintView
+                slips={[
+                    slip({
+                        employeeName: 'Fiktif Kasbon',
+                        loanBalance: 500000,
+                        isLoanDeductionPending: true,
+                    }),
+                ]}
+                isRoundingOn={false}
+                backHref="/hrd/payroll"
+            />,
+        );
+
+        const notice = screen.getByRole('status');
+        expect(notice.textContent).toContain('Fiktif Kasbon');
+        expect(notice.className).toContain('weekly-slip-toolbar');
     });
 });

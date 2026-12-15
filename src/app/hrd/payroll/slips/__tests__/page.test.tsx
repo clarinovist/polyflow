@@ -43,6 +43,8 @@ function payroll(overrides: Record<string, unknown> = {}) {
         attendanceBonusStatus: 'EARNED',
         grossPay: 314000,
         roundingAdjustment: 0,
+        loanDeduction: 0,
+        loans: [],
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 314000,

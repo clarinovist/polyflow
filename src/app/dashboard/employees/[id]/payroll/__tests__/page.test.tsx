@@ -31,6 +31,8 @@ function weekly(overrides: Record<string, unknown> = {}) {
         attendanceBonusStatus: 'DISABLED',
         grossPay: 264000,
         roundingAdjustment: 0,
+        loanDeduction: 0,
+        loans: [],
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 264000,

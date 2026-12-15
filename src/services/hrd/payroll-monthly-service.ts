@@ -217,7 +217,7 @@ export const EmployeeLoanService = {
         if (data.repaymentType === 'INSTALLMENT') {
             if (!data.installmentAmount || data.installmentAmount <= 0) {
                 throw new BusinessRuleError(
-                    'Cicilan per bulan wajib diisi untuk tipe INSTALLMENT',
+                    'Cicilan per gajian wajib diisi untuk tipe INSTALLMENT',
                 );
             }
             if (data.installmentAmount > data.principalAmount) {

@@ -596,7 +596,8 @@ A robust foundation for industrial financial management:
 
 - Create loan with INSTALLMENT or FULL_NEXT_MONTH repayment
 - Active loan check (only 1 ACTIVE per employee)
-- Auto-deduction during finalize
+- Auto-deduction during finalize (monthly payslips)
+- Weekly payroll: HRD records the deduction per loan per pay week at `/hrd/payroll` (suggested from the instalment, never automatic). It reduces the loan balance, net pay, and is printed on the weekly slip; saving 0 cancels it
 - Loan status: ACTIVE → PAID_OFF → (optionally) DEFAULTED
 - Un-finalize reverses payments and restores balance
 

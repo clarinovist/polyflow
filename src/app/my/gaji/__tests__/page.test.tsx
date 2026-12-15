@@ -35,6 +35,7 @@ function weekly(overrides: Record<string, unknown> = {}) {
         attendanceBonusStatus: 'DISABLED',
         grossPay: 264000,
         roundingAdjustment: 0,
+        loanDeduction: 0,
         bpjsDeduction: 0,
         netPay: 264000,
         ...overrides,
@@ -105,5 +106,25 @@ describe('MyGajiPage weekly estimate', () => {
         expect(
             screen.getByText('Premi hadir: Hangus karena telat'),
         ).toBeTruthy();
+    });
+
+    it('shows the kasbon deduction and lists only active loans', async () => {
+        vi.mocked(getMyLoansAndBpjs).mockResolvedValue({
+            success: true,
+            data: {
+                loans: [
+                    { id: 'l-1', loanNumber: 'KSB-1', remaining: 400000, status: 'ACTIVE', type: 'INSTALLMENT' },
+                    { id: 'l-2', loanNumber: 'KSB-2', remaining: 0, status: 'PAID_OFF', type: 'INSTALLMENT' },
+                ],
+                bpjs: { participant: false, deduction: 0 },
+            },
+        } as never);
+        await renderPage(weekly({ loanDeduction: 100000, netPay: 164000 }));
+
+        expect(
+            screen.getByText(/Potongan kasbon minggu ini/).textContent,
+        ).toContain('100.000');
+        expect(screen.getByText(/KSB-1/).textContent).toContain('Cicilan');
+        expect(screen.queryByText(/KSB-2/)).toBeNull();
     });
 });

@@ -144,9 +144,6 @@ export const getMyLoansAndBpjs = withTenant(async function getMyLoansAndBpjs() {
                 where: { employeeId: session.employeeId },
                 orderBy: { createdAt: 'desc' },
                 take: 20,
-                include: {
-                    payments: { select: { amount: true, paidAt: true } },
-                },
             }),
             db.employee.findUnique({
                 where: { id: session.employeeId },

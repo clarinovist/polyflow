@@ -46,6 +46,7 @@ function settle(overrides: Partial<WeeklySettlementInput> = {}) {
         bonusRecipient: null,
         isBpjsParticipant: false,
         monthlyBpjsDeduction: 0,
+        loanDeduction: 0,
         ...MID_MONTH,
         ...overrides,
     });
@@ -58,6 +59,7 @@ describe('settleWeeklyPay', () => {
             attendanceBonusStatus: 'DISABLED',
             grossPay: 264000,
             roundingAdjustment: 0,
+            loanDeduction: 0,
             bpjsDeduction: 0,
             isBpjsWeek: false,
             netPay: 264000,
@@ -89,6 +91,7 @@ describe('settleWeeklyPay', () => {
             attendanceBonusStatus: 'EARNED',
             grossPay: 314000,
             roundingAdjustment: 0,
+            loanDeduction: 0,
             netPay: 314000,
         });
     });
@@ -163,6 +166,7 @@ describe('settleWeeklyPay', () => {
             attendanceBonusStatus: 'NOT_RECIPIENT',
             grossPay: 264200,
             roundingAdjustment: 0,
+            loanDeduction: 0,
             bpjsDeduction: 0,
             netPay: 264200,
         });
@@ -187,5 +191,31 @@ describe('settleWeeklyPay', () => {
 
     it('is not thrown off by floating point noise', () => {
         expect(settle({ workEarnings: 0.1 + 0.2 }).netPay).toBe(0.3);
+    });
+
+    it('subtracts the recorded kasbon like the HRD sample slip', () => {
+        expect(
+            settle({ workEarnings: 314000, loanDeduction: 100000 }),
+        ).toMatchObject({
+            grossPay: 314000,
+            loanDeduction: 100000,
+            netPay: 214000,
+        });
+    });
+
+    it('shows a deduction larger than the pay instead of hiding it', () => {
+        expect(
+            settle({ workEarnings: 50000, loanDeduction: 80000 }).netPay,
+        ).toBe(-30000);
+    });
+
+    it('leaves monthly employees to their monthly payslip', () => {
+        expect(
+            settle({
+                payType: 'MONTHLY',
+                workEarnings: 0,
+                loanDeduction: 100000,
+            }),
+        ).toMatchObject({ loanDeduction: 0, netPay: 0 });
     });
 });

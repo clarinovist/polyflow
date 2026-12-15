@@ -72,6 +72,7 @@ type WeeklyPayroll = {
     roundingAdjustment: number;
     bpjsDeduction: number;
     isBpjsWeek: boolean;
+    loanDeduction: number;
     netPay: number;
     records: PayrollRecord[];
     pieceLines: PieceLine[];
@@ -310,6 +311,16 @@ export function Employee360PayrollWeeklyTab({
                                 </div>
                                 <div className="text-lg font-bold text-rose-700 dark:text-rose-400">
                                     -{formatIdr(payroll.bpjsDeduction)}
+                                </div>
+                            </div>
+                        )}
+                        {payroll.loanDeduction > 0 && (
+                            <div className="bg-rose-500/5 p-3 rounded-lg border border-rose-500/10">
+                                <div className="text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-400">
+                                    Kasbon
+                                </div>
+                                <div className="text-lg font-bold text-rose-700 dark:text-rose-400">
+                                    -{formatIdr(payroll.loanDeduction)}
                                 </div>
                             </div>
                         )}

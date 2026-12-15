@@ -101,6 +101,7 @@ describe('payroll export access', () => {
                     grossPay: 100,
                     attendanceBonus: 0,
                     roundingAdjustment: 0,
+                    loanDeduction: 0,
                     bpjsDeduction: 150,
                     netPay: -50,
                     isBpjsWeek: true,
@@ -113,7 +114,7 @@ describe('payroll export access', () => {
         expect(row).toContain(',-50,');
     });
 
-    it('appends premi hadir and pembulatan, and reports the same Bruto as the screen', async () => {
+    it('appends premi hadir, pembulatan and kasbon, and reports the same Bruto as the screen', async () => {
         mocks.auth.mockResolvedValue(sessionFor('HRD'));
         mocks.weekly.mockImplementation(
             weekOf([
@@ -133,7 +134,8 @@ describe('payroll export access', () => {
                     attendanceBonus: 50000,
                     roundingAdjustment: 800,
                     bpjsDeduction: 37500,
-                    netPay: 277500,
+                    loanDeduction: 100000,
+                    netPay: 177500,
                     isBpjsWeek: true,
                 },
             ]),
@@ -142,10 +144,10 @@ describe('payroll export access', () => {
         const [header, row] = (await (await call('?date=2026-07-15')).text()).split('\n');
 
         expect(header).toBe(
-            'Kode,Nama,Basis,Hadir,Jam,Kg dibayar,Kg exception,Daily,OT,Piece,Bruto,BPJS,Netto,Minggu BPJS,Premi Hadir,Pembulatan',
+            'Kode,Nama,Basis,Hadir,Jam,Kg dibayar,Kg exception,Daily,OT,Piece,Bruto,BPJS,Netto,Minggu BPJS,Premi Hadir,Pembulatan,Kasbon',
         );
-        // Bruto 315000 = Daily 264200 + Premi Hadir 50000 + Pembulatan 800; Netto = Bruto − BPJS.
-        expect(row).toBe('E1,Budi,Harian,3,24,0,0,264200,0,0,315000,37500,277500,Ya,50000,800');
+        // Bruto 315000 = Daily 264200 + Premi Hadir 50000 + Pembulatan 800; Netto = Bruto − BPJS − Kasbon.
+        expect(row).toBe('E1,Budi,Harian,3,24,0,0,264200,0,0,315000,37500,177500,Ya,50000,800,100000');
     });
 });
 

@@ -55,6 +55,8 @@ function payroll(overrides: Partial<WeeklyPayroll> = {}): WeeklyPayroll {
         attendanceBonusStatus: 'EARNED',
         grossPay: 314000,
         roundingAdjustment: 0,
+        loanDeduction: 0,
+        loans: [],
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 314000,
@@ -250,5 +252,51 @@ describe('hasWeeklyPayslip / buildWeeklyPayslips', () => {
         ]);
 
         expect(slips.map((s) => s.employeeId)).toEqual(['emp-1', 'emp-3']);
+    });
+});
+
+describe('kasbon on the weekly payslip', () => {
+    const loan = {
+        loanId: 'loan-1',
+        loanNumber: 'KSB-1',
+        status: 'ACTIVE' as const,
+        installmentAmount: 100000,
+        deducted: 100000,
+        paidElsewhere: 0,
+        suggested: 0,
+        remainingBalance: 300000,
+        balanceAfterWeek: 400000,
+    };
+
+    it('carries the deduction and the balance at the end of that week', () => {
+        expect(
+            buildWeeklyPayslip(
+                payroll({ loanDeduction: 100000, loans: [loan] }),
+            ),
+        ).toMatchObject({
+            loanDeduction: 100000,
+            loanBalance: 400000,
+            isLoanDeductionPending: false,
+        });
+    });
+
+    it('flags an instalment that has not been recorded', () => {
+        expect(
+            buildWeeklyPayslip(
+                payroll({ loans: [{ ...loan, deducted: 0, suggested: 100000 }] }),
+            ),
+        ).toMatchObject({ loanDeduction: 0, isLoanDeductionPending: true });
+    });
+
+    it('has no balance line without a kasbon', () => {
+        expect(buildWeeklyPayslip(payroll()).loanBalance).toBeNull();
+    });
+
+    it('still prints a slip when a deduction cancels out the pay', () => {
+        expect(
+            hasWeeklyPayslip(
+                payroll({ netPay: 0, loanDeduction: 100000, days: [] }),
+            ),
+        ).toBe(true);
     });
 });

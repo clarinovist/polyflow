@@ -4503,16 +4503,19 @@ model EmployeeLoan {
 }
 
 model EmployeeLoanPayment {
-  id        String   @id @default(uuid())
-  loanId    String
-  payslipId String?
-  amount    Decimal  @db.Decimal(12, 2)
-  date      DateTime @default(now())
-  notes     String?
+  id               String    @id @default(uuid())
+  loanId           String
+  payslipId        String?
+  /// Hari pertama minggu gajian bila dipotong lewat gaji mingguan; null untuk pembayaran manual dan slip bulanan.
+  payrollWeekStart DateTime? @db.Date
+  amount           Decimal   @db.Decimal(12, 2)
+  date             DateTime  @default(now())
+  notes            String?
 
   loan    EmployeeLoan @relation(fields: [loanId], references: [id], onDelete: Cascade)
   payslip Payslip?     @relation(fields: [payslipId], references: [id])
 
+  @@unique([loanId, payrollWeekStart])
   @@index([loanId])
   @@index([payslipId])
 }

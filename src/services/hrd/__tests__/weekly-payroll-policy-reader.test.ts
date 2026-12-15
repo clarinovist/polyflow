@@ -21,6 +21,7 @@ const db = {
     employee: { findMany: vi.fn() },
     appSetting: { findMany: vi.fn(), findUnique: vi.fn() },
     leaveRequest: { findMany: vi.fn() },
+    employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
 };
 const client = db as never;
@@ -48,6 +49,7 @@ beforeEach(() => {
     db.appSetting.findMany.mockResolvedValue([]);
     db.appSetting.findUnique.mockResolvedValue(null);
     db.leaveRequest.findMany.mockResolvedValue([]);
+    db.employeeLoan.findMany.mockResolvedValue([]);
     db.employeeAttendanceBonus.findMany.mockResolvedValue([]);
 });
 

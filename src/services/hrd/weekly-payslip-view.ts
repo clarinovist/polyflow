@@ -77,7 +77,12 @@ export interface WeeklyPayslipView {
     /** Total setelah pembulatan. */
     roundedTotal: number;
     bpjsDeduction: number;
+    loanDeduction: number;
     netPay: number;
+    /** Sisa kasbon di akhir minggu ini; null bila tidak punya kasbon. */
+    loanBalance: number | null;
+    /** Ada kasbon aktif yang belum dipotong atau dibayar minggu ini. */
+    isLoanDeductionPending: boolean;
 }
 
 function leaveLabel(
@@ -143,7 +148,20 @@ export function buildWeeklyPayslip(payroll: WeeklyPayroll): WeeklyPayslipView {
         total: round2(payroll.totalEarnings + payroll.attendanceBonus),
         roundedTotal: payroll.grossPay,
         bpjsDeduction: payroll.bpjsDeduction,
+        loanDeduction: payroll.loanDeduction,
         netPay: payroll.netPay,
+        loanBalance:
+            payroll.loans.length === 0
+                ? null
+                : round2(
+                      payroll.loans.reduce(
+                          (total, loan) => total + loan.balanceAfterWeek,
+                          0,
+                      ),
+                  ),
+        isLoanDeductionPending: payroll.loans.some(
+            (loan) => loan.suggested > 0,
+        ),
     };
 }
 
@@ -152,6 +170,7 @@ export function hasWeeklyPayslip(payroll: WeeklyPayroll): boolean {
     if (payroll.payType === 'MONTHLY') return false;
     return (
         payroll.netPay !== 0 ||
+        payroll.loanDeduction !== 0 ||
         payroll.days.some((day) => SLIP_ROW_STATUSES.includes(day.status))
     );
 }

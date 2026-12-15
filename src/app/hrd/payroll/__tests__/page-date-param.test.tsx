@@ -5,6 +5,13 @@ import { DEFAULT_WEEKLY_PAYROLL_POLICY } from '@/services/hrd/weekly-payroll-pol
 
 const mocks = vi.hoisted(() => ({ getAllWeeklyPayroll: vi.fn() }));
 
+vi.mock('@/actions/hrd/weekly-loan-deductions', () => ({
+    getWeeklyLoanDeductionAccess: vi.fn(),
+    recordWeeklyLoanDeductions: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({
+    useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('@/actions/hrd/payroll', () => ({
     getAllWeeklyPayroll: mocks.getAllWeeklyPayroll,
 }));

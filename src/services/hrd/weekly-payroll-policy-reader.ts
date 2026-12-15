@@ -9,6 +9,8 @@ import { logger } from '@/lib/config/logger';
 import { getLateGraceMinutes } from './attendance-location';
 import type { ApprovedLeaveInput } from './payroll-attendance-basis';
 import { wibDateFrom } from './shift-window';
+import type { WeeklyLoanLine } from './weekly-loan-deduction';
+import { loadWeeklyLoans } from './weekly-loan-deduction-reader';
 import {
     WEEKLY_PAYROLL_POLICY_KEY,
     parseWeeklyPayrollPolicyDetailed,
@@ -27,12 +29,15 @@ export interface WeeklyPayrollSources {
     leavesByEmployee: ReadonlyMap<string, readonly ApprovedLeaveInput[]>;
     /** Penerima premi hadir; kosong selama premi hadir tidak aktif. */
     bonusByEmployee: ReadonlyMap<string, { amount: number | null }>;
+    /** Kasbon untuk potongan dan saldo akhir minggu. */
+    loansByEmployee: ReadonlyMap<string, readonly WeeklyLoanLine[]>;
 }
 
 export const EMPTY_WEEKLY_PAYROLL_SOURCES: WeeklyPayrollSources = Object.freeze(
     {
         leavesByEmployee: new Map<string, readonly ApprovedLeaveInput[]>(),
         bonusByEmployee: new Map<string, { amount: number | null }>(),
+        loansByEmployee: new Map<string, readonly WeeklyLoanLine[]>(),
     },
 );
 
@@ -126,7 +131,7 @@ function groupLeavesByEmployee(
 }
 
 /**
- * Paling banyak dua query berapa pun jumlah karyawan: izin yang disetujui, dan
+ * Jumlah query tetap berapa pun jumlah karyawan: izin yang disetujui, kasbon, dan
  * penerima premi hadir (hanya bila premi hadir aktif).
  */
 export async function loadWeeklyPayrollSources(
@@ -139,7 +144,7 @@ export async function loadWeeklyPayrollSources(
     if (employeeIds.length === 0) return EMPTY_WEEKLY_PAYROLL_SOURCES;
     const ids = [...employeeIds];
 
-    const [leaves, recipients] = await Promise.all([
+    const [leaves, recipients, loansByEmployee] = await Promise.all([
         db.leaveRequest.findMany({
             where: {
                 employeeId: { in: ids },
@@ -160,6 +165,7 @@ export async function loadWeeklyPayrollSources(
                   select: { employeeId: true, amount: true },
               })
             : [],
+        loadWeeklyLoans(db, ids, { weekStart, weekEnd }),
     ]);
 
     return {
@@ -170,6 +176,7 @@ export async function loadWeeklyPayrollSources(
                 { amount: toNullableAmount(row.amount) },
             ]),
         ),
+        loansByEmployee,
     };
 }
 

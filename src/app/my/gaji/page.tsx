@@ -61,6 +61,9 @@ export default async function MyGajiPage({
     const weekly: WeeklyData | null = weeklyRes.data ?? null;
     const payslips: PayslipRow[] = payslipsRes.data ?? [];
     const finance: FinanceData | null = financeRes.data ?? null;
+    const activeLoans = (finance?.loans ?? []).filter(
+        (loan) => loan.status === 'ACTIVE',
+    );
     const bonusNote = weekly
         ? describeAttendanceBonusShortfall(weekly.attendanceBonusStatus)
         : null;
@@ -172,6 +175,12 @@ export default async function MyGajiPage({
                                 {fmtIdr(weekly.bpjsDeduction)}
                             </div>
                         )}
+                        {weekly.loanDeduction > 0 && (
+                            <div className="text-xs text-kiosk-stop-ink">
+                                Potongan kasbon minggu ini: -
+                                {fmtIdr(weekly.loanDeduction)}
+                            </div>
+                        )}
                         <div className="flex justify-between items-center rounded-xl bg-kiosk-go-soft p-3 text-kiosk-go-ink">
                             <div className="text-xs">Bersih Estimasi</div>
                             <div className="font-mono font-black text-lg tabular-nums">
@@ -203,14 +212,17 @@ export default async function MyGajiPage({
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="text-xs space-y-1">
-                        {finance?.loans?.length ? (
-                            finance.loans.map((l) => (
+                        {activeLoans.length > 0 ? (
+                            activeLoans.map((l) => (
                                 <div
                                     key={l.id}
                                     className="flex justify-between border-b py-1.5 last:border-0"
                                 >
                                     <span>
-                                        {l.loanNumber} • {l.type} • {l.status}
+                                        {l.loanNumber} •{' '}
+                                        {l.type === 'INSTALLMENT'
+                                            ? 'Cicilan'
+                                            : 'Lunas bulan depan'}
                                     </span>
                                     <span className="font-mono font-bold tabular-nums">
                                         {fmtIdr(l.remaining)} sisa

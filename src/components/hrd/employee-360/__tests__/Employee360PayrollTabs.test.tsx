@@ -110,6 +110,7 @@ function weekly(overrides: Record<string, unknown>) {
         totalEarnings: 100,
         attendanceBonus: 0,
         roundingAdjustment: 0,
+        loanDeduction: 0,
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 100,

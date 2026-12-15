@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Download, Printer } from 'lucide-react';
 import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
+import { getWeeklyLoanDeductionAccess } from '@/actions/hrd/weekly-loan-deductions';
 import { UrlWeekPicker } from '@/components/common/url-week-picker';
 import { weekLabel } from '@/components/hrd/attendance/attendance-format';
 import {
@@ -8,6 +9,8 @@ import {
     IncompleteDaysSummaryNotice,
 } from '@/components/hrd/IncompleteDaysNotice';
 import { formatIdr, formatSignedIdr } from '@/components/hrd/payslipFormat';
+import { toLoanDeductionEntries } from '@/components/hrd/weekly-loans/loan-deduction-draft';
+import { WeeklyLoanDeductions } from '@/components/hrd/weekly-loans/WeeklyLoanDeductions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -29,7 +32,7 @@ import { hasWeeklyPayslip } from '@/services/hrd/weekly-payslip-view';
 
 const RULES_HREF = '/hrd/payroll/rules';
 const SLIPS_HREF = '/hrd/payroll/slips';
-/** Kolom tetap; premi hadir dan pembulatan ditambahkan bila aturannya dipakai. */
+/** Kolom tetap; premi hadir, pembulatan, dan kasbon ditambahkan bila dipakai. */
 const BASE_COLUMN_COUNT = 14;
 
 const qtyFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
@@ -53,6 +56,7 @@ function payTypeLabel(payType: WeeklyPayroll['payType']): string {
 interface ColumnFlags {
     hasBonus: boolean;
     hasRounding: boolean;
+    hasLoan: boolean;
 }
 
 function BonusCell({ row }: { row: WeeklyPayroll }) {
@@ -83,6 +87,22 @@ function BpjsCell({
         <span className="text-muted-foreground">—</span>
     ) : (
         <span className="text-muted-foreground text-xs">{offWeekLabel}</span>
+    );
+}
+
+function LoanCell({ row }: { row: WeeklyPayroll }) {
+    if (row.loanDeduction > 0) {
+        return (
+            <span className="text-red-600">
+                -{formatIdr(row.loanDeduction)}
+            </span>
+        );
+    }
+    const isPending = row.loans.some((loan) => loan.suggested > 0);
+    return (
+        <span className="text-muted-foreground text-xs">
+            {isPending ? 'belum dicatat' : '—'}
+        </span>
     );
 }
 
@@ -152,6 +172,11 @@ function PayrollRow({
             <td className="p-3 text-right">
                 <BpjsCell row={row} offWeekLabel={offWeekLabel} />
             </td>
+            {flags.hasLoan && (
+                <td className="p-3 text-right">
+                    <LoanCell row={row} />
+                </td>
+            )}
             <td className="p-3 text-right font-semibold">
                 {formatIdr(row.netPay)}
             </td>
@@ -181,6 +206,7 @@ function TotalsRow({
 }) {
     const kgUnpaid = sumOf(rows, (r) => r.totalKgUnpaid);
     const bpjs = sumOf(rows, (r) => r.bpjsDeduction);
+    const loans = sumOf(rows, (r) => r.loanDeduction);
     return (
         <tr className="border-t-2 bg-muted/30 font-semibold">
             <td className="p-3" colSpan={3}>
@@ -227,6 +253,11 @@ function TotalsRow({
             <td className="p-3 text-right text-red-600">
                 {bpjs > 0 ? '-' + formatIdr(bpjs) : '—'}
             </td>
+            {flags.hasLoan && (
+                <td className="p-3 text-right text-red-600">
+                    {loans > 0 ? '-' + formatIdr(loans) : '—'}
+                </td>
+            )}
             <td className="p-3 text-right">
                 {formatIdr(sumOf(rows, (r) => r.netPay))}
             </td>
@@ -276,14 +307,21 @@ export default async function PayrollPage({
     const weekEnd = week ? new Date(week.weekEnd) : endOfWeek(baseDate);
     const weekDate = weekStart.toISOString().slice(0, 10);
 
+    const loanEntries = toLoanDeductionEntries(rows);
+    const loanAccessRes =
+        loanEntries.length > 0 ? await getWeeklyLoanDeductionAccess() : null;
+    const loanAccess = loanAccessRes?.success ? loanAccessRes.data : null;
+
     const flags: ColumnFlags = {
         hasBonus: policy?.attendanceBonus.enabled === true,
         hasRounding: policy !== null && policy.rounding.unit !== 0,
+        hasLoan: loanEntries.length > 0,
     };
     const columnCount =
         BASE_COLUMN_COUNT +
         (flags.hasBonus ? 1 : 0) +
-        (flags.hasRounding ? 1 : 0);
+        (flags.hasRounding ? 1 : 0) +
+        (flags.hasLoan ? 1 : 0);
     const bpjsRule = policy ? `${describeBpjsTiming(policy.bpjs.timing)}.` : '';
     const offWeekLabel =
         policy?.bpjs.timing === 'EVERY_WEEK'
@@ -359,6 +397,24 @@ export default async function PayrollPage({
                 employeeCount={incompleteEmployeeCount}
             />
 
+            {loanEntries.length > 0 && (
+                <WeeklyLoanDeductions
+                    // Muat ulang isian setelah disimpan atau saat pindah minggu.
+                    key={JSON.stringify([
+                        weekDate,
+                        loanEntries.map(({ line }) => [
+                            line.loanId,
+                            line.deducted,
+                            line.remainingBalance,
+                        ]),
+                    ])}
+                    weekStart={weekDate}
+                    entries={loanEntries}
+                    canEdit={loanAccess?.canEdit === true && weekStart <= today}
+                    inactiveLoanCount={loanAccess?.inactiveLoanCount ?? 0}
+                />
+            )}
+
             <Card className="bg-background/40 backdrop-blur-xl border-white/10 shadow-xl border-0 overflow-hidden">
                 <CardHeader>
                     <CardTitle className="text-base">
@@ -398,6 +454,11 @@ export default async function PayrollPage({
                                     )}
                                     <th className="p-3 text-right">Bruto</th>
                                     <th className="p-3 text-right">BPJS</th>
+                                    {flags.hasLoan && (
+                                        <th className="p-3 text-right">
+                                            Kasbon
+                                        </th>
+                                    )}
                                     <th className="p-3 text-right">Netto</th>
                                     <th className="p-3 text-right">Slip</th>
                                 </tr>

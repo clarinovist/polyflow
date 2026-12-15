@@ -4,11 +4,19 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PayrollPage from '../page';
 import { getAllWeeklyPayroll } from '@/actions/hrd/payroll';
+import { getWeeklyLoanDeductionAccess } from '@/actions/hrd/weekly-loan-deductions';
 import {
     DEFAULT_WEEKLY_PAYROLL_POLICY,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 
+vi.mock('@/actions/hrd/weekly-loan-deductions', () => ({
+    getWeeklyLoanDeductionAccess: vi.fn(),
+    recordWeeklyLoanDeductions: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({
+    useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock('@/actions/hrd/payroll', () => ({
     getAllWeeklyPayroll: vi.fn(),
 }));
@@ -49,6 +57,8 @@ function row(overrides: Record<string, unknown> = {}) {
         attendanceBonusStatus: 'DISABLED',
         grossPay: 120000,
         roundingAdjustment: 0,
+        loanDeduction: 0,
+        loans: [],
         bpjsDeduction: 0,
         isBpjsWeek: false,
         netPay: 120000,
@@ -273,5 +283,66 @@ describe('PayrollPage weekly rules', () => {
                 .closest('a')
                 ?.getAttribute('href'),
         ).toBe('/hrd/payroll/rules');
+    });
+});
+
+describe('PayrollPage kasbon', () => {
+    const loan = (overrides: Record<string, unknown> = {}) => ({
+        loanId: 'loan-1',
+        loanNumber: 'KSB-1',
+        status: 'ACTIVE',
+        installmentAmount: 50000,
+        deducted: 0,
+        paidElsewhere: 0,
+        suggested: 50000,
+        remainingBalance: 200000,
+        balanceAfterWeek: 200000,
+        ...overrides,
+    });
+    const allowEdit = (canEdit: boolean) =>
+        vi.mocked(getWeeklyLoanDeductionAccess).mockResolvedValue({
+            success: true,
+            data: { canEdit, inactiveLoanCount: 1 },
+        } as never);
+
+    beforeEach(() => vi.resetAllMocks());
+
+    it('keeps the page as it was when nobody has a kasbon', async () => {
+        await renderPage([row()]);
+
+        expect(screen.queryByText('Potongan kasbon minggu ini')).toBeNull();
+        expect(screen.queryByRole('columnheader', { name: 'Kasbon' })).toBeNull();
+        expect(getWeeklyLoanDeductionAccess).not.toHaveBeenCalled();
+    });
+
+    it('shows the recorded deduction per row and in the total', async () => {
+        allowEdit(true);
+        await renderPage([
+            row({
+                loanDeduction: 50000,
+                netPay: 70000,
+                loans: [loan({ deducted: 50000, suggested: 0 })],
+            }),
+            row({
+                employeeId: 'e-2',
+                employeeCode: 'EMP-2',
+                loans: [loan({ loanId: 'loan-2' })],
+            }),
+        ]);
+
+        expect(rowOf('EMP-1').textContent).toMatch(/-Rp\s50\.000/);
+        expect(rowOf('EMP-2').textContent).toContain('belum dicatat');
+        expect(
+            screen.getByText(/^Total \(2 karyawan\)/).closest('tr')!.textContent,
+        ).toMatch(/-Rp\s50\.000.*Rp\s190\.000/);
+        expect(screen.getByText(/1 kasbon aktif milik karyawan nonaktif/)).toBeTruthy();
+    });
+
+    it('is read-only for users who may not record deductions', async () => {
+        allowEdit(false);
+        await renderPage([row({ loans: [loan()] })]);
+
+        expect(screen.getByText('Potongan kasbon minggu ini')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Simpan potongan' })).toBeNull();
     });
 });

@@ -16,6 +16,7 @@ const mockDb = {
     productionExecution: { findMany: vi.fn() },
     appSetting: { findMany: vi.fn() },
     leaveRequest: { findMany: vi.fn() },
+    employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
 };
 const db = mockDb as never;
@@ -117,6 +118,7 @@ beforeEach(() => {
     mockDb.productionExecution.findMany.mockResolvedValue([]);
     mockDb.appSetting.findMany.mockResolvedValue([]);
     mockDb.leaveRequest.findMany.mockResolvedValue([]);
+    mockDb.employeeLoan.findMany.mockResolvedValue([]);
     mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([]);
 });
 
@@ -647,5 +649,57 @@ describe('PayrollService.getAllWeeklyPayrollByDate', () => {
         expect(week.weekStart.toISOString()).toBe('2026-07-13T00:00:00.000Z');
         expect(week.policy).toEqual(DEFAULT_WEEKLY_PAYROLL_POLICY);
         expect(mockDb.leaveRequest.findMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('PayrollService by date — kasbon', () => {
+    const loanRow = (payments: unknown[] = []) => ({
+        id: 'loan-1',
+        employeeId: 'emp-1',
+        loanNumber: 'KSB-1',
+        status: 'ACTIVE',
+        repaymentType: 'INSTALLMENT',
+        date: utc('2026-06-01'),
+        installmentAmount: dec(50_000),
+        remainingBalance: dec(200_000),
+        payments,
+    });
+    const recorded = {
+        amount: dec(50_000),
+        date: utc('2026-07-18'),
+        payrollWeekStart: WEEK_START,
+    };
+
+    it('only suggests the instalment until HRD records it', async () => {
+        const before = await byDate();
+        mockDb.employeeLoan.findMany.mockResolvedValue([loanRow()]);
+
+        const result = await byDate();
+
+        expect(result.netPay).toBe(before.netPay);
+        expect(result.loanDeduction).toBe(0);
+        expect(result.loans).toEqual([
+            expect.objectContaining({ loanId: 'loan-1', suggested: 50_000 }),
+        ]);
+    });
+
+    it('takes the recorded deduction out of net pay, not gross pay', async () => {
+        const before = await byDate();
+        mockDb.employeeLoan.findMany.mockResolvedValue([loanRow([recorded])]);
+
+        const result = await byDate();
+
+        expect(result.grossPay).toBe(before.grossPay);
+        expect(result.loanDeduction).toBe(50_000);
+        expect(result.netPay).toBe(before.netPay - 50_000);
+    });
+
+    it('leaves monthly employees out of the weekly deduction', async () => {
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'MONTHLY' }),
+        );
+        mockDb.employeeLoan.findMany.mockResolvedValue([loanRow([recorded])]);
+
+        expect(await byDate()).toMatchObject({ loanDeduction: 0, loans: [] });
     });
 });

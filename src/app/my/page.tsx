@@ -61,6 +61,9 @@ export default async function MyHomePage() {
     const prods: ProdRow[] = prodRes.data ?? [];
     const atts: AttRow[] = attRes.data ?? [];
     const finance: FinanceData | null = loanRes.data ?? null;
+    const activeLoans = (finance?.loans ?? []).filter(
+        (loan) => loan.status === 'ACTIVE',
+    );
 
     const todayStr = new Date().toLocaleDateString('id-ID', {
         weekday: 'long',
@@ -244,9 +247,9 @@ export default async function MyHomePage() {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            {finance.loans?.length ? (
+                            {activeLoans.length > 0 ? (
                                 <div className="space-y-1">
-                                    {finance.loans.slice(0, 2).map((l) => (
+                                    {activeLoans.slice(0, 2).map((l) => (
                                         <div
                                             key={l.id}
                                             className="flex justify-between text-xs"
