@@ -18,6 +18,7 @@ function emp(overrides: Partial<EmployeeRecord> = {}): EmployeeRecord {
     employmentStatus: 'PERMANENT',
     dailyRate: 120000,
     monthlySalary: null,
+    joinDate: null,
     probationEndDate: null,
     contractEndDate: null,
     ...overrides,

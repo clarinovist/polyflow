@@ -75,3 +75,43 @@ describe('Employee360Header urgency', () => {
         expect(screen.queryByText(/Lewat|Habis|H-/)).toBeNull();
     });
 });
+
+describe('Employee360Header lama kerja', () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-15T03:00:00Z'));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('menampilkan tanggal masuk beserta lama kerja', () => {
+        render(
+            <Employee360Header
+                employee={employee({
+                    joinDate: new Date('2024-01-12T00:00:00Z'),
+                })}
+            />,
+        );
+        expect(screen.getByText(/Masuk 12 Jan 2024/)).toBeTruthy();
+        expect(screen.getByText('Lama kerja: 2 tahun 11 bulan')).toBeTruthy();
+    });
+
+    it('menyebut tanggal masuk yang belum diisi', () => {
+        render(<Employee360Header employee={employee({ joinDate: null })} />);
+        expect(
+            screen.getByText('Lama kerja: tanggal masuk belum diisi'),
+        ).toBeTruthy();
+    });
+
+    it('tidak menghitung lama kerja karyawan nonaktif', () => {
+        render(
+            <Employee360Header
+                employee={employee({
+                    status: 'INACTIVE',
+                    joinDate: new Date('2024-01-12T00:00:00Z'),
+                })}
+            />,
+        );
+        expect(screen.getByText(/Masuk 12 Jan 2024/)).toBeTruthy();
+        expect(screen.queryByText(/Lama kerja/)).toBeNull();
+    });
+});

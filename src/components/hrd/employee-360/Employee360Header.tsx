@@ -12,9 +12,11 @@ import {
     Phone,
     AlertTriangle,
     Shield,
+    Timer,
 } from 'lucide-react';
 import type { Employee } from '@prisma/client';
 import { urgencyBadge as directoryUrgencyBadge } from '@/lib/hrd/employee-directory-helpers';
+import { describeTenure, type TenureSource } from '@/lib/hrd/employee-tenure';
 
 const PAY_TYPE_LABELS: Record<string, string> = {
     DAILY: 'Harian',
@@ -43,13 +45,26 @@ const MARITAL_LABELS: Record<string, string> = {
     WIDOWED: 'Janda/Duda',
 };
 
-function fmt(d: Date | string | null | undefined): string {
-    if (!d) return '-';
-    return new Intl.DateTimeFormat('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-    }).format(new Date(d));
+/** Tanggal masuk dan lama kerja; karyawan yang sudah keluar hanya menampilkan tanggal masuk. */
+function TenureBadges({ employee }: { employee: TenureSource }) {
+    const { joinedOn, duration } = describeTenure(employee);
+    const tenureText = joinedOn ? duration : 'tanggal masuk belum diisi';
+    return (
+        <>
+            {joinedOn && (
+                <Badge variant="secondary" className="text-[10px] gap-1">
+                    <CalendarDays className="h-3 w-3" />
+                    Masuk {joinedOn}
+                </Badge>
+            )}
+            {tenureText && (
+                <Badge variant="secondary" className="text-[10px] gap-1">
+                    <Timer className="h-3 w-3" />
+                    {`Lama kerja: ${tenureText}`}
+                </Badge>
+            )}
+        </>
+    );
 }
 
 const URGENCY_KIND_LABELS: Record<string, string> = {
@@ -182,12 +197,13 @@ export function Employee360Header({ employee }: Props) {
 
             {/* Quick stats row */}
             <div className="flex gap-2 flex-wrap">
-                {emp.joinDate && (
-                    <Badge variant="secondary" className="text-[10px] gap-1">
-                        <CalendarDays className="h-3 w-3" />
-                        Masuk {fmt(emp.joinDate)}
-                    </Badge>
-                )}
+                <TenureBadges
+                    employee={{
+                        status: emp.status,
+                        employmentStatus: emp.employmentStatus,
+                        joinDate: emp.joinDate,
+                    }}
+                />
                 {emp.gender && (
                     <Badge variant="secondary" className="text-[10px] gap-1">
                         <User className="h-3 w-3" />

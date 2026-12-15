@@ -28,6 +28,7 @@ import {
     urgencyBadge,
     type EmployeeRecord,
 } from '@/lib/hrd/employee-directory-helpers';
+import { describeTenure } from '@/lib/hrd/employee-tenure';
 import {
     payTypeLabels,
     employmentStatusLabels,
@@ -48,6 +49,27 @@ const PAY_TYPE_COLORS: Record<string, string> = {
     PIECE: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20',
     MONTHLY: 'bg-primary/10 text-primary border-primary/20',
 };
+
+const COLUMN_COUNT = 9;
+
+function TenureCell({ employee }: { employee: EmployeeRecord }) {
+    const { joinedOn, duration } = describeTenure(employee);
+    if (!joinedOn) {
+        return (
+            <span className="text-xs text-muted-foreground">
+                Tanggal masuk belum diisi
+            </span>
+        );
+    }
+    return (
+        <>
+            <div>{duration ?? '—'}</div>
+            <div className="text-xs text-muted-foreground">
+                {duration ? 'sejak' : 'masuk'} {joinedOn}
+            </div>
+        </>
+    );
+}
 
 export function EmployeesDirectory({
     employees,
@@ -176,6 +198,9 @@ export function EmployeesDirectory({
                                 Kepegawaian
                             </TableHead>
                             <TableHead className="font-semibold text-muted-foreground">
+                                Lama Kerja
+                            </TableHead>
+                            <TableHead className="font-semibold text-muted-foreground">
                                 Gaji Ringkas
                             </TableHead>
                             <TableHead className="font-semibold text-muted-foreground text-right">
@@ -187,7 +212,7 @@ export function EmployeesDirectory({
                         {filtered.length === 0 ? (
                             <TableRow>
                                 <TableCell
-                                    colSpan={8}
+                                    colSpan={COLUMN_COUNT}
                                     className="h-32 text-center text-muted-foreground"
                                 >
                                     {hasFilters
@@ -276,6 +301,9 @@ export function EmployeesDirectory({
                                                     </Badge>
                                                 )}
                                             </div>
+                                        </TableCell>
+                                        <TableCell className="text-sm tabular-nums">
+                                            <TenureCell employee={emp} />
                                         </TableCell>
                                         <TableCell className="text-sm tabular-nums">
                                             {salarySummaryText(emp)}

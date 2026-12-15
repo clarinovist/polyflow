@@ -12,6 +12,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import Link from 'next/link';
 import { Wallet, Factory, Calendar, AlertTriangle } from 'lucide-react';
+import { describeTenure } from '@/lib/hrd/employee-tenure';
 import { formatQuantity } from '@/lib/utils/utils';
 import { MyLogoutButton } from '@/components/employee/MyNav';
 
@@ -67,6 +68,7 @@ export default async function MyHomePage() {
         month: 'long',
     });
 
+    const tenure = empFull ? describeTenure(empFull) : null;
     const totalKgWeek = weekly?.totalKgPaid ?? 0;
     const hadirBulanIni = atts.filter((r) => r.status === 'PRESENT').length;
 
@@ -80,6 +82,11 @@ export default async function MyHomePage() {
                 <div className="mt-1 text-xs text-muted-foreground">
                     Performa &amp; gaji kamu update real-time dari kiosk.
                 </div>
+                {tenure?.duration && (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                        {`Lama kerja: ${tenure.duration} (sejak ${tenure.joinedOn})`}
+                    </div>
+                )}
                 {weekly && (
                     <div className="mt-4 grid grid-cols-2 gap-3">
                         <div className="rounded-xl bg-muted/50 p-3">

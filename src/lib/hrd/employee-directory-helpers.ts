@@ -18,6 +18,7 @@ export interface EmployeeRecord {
     employmentStatus: string;
     dailyRate: number | { toNumber(): number };
     monthlySalary: number | { toNumber(): number } | null;
+    joinDate: Date | string | null;
     probationEndDate: Date | string | null;
     contractEndDate: Date | string | null;
 }

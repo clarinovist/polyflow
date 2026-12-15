@@ -57,6 +57,7 @@ export async function EmployeesPageContent({
             status: e.status as string,
             payType: e.payType as string,
             employmentStatus: e.employmentStatus as string,
+            joinDate: e.joinDate as Date | string | null,
             probationEndDate: e.probationEndDate as Date | string | null,
             contractEndDate: e.contractEndDate as Date | string | null,
             dailyRate:
