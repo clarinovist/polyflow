@@ -399,6 +399,7 @@ const DEFAULT_PERMISSIONS: Record<Role, string[]> = {
         '/hrd/loans',
         '/hrd/leave',
         '/hrd/overtime',
+        '/hrd/shifts',
         '/hrd/disciplinary',
     ],
     MARKETING: [

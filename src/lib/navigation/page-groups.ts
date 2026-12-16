@@ -134,6 +134,7 @@ export const PAGE_GROUPS: readonly PageGroup[] = [
             { href: '/hrd/attendance', label: 'Rekap Kehadiran' },
             { href: '/hrd/leave', label: 'Cuti & Izin' },
             { href: '/hrd/overtime', label: 'Lembur' },
+            { href: '/hrd/shifts', label: 'Jam Shift' },
         ],
     },
     {

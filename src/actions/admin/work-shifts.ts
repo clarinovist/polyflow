@@ -6,6 +6,13 @@ import { WorkShiftStatus } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
 
+/** Halaman yang menampilkan daftar shift kerja (Produksi dan HRD). */
+const SHIFT_PAGE_PATHS = ['/production/shifts', '/hrd/shifts'] as const;
+
+function revalidateShiftPages() {
+    for (const path of SHIFT_PAGE_PATHS) revalidatePath(path);
+}
+
 export const getWorkShifts = withTenant(async function getWorkShifts() {
     try {
         const shifts = await db.workShift.findMany({
@@ -40,7 +47,7 @@ export const createWorkShift = withTenant(async function createWorkShift(data: {
                 plannedHours: data.plannedHours ?? undefined,
             },
         });
-        revalidatePath('/dashboard/settings/shifts');
+        revalidateShiftPages();
         return { success: true, data: shift };
     } catch (error) {
         logger.error('Failed to create work shift', {
@@ -72,7 +79,7 @@ export const updateWorkShift = withTenant(async function updateWorkShift(
                 plannedHours: data.plannedHours ?? undefined,
             },
         });
-        revalidatePath('/dashboard/settings/shifts');
+        revalidateShiftPages();
         return { success: true, data: shift };
     } catch (error) {
         logger.error('Failed to update work shift', {
@@ -93,7 +100,7 @@ export const deleteWorkShift = withTenant(async function deleteWorkShift(
         await db.workShift.delete({
             where: { id },
         });
-        revalidatePath('/dashboard/settings/shifts');
+        revalidateShiftPages();
         return { success: true };
     } catch (error) {
         logger.error('Failed to delete work shift', {
