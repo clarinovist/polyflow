@@ -117,7 +117,10 @@ describe('forward-only cost period UI',()=>{
 
         m.activate.mockRejectedValueOnce(new Error('lost'));
         fireEvent.click(submit);
-        const retryBtn=await screen.findByRole('button',{name:'Ulangi aktivasi yang sama'});
+        const retryBtn=await screen.findByRole('button',{name:'Ulangi aktivasi yang sama'}) as HTMLButtonElement;
+        // The retry label renders inside the transition, while the button is
+        // still disabled; a click before it is enabled is silently ignored.
+        await waitFor(()=>expect(retryBtn.disabled).toBe(false));
         fireEvent.click(retryBtn);
         await screen.findByText(/Batas biaya sudah tercatat/);
         expect(m.activate).toHaveBeenCalledWith({
