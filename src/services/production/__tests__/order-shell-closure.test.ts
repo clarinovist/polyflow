@@ -1,7 +1,14 @@
+vi.mock('@/services/hrd/piece-day-recompute', () => ({
+  lockPieceDays: vi.fn(async () => undefined),
+  recomputePieceDays: vi.fn(async () => undefined),
+  openShellPieceDayRefs: vi.fn(async () => []),
+}));
+
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { closeOpenShellsForOrder, AUTO_CLOSE_NOTE, resolveShellEndTime } from '../order-shell-closure';
 import { buildPieceSnapshotForOperator } from '@/services/hrd/piece-rate-helpers';
 import { SHELL_CLOSE_SETTING_KEY } from '@/services/settings/shell-close-setting-service';
+import { lockPieceDays, recomputePieceDays } from '@/services/hrd/piece-day-recompute';
 
 vi.mock('@/services/hrd/piece-rate-helpers', () => ({
     buildPieceSnapshotForOperator: vi.fn(async () => ({ pieceRateSnapshot: null, pieceEarnings: null, pieceMachineType: null })),
@@ -186,5 +193,26 @@ describe('resolveShellEndTime', () => {
         const end = await resolveShellEndTime(tx as never, shell(), true);
 
         expect(end).toEqual(start);
+    });
+});
+
+describe('closeOpenShellsForOrder piece-day locks', () => {
+    it('locks the operator-days of the shells before it writes them', async () => {
+        const tx = fakeTx();
+
+        await closeOpenShellsForOrder(tx as never, 'po-1');
+
+        expect(lockPieceDays).toHaveBeenCalledWith(tx, [expect.objectContaining({ id: 'shell-1', operatorId: 'op-1' })]);
+        expect(vi.mocked(lockPieceDays).mock.invocationCallOrder[0]).toBeLessThan(
+            tx.productionExecution.updateMany.mock.invocationCallOrder[0],
+        );
+    });
+
+    it('recomputes the operator-day of each shell it closed', async () => {
+        const tx = fakeTx();
+
+        await closeOpenShellsForOrder(tx as never, 'po-1');
+
+        expect(recomputePieceDays).toHaveBeenCalledWith(tx, [expect.objectContaining({ id: 'shell-1' })]);
     });
 });

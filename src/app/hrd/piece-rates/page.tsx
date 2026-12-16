@@ -31,6 +31,17 @@ export default async function PieceRatesPage() {
                         aktif tetap tercatat, tetapi tidak dibayar dan muncul
                         sebagai kg tidak dibayar di Gaji Mingguan.
                     </p>
+                    <p className="text-xs text-muted-foreground mt-2">
+                        Bertingkat: isi batas kg dan tarif di atas batas
+                        bersama. Dalam satu hari kerja operator, kg sampai batas
+                        dibayar tarif per kg, kelebihannya dibayar tarif di atas
+                        batas. Tepat di batas memakai tarif bawah. Contoh: batas
+                        300 kg, tarif Rp 100, tarif di atas batas Rp 150; 330 kg
+                        dibayar 300 x 100 + 30 x 150 = Rp 34.500. Kosongkan
+                        keduanya untuk tarif flat. Berlaku untuk hasil yang
+                        dicatat, diubah, atau dibatalkan setelah tarif disimpan;
+                        hasil lama belum dihitung ulang.
+                    </p>
                 </CardContent>
             </Card>
         </div>

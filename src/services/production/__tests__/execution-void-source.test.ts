@@ -1,6 +1,11 @@
+vi.mock('@/services/hrd/piece-day-recompute', () => ({
+  lockPieceDays: vi.fn(async () => undefined),
+  recomputePieceDays: vi.fn(async () => undefined),
+}));
 import { describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import { voidProductionExecutionInTransaction } from '../execution-void-helper';
+import { lockPieceDays, recomputePieceDays } from '@/services/hrd/piece-day-recompute';
 import { reverseProductionMovementJournal } from '@/services/accounting/production-movement-reversal';
 import { reversePackagedExecution } from '../packaging-reversal-service';
 import { logActivity } from '@/lib/tools/audit';
@@ -284,4 +289,30 @@ describe('SPK actualEndDate maintenance on execution void', () => {
         });
         expect(vi.mocked(logActivity).mock.calls[0][0]).not.toHaveProperty('changes');
     });
+});
+
+it('locks and recomputes the operator-day of the voided execution', async () => {
+    vi.clearAllMocks();
+    const at = new Date('2026-12-10T01:00:00Z');
+    const execution = { id: 'execution', productionOrderId: 'wo', operatorId: 'op-1', quantityProduced: 10, createdAt: at,
+        startTime: at, endTime: at, status: 'COMPLETED', productionOrder: { id: 'wo' } };
+    const base = { productionOrderId: 'wo', quantity: new Prisma.Decimal(10), cost: new Prisma.Decimal(5), reference: 'Original' };
+    const issue = { ...base, id: 'issue', type: 'OUT', productVariantId: 'raw', fromLocationId: 'raw-stock' };
+    const output = { ...base, id: 'output', type: 'IN', productVariantId: 'finished', toLocationId: 'output-stock' };
+    const db = {
+        $queryRaw: vi.fn().mockResolvedValue([{ quantity: '10' }]),
+        auditLog: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn().mockResolvedValue(null) },
+        productionExecution: { findUnique: vi.fn().mockResolvedValue(execution), findMany: vi.fn().mockResolvedValue([]),
+            count: vi.fn().mockResolvedValue(0), update: vi.fn() },
+        productionOrder: { findUniqueOrThrow: vi.fn().mockResolvedValue({ actualQuantity: 10, plannedQuantity: 10 }), update: vi.fn() },
+        stockMovement: { findMany: vi.fn().mockResolvedValue([issue, output]), findFirst: vi.fn().mockResolvedValue(null),
+            create: vi.fn(async ({ data }) => ({ ...data, id: `undo-${data.reversalOfId}` })) },
+        materialIssue: { updateMany: vi.fn() }, scrapRecord: { deleteMany: vi.fn() }, stockReservation: { updateMany: vi.fn() },
+    };
+    await voidProductionExecutionInTransaction(db as unknown as Prisma.TransactionClient, 'execution');
+    expect(lockPieceDays).toHaveBeenCalledWith(db, [execution]);
+    expect(vi.mocked(lockPieceDays).mock.invocationCallOrder[0]).toBeLessThan(
+        db.productionExecution.update.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(recomputePieceDays).toHaveBeenCalledWith(db, [execution]);
 });

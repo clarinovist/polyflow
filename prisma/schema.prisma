@@ -364,12 +364,17 @@ enum OvertimeRequestSource {
 }
 
 model ProcessPieceRate {
-  id          String      @id @default(uuid())
-  machineType MachineType @unique
-  ratePerKg   Decimal     @db.Decimal(12, 2)
-  status      String      @default("ACTIVE") // ACTIVE | INACTIVE
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id              String      @id @default(uuid())
+  machineType     MachineType @unique
+  /// Tarif bawah: kg s.d. batas (atau tarif flat bila tanpa batas).
+  ratePerKg       Decimal     @db.Decimal(12, 2)
+  /// Bertingkat hanya bila tierThresholdKg dan upperRatePerKg keduanya > 0; kosong = flat.
+  tierThresholdKg Decimal?    @db.Decimal(12, 2)
+  /// Tarif untuk kelebihan kg di atas batas, per operator per hari kerja.
+  upperRatePerKg  Decimal?    @db.Decimal(12, 2)
+  status          String      @default("ACTIVE") // ACTIVE | INACTIVE
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 }
 
 model ProductionShift {

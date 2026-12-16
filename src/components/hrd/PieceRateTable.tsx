@@ -12,7 +12,19 @@ type RateRow = {
     machineType: MachineType;
     ratePerKg: number;
     status: string;
+    tierThresholdKg: number | null;
+    upperRatePerKg: number | null;
 };
+
+/** Semua kolom disimpan sebagai teks supaya mengosongkan kolom tidak langsung jadi 0. */
+type RateDraft = { rate: string; threshold: string; upper: string };
+type DraftField = keyof RateDraft;
+type TierRates = {
+    tierThresholdKg: number | null;
+    upperRatePerKg: number | null;
+};
+
+const EMPTY_DRAFT: RateDraft = { rate: '', threshold: '', upper: '' };
 
 const MACHINE_TYPE_LABEL: Record<MachineType, string> = {
     MIXER: 'Mixer',
@@ -26,7 +38,18 @@ function machineLabel(type: MachineType): string {
     return MACHINE_TYPE_LABEL[type] ?? type;
 }
 
-/** Draf input sebagai teks supaya mengosongkan kolom tidak langsung jadi 0. */
+function optionalText(value: number | null): string {
+    return value == null ? '' : String(value);
+}
+
+function toDraft(row: RateRow): RateDraft {
+    return {
+        rate: String(row.ratePerKg),
+        threshold: optionalText(row.tierThresholdKg),
+        upper: optionalText(row.upperRatePerKg),
+    };
+}
+
 function parseRate(draft: string): number | null {
     const value = Number(draft.trim().replace(',', '.'));
     return draft.trim() !== '' && Number.isFinite(value) && value >= 0
@@ -34,20 +57,48 @@ function parseRate(draft: string): number | null {
         : null;
 }
 
+/** Kedua kolom kosong = tarif flat. Kedua kolom angka > 0 = bertingkat. Selain itu tidak valid. */
+function parseTier(draft: RateDraft): TierRates | null {
+    if (draft.threshold.trim() === '' && draft.upper.trim() === '') {
+        return { tierThresholdKg: null, upperRatePerKg: null };
+    }
+    const threshold = parseRate(draft.threshold);
+    const upper = parseRate(draft.upper);
+    if (!threshold || !upper) return null;
+    return { tierThresholdKg: threshold, upperRatePerKg: upper };
+}
+
 export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
     const [rows, setRows] = useState(initialRows);
-    const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-        Object.fromEntries(
-            initialRows.map((r) => [r.machineType, String(r.ratePerKg)]),
-        ),
+    const [drafts, setDrafts] = useState<Record<string, RateDraft>>(() =>
+        Object.fromEntries(initialRows.map((r) => [r.machineType, toDraft(r)])),
     );
     const [savingType, setSavingType] = useState<MachineType | null>(null);
     const [, startTransition] = useTransition();
 
+    const updateDraft = (
+        type: MachineType,
+        field: DraftField,
+        value: string,
+    ) => {
+        setDrafts((prev) => ({
+            ...prev,
+            [type]: { ...(prev[type] ?? EMPTY_DRAFT), [field]: value },
+        }));
+    };
+
     const save = (row: RateRow) => {
-        const ratePerKg = parseRate(drafts[row.machineType] ?? '');
+        const draft = drafts[row.machineType] ?? EMPTY_DRAFT;
+        const ratePerKg = parseRate(draft.rate);
         if (ratePerKg === null) {
             toast.error('Isi tarif dengan angka 0 atau lebih');
+            return;
+        }
+        const tier = parseTier(draft);
+        if (!tier) {
+            toast.error(
+                'Batas kg dan tarif di atas batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
+            );
             return;
         }
         setSavingType(row.machineType);
@@ -57,6 +108,7 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                     machineType: row.machineType,
                     ratePerKg,
                     status: ratePerKg > 0 ? 'ACTIVE' : 'INACTIVE',
+                    ...tier,
                 });
                 if (res.success) {
                     if (res.data) {
@@ -88,6 +140,10 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                     <tr className="text-left">
                         <th className="p-3 font-medium">Jenis mesin</th>
                         <th className="p-3 font-medium">Tarif per kg (Rp)</th>
+                        <th className="p-3 font-medium">Batas kg per hari</th>
+                        <th className="p-3 font-medium">
+                            Tarif di atas batas (Rp/kg)
+                        </th>
                         <th className="p-3 font-medium">Status</th>
                         <th className="p-3 font-medium w-28">
                             <span className="sr-only">Aksi</span>
@@ -97,6 +153,7 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                 <tbody>
                     {rows.map((row) => {
                         const label = machineLabel(row.machineType);
+                        const draft = drafts[row.machineType] ?? EMPTY_DRAFT;
                         const isActive =
                             row.status === 'ACTIVE' && row.ratePerKg > 0;
                         const isSaving = savingType === row.machineType;
@@ -110,13 +167,49 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                                         min={0}
                                         step="any"
                                         aria-label={`Tarif per kg ${label}`}
-                                        value={drafts[row.machineType] ?? ''}
+                                        value={draft.rate}
                                         onChange={(e) =>
-                                            setDrafts((prev) => ({
-                                                ...prev,
-                                                [row.machineType]:
-                                                    e.target.value,
-                                            }))
+                                            updateDraft(
+                                                row.machineType,
+                                                'rate',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="max-w-[180px]"
+                                    />
+                                </td>
+                                <td className="p-3">
+                                    <Input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min={0}
+                                        step="any"
+                                        aria-label={`Batas kg ${label}`}
+                                        value={draft.threshold}
+                                        onChange={(e) =>
+                                            updateDraft(
+                                                row.machineType,
+                                                'threshold',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="max-w-[140px]"
+                                    />
+                                </td>
+                                <td className="p-3">
+                                    <Input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min={0}
+                                        step="any"
+                                        aria-label={`Tarif di atas batas ${label}`}
+                                        value={draft.upper}
+                                        onChange={(e) =>
+                                            updateDraft(
+                                                row.machineType,
+                                                'upper',
+                                                e.target.value,
+                                            )
                                         }
                                         className="max-w-[180px]"
                                     />

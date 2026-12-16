@@ -1,3 +1,9 @@
+vi.mock('@/services/hrd/piece-day-recompute', () => ({
+  lockPieceDays: vi.fn(async () => undefined),
+  recomputePieceDays: vi.fn(async () => undefined),
+  openShellPieceDayRefs: vi.fn(async () => []),
+}));
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/core/prisma', () => {

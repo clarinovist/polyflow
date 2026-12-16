@@ -31,6 +31,11 @@ import { resolveProductionOutputUnit } from './execution-unit-conversion';
 import { resolveShiftAwareLogTimes } from '@/lib/production/execution-business-date';
 import { executionScrapTotal } from '@/lib/production/execution-scrap';
 import { buildPieceSnapshotForOperator } from '@/services/hrd/piece-rate-helpers';
+import {
+    lockPieceDays,
+    openShellPieceDayRefs,
+    recomputePieceDays,
+} from '@/services/hrd/piece-day-recompute';
 import { RUNNING_EXECUTION_WHERE } from '@/lib/production/execution-running';
 import {
     assertRoutedOrderCanStart,
@@ -483,29 +488,39 @@ export class ProductionExecutionService {
                         machineId,
                     );
                 }
-                return await tx.productionExecution.update({
+                const handoverRef = {
+                    operatorId: operatorId ?? existing.operatorId,
+                    startTime: existing.startTime,
+                };
+                await lockPieceDays(tx, [existing, handoverRef]);
+                const handedOver = await tx.productionExecution.update({
                     where: { id: existing.id },
                     data: {
-                        operatorId: operatorId ?? existing.operatorId,
+                        operatorId: handoverRef.operatorId,
                         shiftId: shiftId ?? existing.shiftId,
                         machineId: machineId ?? existing.machineId,
                     },
                 });
+                await recomputePieceDays(tx, [existing, handedOver]);
+                return handedOver;
             }
 
+            const startTime = new Date();
+            await lockPieceDays(tx, [{ operatorId, startTime }]);
             const execution = await tx.productionExecution.create({
                 data: {
                     productionOrderId,
                     machineId,
                     operatorId,
                     shiftId,
-                    startTime: new Date(),
+                    startTime,
                     endTime: null as unknown as Date,
                     quantityProduced: 0,
                     scrapQuantity: 0,
                     status: 'COMPLETED',
                 },
             });
+            await recomputePieceDays(tx, [execution]);
 
             const order = await tx.productionOrder.findUnique({
                 where: { id: productionOrderId },
@@ -598,6 +613,12 @@ export class ProductionExecutionService {
                 scrapDaunQty: Number(scrapDaunQty),
             });
 
+            await lockPieceDays(tx, [
+                existingExecution,
+                ...(data.completed
+                    ? await openShellPieceDayRefs(tx, productionOrderId)
+                    : []),
+            ]);
             finalExecution = await tx.productionExecution.update({
                 where: { id: executionId },
                 data: {
@@ -629,6 +650,7 @@ export class ProductionExecutionService {
                 where: { id: executionId },
                 data: pieceSnap,
             });
+            await recomputePieceDays(tx, [finalExecution]);
 
             // Handle completion status separately (needs order update with status)
             if (data.completed) {
@@ -875,17 +897,6 @@ export class ProductionExecutionService {
                 scrapDaunQty: Number(scrapDaunQty),
             });
 
-            // Keep shell in sync only after all fail-closed validation.
-            if (
-                operatorId !== runningExecution.operatorId ||
-                shiftId !== runningExecution.shiftId
-            ) {
-                await tx.productionExecution.update({
-                    where: { id: executionId },
-                    data: { operatorId, shiftId },
-                });
-            }
-
             // 3. CREATE a new completed execution (not update the running one!)
             // Shift-aware business time: entri otomatis setelah tengah malam yang
             // masih dalam jangkauan shift di-backdate ke mulai shift (laporan Ika
@@ -903,6 +914,24 @@ export class ProductionExecutionService {
                 shiftStart: shiftForLog?.startTime ?? null,
                 shiftEnd: shiftForLog?.endTime ?? null,
             });
+
+            await lockPieceDays(tx, [
+                runningExecution,
+                { operatorId, startTime: runningExecution.startTime },
+                { operatorId, startTime: logTimes.startTime },
+            ]);
+
+            // Keep shell in sync only after all fail-closed validation.
+            if (
+                operatorId !== runningExecution.operatorId ||
+                shiftId !== runningExecution.shiftId
+            ) {
+                await tx.productionExecution.update({
+                    where: { id: executionId },
+                    data: { operatorId, shiftId },
+                });
+            }
+
             const pieceSnap = await buildPieceSnapshotForOperator(tx, {
                 operatorId,
                 machineId: runningExecution.machineId,
@@ -937,6 +966,11 @@ export class ProductionExecutionService {
                             : undefined,
                 },
             });
+            await recomputePieceDays(tx, [
+                runningExecution,
+                { operatorId, startTime: runningExecution.startTime },
+                newExecution,
+            ]);
 
             // 4. Process output and backflush
             await processOutputAndBackflush({
@@ -1204,9 +1238,11 @@ export class ProductionExecutionService {
             executionData.pieceEarnings = pieceSnap.pieceEarnings;
             executionData.pieceMachineType = pieceSnap.pieceMachineType;
 
+            await lockPieceDays(tx, [{ operatorId, startTime: logTimes.startTime }]);
             const execution = await tx.productionExecution.create({
                 data: { ...executionData, clientRequestId, requestHash },
             });
+            await recomputePieceDays(tx, [execution]);
 
             await processOutputAndBackflush({
                 tx,

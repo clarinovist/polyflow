@@ -1,5 +1,12 @@
+vi.mock('@/services/hrd/piece-day-recompute', () => ({
+  lockPieceDays: vi.fn(async () => undefined),
+  recomputePieceDays: vi.fn(async () => undefined),
+  openShellPieceDayRefs: vi.fn(async () => []),
+}));
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
+import { lockPieceDays, recomputePieceDays } from '@/services/hrd/piece-day-recompute';
 
 vi.mock('@/lib/core/prisma', () => {
     const mockTx = {
@@ -708,6 +715,13 @@ describe('ProductionExecutionService.stopExecution', () => {
             completed: false,
             operatorId: 'op-1',
         } as never);
+
+        expect(lockPieceDays).toHaveBeenCalledWith(tx, [
+            expect.objectContaining({ id: 'exec-1', operatorId: 'op-1' }),
+        ]);
+        expect(recomputePieceDays).toHaveBeenCalledWith(tx, [
+            expect.objectContaining({ id: 'exec-1' }),
+        ]);
 
         expect(tx.productionExecution.update).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -1909,5 +1923,125 @@ describe('kiosk "SPK selesai" completes the SPK like the admin button', () => {
         await stop();
 
         expect(logActivity).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'UPDATE_PRODUCTION_ORDER_STATUS' }));
+    });
+});
+
+describe('ProductionExecutionService piece-day locks on start and handover', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(tx.$queryRaw).mockResolvedValue([] as never);
+        vi.mocked(tx.productionExecution.findFirst).mockResolvedValue(null);
+        vi.mocked(tx.productionExecution.create).mockResolvedValue({ id: 'exec-new' } as never);
+        vi.mocked(tx.productionOrder.update).mockResolvedValue({ id: 'po-1' } as never);
+        vi.mocked(tx.productionOrder.findUnique).mockResolvedValue({
+            id: 'po-1',
+            status: 'RELEASED',
+            productionRunId: null,
+        } as never);
+    });
+
+    it('locks the operator-day before a new run is created and recomputes it after', async () => {
+        await ProductionExecutionService.startExecution({
+            productionOrderId: 'po-1',
+            machineId: null,
+            operatorId: 'op-1',
+            shiftId: null,
+        } as never);
+
+        expect(lockPieceDays).toHaveBeenCalledWith(tx, [
+            { operatorId: 'op-1', startTime: expect.any(Date) },
+        ]);
+        expect(vi.mocked(lockPieceDays).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(tx.productionExecution.create).mock.invocationCallOrder[0],
+        );
+        expect(recomputePieceDays).toHaveBeenCalledWith(tx, [{ id: 'exec-new' }]);
+    });
+
+    it('locks old and new operator-days on handover and recomputes both after the update', async () => {
+        const startTime = new Date('2026-12-10T01:00:00Z');
+        const existing = {
+            id: 'exec-run',
+            productionOrderId: 'po-1',
+            operatorId: 'op-old',
+            shiftId: null,
+            machineId: null,
+            startTime,
+            endTime: null,
+            status: 'COMPLETED',
+        };
+        const handedOver = { ...existing, operatorId: 'op-new' };
+        vi.mocked(tx.productionExecution.findFirst).mockResolvedValueOnce(existing as never);
+        vi.mocked(tx.productionExecution.update).mockResolvedValueOnce(handedOver as never);
+
+        await ProductionExecutionService.startExecution({
+            productionOrderId: 'po-1',
+            machineId: null,
+            operatorId: 'op-new',
+            shiftId: null,
+        } as never);
+
+        expect(lockPieceDays).toHaveBeenCalledWith(tx, [
+            existing,
+            { operatorId: 'op-new', startTime },
+        ]);
+        expect(recomputePieceDays).toHaveBeenCalledWith(tx, [existing, handedOver]);
+    });
+});
+
+describe('ProductionExecutionService piece-day locks on operator change while logging', () => {
+    const shellExecution = {
+        id: 'exec-shell',
+        productionOrderId: 'po-1',
+        machineId: 'machine-1',
+        operatorId: 'op-shell',
+        shiftId: 'shift-1',
+        startTime: new Date('2026-12-10T01:00:00Z'),
+        enteredQuantity: null,
+        enteredUnit: null,
+        notes: null,
+    };
+    const fullOrder = {
+        id: 'po-1',
+        orderNumber: 'WO-001',
+        actualQuantity: 100,
+        plannedQuantity: 200,
+        isMaklon: false,
+        locationId: 'loc-1',
+        bom: { productVariantId: 'pv-1', items: [], outputQuantity: 1 },
+        plannedMaterials: [],
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(tx.productionExecution.findUniqueOrThrow).mockResolvedValue(shellExecution as never);
+        vi.mocked(tx.productionShift.findFirst).mockResolvedValue(null);
+        vi.mocked(tx.productionOrder.update).mockResolvedValue(fullOrder as never);
+        vi.mocked(tx.productionOrder.findUnique).mockResolvedValue({
+            id: 'po-1',
+            productionRunId: null,
+        } as never);
+    });
+
+    it('locks the shell and the new operator-days before writing, then recomputes them', async () => {
+        vi.mocked(tx.productionExecution.create).mockResolvedValueOnce({ id: 'exec-a' } as never);
+
+        await ProductionExecutionService.logRunningOutput({
+            executionId: 'exec-shell',
+            quantityProduced: 55,
+            scrapQuantity: 0,
+            scrapProngkolQty: 0,
+            scrapDaunQty: 0,
+            notes: '',
+            shiftId: undefined,
+            operatorId: 'op-abrar',
+            userId: 'user-1',
+        });
+
+        const lockedOperators = vi.mocked(lockPieceDays).mock.calls[0][1].map((ref) => ref.operatorId);
+        expect(lockedOperators).toEqual(['op-shell', 'op-abrar', 'op-abrar']);
+        expect(vi.mocked(lockPieceDays).mock.invocationCallOrder[0]).toBeLessThan(
+            vi.mocked(tx.productionExecution.update).mock.invocationCallOrder[0],
+        );
+        expect(vi.mocked(recomputePieceDays).mock.calls[0][1]).toContainEqual({ id: 'exec-a' });
     });
 });

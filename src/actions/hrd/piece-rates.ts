@@ -13,21 +13,54 @@ const ALL_MACHINE_TYPES = Object.values(MachineType);
 
 type RateStatus = 'ACTIVE' | 'INACTIVE';
 
+type TierFields = {
+    tierThresholdKg: number | null;
+    upperRatePerKg: number | null;
+};
+
+type RateWrite = TierFields & {
+    machineType: MachineType;
+    ratePerKg: number;
+    status: RateStatus;
+};
+
+function toNullableNumber(value: unknown): number | null {
+    return value == null ? null : Number(value);
+}
+
+/** Batas dan tarif atas: keduanya kosong (tarif flat), atau keduanya > 0 (bertingkat). */
+function resolveTierFields(input: Partial<TierFields>): TierFields {
+    const threshold = input.tierThresholdKg ?? null;
+    const upper = input.upperRatePerKg ?? null;
+    if (threshold === null && upper === null) {
+        return { tierThresholdKg: null, upperRatePerKg: null };
+    }
+    if (threshold !== null && upper !== null && threshold > 0 && upper > 0) {
+        return { tierThresholdKg: threshold, upperRatePerKg: upper };
+    }
+    throw new BusinessRuleError(
+        'Batas kg dan tarif di atas batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
+    );
+}
+
 /** Upsert tarif + audit (rate lama -> baru) dalam satu transaksi. */
-async function upsertRateWithAudit(
-    userId: string,
-    machineType: MachineType,
-    ratePerKg: number,
-    status: RateStatus,
-) {
+async function upsertRateWithAudit(userId: string, write: RateWrite) {
+    const { machineType, ratePerKg, status, tierThresholdKg, upperRatePerKg } =
+        write;
     return prisma.$transaction(async (tx) => {
         const before = await tx.processPieceRate.findUnique({
             where: { machineType },
         });
         const saved = await tx.processPieceRate.upsert({
             where: { machineType },
-            create: { machineType, ratePerKg, status },
-            update: { ratePerKg, status },
+            create: {
+                machineType,
+                ratePerKg,
+                status,
+                tierThresholdKg,
+                upperRatePerKg,
+            },
+            update: { ratePerKg, status, tierThresholdKg, upperRatePerKg },
         });
         const oldRate = before ? Number(before.ratePerKg) : null;
         await logActivity({
@@ -40,6 +73,14 @@ async function upsertRateWithAudit(
                 machineType,
                 ratePerKg: { from: oldRate, to: ratePerKg },
                 status: { from: before?.status ?? null, to: status },
+                tierThresholdKg: {
+                    from: toNullableNumber(before?.tierThresholdKg),
+                    to: tierThresholdKg,
+                },
+                upperRatePerKg: {
+                    from: toNullableNumber(before?.upperRatePerKg),
+                    to: upperRatePerKg,
+                },
             },
             tx,
         });
@@ -62,6 +103,8 @@ export const listProcessPieceRates = withTenant(
                     machineType,
                     ratePerKg: row ? Number(row.ratePerKg) : 0,
                     status: row?.status ?? 'INACTIVE',
+                    tierThresholdKg: toNullableNumber(row?.tierThresholdKg),
+                    upperRatePerKg: toNullableNumber(row?.upperRatePerKg),
                 };
             });
         });
@@ -73,6 +116,8 @@ export const upsertProcessPieceRate = withTenant(
         machineType: MachineType;
         ratePerKg: number;
         status?: RateStatus;
+        tierThresholdKg?: number | null;
+        upperRatePerKg?: number | null;
     }) {
         return safeAction(async () => {
             const session = await requireHrdApprover();
@@ -86,18 +131,20 @@ export const upsertProcessPieceRate = withTenant(
                 const status =
                     input.status ??
                     (input.ratePerKg > 0 ? 'ACTIVE' : 'INACTIVE');
-                const row = await upsertRateWithAudit(
-                    session.user.id,
-                    input.machineType,
-                    input.ratePerKg,
+                const row = await upsertRateWithAudit(session.user.id, {
+                    machineType: input.machineType,
+                    ratePerKg: input.ratePerKg,
                     status,
-                );
+                    ...resolveTierFields(input),
+                });
                 revalidatePath('/hrd/piece-rates');
                 return {
                     id: row.id,
                     machineType: row.machineType,
                     ratePerKg: Number(row.ratePerKg),
                     status: row.status,
+                    tierThresholdKg: toNullableNumber(row.tierThresholdKg),
+                    upperRatePerKg: toNullableNumber(row.upperRatePerKg),
                 };
             } catch (error) {
                 if (error instanceof BusinessRuleError) throw error;

@@ -17,6 +17,7 @@ import { reversePackagedExecution } from './packaging-reversal-service';
 import { removeZeroCostScrapReceipt } from './zero-cost-scrap-removal';
 import { assertVoidOutputAvailable } from './execution-void-availability';
 import { VOID_PIECE_SNAPSHOT } from '@/services/hrd/piece-rate-helpers';
+import { lockPieceDays, recomputePieceDays } from '@/services/hrd/piece-day-recompute';
 import { syncProductionRunStatusFromOrders } from './routing-execution-guard';
 import { completionEndDate } from './order-end-date';
 
@@ -58,6 +59,7 @@ export async function voidProductionExecutionInTransaction(
   });
   if (!execution) throw new NotFoundError('ProductionExecution', executionId);
   if (execution.status === 'VOIDED') throw new ConflictError('Eksekusi sudah di-void');
+  await lockPieceDays(tx, [execution]);
   const costPeriod = await readCostPeriod(tx, execution.productionOrderId);
   if (costPeriod?.executionIds.includes(executionId)) periodFailure('hasil sebelum batas biaya harus tetap utuh; pembatalan memerlukan pemeriksaan khusus');
 
@@ -235,6 +237,7 @@ export async function voidProductionExecutionInTransaction(
     where: { id: executionId },
     data: { status: 'VOIDED', ...VOID_PIECE_SNAPSHOT },
   });
+  await recomputePieceDays(tx, [execution]);
 
   const hasLinkedReservation = movements.some(
     (m) => m.type === MovementType.IN && m.reference?.includes('| RESERVE:'),

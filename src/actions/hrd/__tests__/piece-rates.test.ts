@@ -132,6 +132,8 @@ describe('piece-rates actions — akses HRD', () => {
                     machineType: 'EXTRUDER',
                     ratePerKg: 150,
                     status: 'ACTIVE',
+                    tierThresholdKg: null,
+                    upperRatePerKg: null,
                 },
             });
         });
@@ -190,6 +192,115 @@ describe('piece-rates actions — akses HRD', () => {
 
             expect(res.success).toBe(false);
             expect(mocks.tx.processPieceRate.upsert).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe('piece-rates actions — tarif bertingkat', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(requireAuth).mockResolvedValue(sessionFor('HRD'));
+        mocks.tx.processPieceRate.findUnique.mockResolvedValue({
+            id: 'pr-1',
+            machineType: 'EXTRUDER',
+            ratePerKg: 100,
+            status: 'ACTIVE',
+            tierThresholdKg: null,
+            upperRatePerKg: null,
+        });
+        mocks.tx.processPieceRate.upsert.mockImplementation(
+            async (args: { update: Record<string, unknown> }) => ({
+                id: 'pr-1',
+                machineType: 'EXTRUDER',
+                ...args.update,
+            }),
+        );
+    });
+
+    const tiered = {
+        machineType: 'EXTRUDER' as never,
+        ratePerKg: 100,
+        tierThresholdKg: 300,
+        upperRatePerKg: 150,
+    };
+
+    it('menyimpan batas dan tarif di atas batas', async () => {
+        const res = await upsertProcessPieceRate(tiered);
+
+        expect(res.success).toBe(true);
+        expect(mocks.tx.processPieceRate.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                update: expect.objectContaining({
+                    tierThresholdKg: 300,
+                    upperRatePerKg: 150,
+                }),
+            }),
+        );
+    });
+
+    it('mencatat batas dan tarif atas dari nilai lama ke baru di audit', async () => {
+        mocks.tx.processPieceRate.findUnique.mockResolvedValue({
+            id: 'pr-1',
+            machineType: 'EXTRUDER',
+            ratePerKg: 100,
+            status: 'ACTIVE',
+            tierThresholdKg: 250,
+            upperRatePerKg: 120,
+        });
+
+        await upsertProcessPieceRate(tiered);
+
+        expect(vi.mocked(logActivity).mock.calls[0][0].changes).toMatchObject({
+            tierThresholdKg: { from: 250, to: 300 },
+            upperRatePerKg: { from: 120, to: 150 },
+        });
+    });
+
+    it('menyimpan kosong sebagai tarif flat', async () => {
+        await upsertProcessPieceRate({ machineType: 'EXTRUDER' as never, ratePerKg: 100 });
+
+        expect(mocks.tx.processPieceRate.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                update: expect.objectContaining({
+                    tierThresholdKg: null,
+                    upperRatePerKg: null,
+                }),
+            }),
+        );
+    });
+
+    it.each([
+        { tierThresholdKg: 300, upperRatePerKg: null },
+        { tierThresholdKg: null, upperRatePerKg: 150 },
+        { tierThresholdKg: 0, upperRatePerKg: 0 },
+        { tierThresholdKg: -5, upperRatePerKg: 150 },
+    ])('menolak tarif bertingkat setengah atau tidak positif %o', async (tier) => {
+        const res = await upsertProcessPieceRate({ ...tiered, ...tier });
+
+        expect(res.success).toBe(false);
+        expect(mocks.tx.processPieceRate.upsert).not.toHaveBeenCalled();
+        expect(logActivity).not.toHaveBeenCalled();
+    });
+
+    it('daftar tarif menyertakan batas dan tarif atas', async () => {
+        mocks.findMany.mockResolvedValue([
+            {
+                id: 'pr-1',
+                machineType: 'EXTRUDER',
+                ratePerKg: 100,
+                status: 'ACTIVE',
+                tierThresholdKg: 300,
+                upperRatePerKg: 150,
+            },
+        ]);
+
+        const res = await listProcessPieceRates();
+
+        expect(res.success).toBe(true);
+        const extruder = res.success ? res.data.find((r) => r.machineType === 'EXTRUDER') : undefined;
+        expect(extruder).toMatchObject({
+            tierThresholdKg: 300,
+            upperRatePerKg: 150,
         });
     });
 });

@@ -3,6 +3,10 @@ import { ApplicationError } from '@/lib/errors/errors';
 import { readCostPeriod } from '@/services/accounting/production-cost-period';
 import { buildPieceSnapshotForOperator } from '@/services/hrd/piece-rate-helpers';
 import {
+    lockPieceDays,
+    recomputePieceDays,
+} from '@/services/hrd/piece-day-recompute';
+import {
     isShellCloseAtLastOutput,
     SHELL_CLOSE_SETTING_KEY,
 } from '@/services/settings/shell-close-setting-service';
@@ -100,6 +104,7 @@ export async function closeOpenShellsForOrder(
     const frozen = await frozenExecutionIds(tx, productionOrderId);
     if (!frozen) return { ...result, costPeriodUnreadable: true };
     result.atLastOutput = options.atLastOutput ?? (await readAtLastOutput(tx));
+    await lockPieceDays(tx, shells);
 
     for (const shell of shells) {
         if (frozen.has(shell.id)) {
@@ -126,5 +131,10 @@ export async function closeOpenShellsForOrder(
         });
         if (count === 1) result.closed.push({ id: shell.id, endTime });
     }
+    const closedIds = new Set(result.closed.map((closed) => closed.id));
+    await recomputePieceDays(
+        tx,
+        shells.filter((shell) => closedIds.has(shell.id)),
+    );
     return result;
 }
