@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { usePrintFitToPage, F4_PAGE_SIZE } from '@/hooks/use-print-fit-to-page';
 import { getDailyPettyCashReportAction } from '@/actions/finance/petty-cash-report-actions';
 import { Button } from '@/components/ui/button';
 import { RotateCw, Printer, CalendarIcon } from 'lucide-react';
@@ -98,62 +99,7 @@ export default function RekapKasPage() {
         window.print();
     };
 
-    // A4 (297mm) minus 2x10mm @page margin, converted to px @96dpi, minus a
-    // small rounding buffer so the scaled content never spills onto page 2.
-    const PRINT_PAGE_HEIGHT_PX = 1030;
-
-    useEffect(() => {
-        const applyPrintScale = () => {
-            const content = printContentRef.current;
-            const wrapper = printWrapperRef.current;
-            if (!content || !wrapper) return;
-
-            // Reset before measuring so we always measure natural height.
-            content.style.removeProperty('transform');
-            content.style.removeProperty('width');
-            wrapper.style.removeProperty('height');
-            wrapper.style.removeProperty('overflow');
-
-            const naturalHeight = content.scrollHeight;
-            const scale = Math.min(1, PRINT_PAGE_HEIGHT_PX / naturalHeight);
-            if (scale >= 1) return;
-
-            // .print-container already has `max-width: 100% !important` for
-            // print. `max-width` caps the used `width` in the box model
-            // regardless of `!important` on `width` itself (they're
-            // different properties, so cascade importance doesn't help) —
-            // it must be neutralized too, or the width compensation below
-            // gets clamped and the scaled result only fills a small corner
-            // of the page instead of its full width.
-            content.style.setProperty('max-width', 'none', 'important');
-            content.style.setProperty('width', `${100 / scale}%`, 'important');
-            content.style.setProperty(
-                'transform',
-                `scale(${scale})`,
-                'important',
-            );
-            content.style.transformOrigin = 'top left';
-            wrapper.style.height = `${naturalHeight * scale}px`;
-            wrapper.style.overflow = 'hidden';
-        };
-
-        const resetPrintScale = () => {
-            const content = printContentRef.current;
-            const wrapper = printWrapperRef.current;
-            content?.style.removeProperty('transform');
-            content?.style.removeProperty('max-width');
-            content?.style.removeProperty('width');
-            wrapper?.style.removeProperty('height');
-            wrapper?.style.removeProperty('overflow');
-        };
-
-        window.addEventListener('beforeprint', applyPrintScale);
-        window.addEventListener('afterprint', resetPrintScale);
-        return () => {
-            window.removeEventListener('beforeprint', applyPrintScale);
-            window.removeEventListener('afterprint', resetPrintScale);
-        };
-    }, []);
+    usePrintFitToPage(printContentRef, printWrapperRef);
 
     // Previous day for opening balance reference
     const prevDate = subDays(date, 1);
@@ -229,7 +175,7 @@ export default function RekapKasPage() {
                 dangerouslySetInnerHTML={{
                     __html: `
                 @page {
-                    size: A4;
+                    size: ${F4_PAGE_SIZE};
                     margin: 10mm;
                 }
                 @media print {
