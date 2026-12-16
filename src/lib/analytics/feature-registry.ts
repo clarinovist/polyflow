@@ -546,6 +546,13 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         priority: 90,
     },
     {
+        featureKey: 'hrd.shifts',
+        moduleKey: 'hrd',
+        label: 'Jam Shift',
+        pattern: /^\/hrd\/shifts(?:\/.*)?$/,
+        priority: 90,
+    },
+    {
         featureKey: 'hrd.disciplinary',
         moduleKey: 'hrd',
         label: 'Tindakan Disiplin',
