@@ -208,6 +208,26 @@ describe('WeeklyPayslipPrintView', () => {
         ).toBe('/hrd/payroll?date=2026-12-14');
     });
 
+    it('groups nine slips per F4 sheet without dropping any', () => {
+        renderSlips(
+            Array.from({ length: 10 }, (_, index) =>
+                slip({
+                    employeeId: 'e-' + index,
+                    employeeName: 'Fiktif ' + index,
+                }),
+            ),
+        );
+
+        const pages = document.querySelectorAll('.weekly-slip-page');
+        expect(
+            Array.from(pages).map(
+                (page) => page.querySelectorAll('article').length,
+            ),
+        ).toEqual([9, 1]);
+        expect(screen.getAllByRole('article')).toHaveLength(10);
+        expect(screen.getByText('10 slip')).toBeTruthy();
+    });
+
     it('opens the print dialog on demand', () => {
         const print = vi.fn();
         vi.stubGlobal('print', print);

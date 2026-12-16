@@ -17,17 +17,45 @@ interface WeeklyPayslipPrintViewProps {
     backHref: string;
 }
 
-/** Saat dicetak hanya area slip yang tampil; dua slip per baris, tidak terpotong antarhalaman. */
+/** Satu lembar F4 (215 × 330 mm) memuat 3 × 3 slip. */
+const SLIPS_PER_PAGE = 9;
+
+/**
+ * Saat dicetak hanya area slip yang tampil. Tiap kelompok 9 slip menjadi satu
+ * lembar F4 berisi grid 3 × 3 dengan sel sama besar (garis potong lurus), lalu
+ * pindah halaman. Aturan di sini tidak ber-layer sehingga mengalahkan utilitas
+ * Tailwind; ukuran huruf dan jarak diperkecil hanya untuk cetak.
+ */
 const PRINT_STYLES = [
     '@media print {',
     '  body * { visibility: hidden; }',
     '  .weekly-slip-area, .weekly-slip-area * { visibility: visible; }',
     '  .weekly-slip-area { position: absolute; left: 0; top: 0; width: 100%; }',
     '  .weekly-slip-toolbar { display: none !important; }',
-    '  @page { margin: 10mm; }',
+    '  @page { size: 215mm 330mm; margin: 7mm; }',
+    '  .weekly-slip-page {',
+    '    display: grid; margin: 0; gap: 3mm; height: 314mm;',
+    '    grid-template-columns: repeat(3, minmax(0, 1fr));',
+    '    grid-template-rows: repeat(3, minmax(0, 1fr));',
+    '    break-after: page; page-break-after: always;',
+    '  }',
+    '  .weekly-slip-page:last-child { break-after: auto; page-break-after: auto; }',
+    '  .weekly-slip { padding: 2mm; font-size: 8.5px; line-height: 1.2; border-radius: 0; }',
+    '  .weekly-slip h2 { font-size: 10px; }',
+    '  .weekly-slip .slip-head, .weekly-slip .slip-name { margin-bottom: 1mm; }',
+    '  .weekly-slip .slip-summary { margin-top: 1mm; }',
+    '  .weekly-slip .slip-small { font-size: 7.5px; }',
+    '  .weekly-slip th, .weekly-slip td { padding: 0.3mm 0.8mm; }',
     '}',
     '.weekly-slip { break-inside: avoid; page-break-inside: avoid; }',
 ].join('\n');
+
+function toPages(slips: WeeklyPayslipView[]): WeeklyPayslipView[][] {
+    const pageCount = Math.ceil(slips.length / SLIPS_PER_PAGE);
+    return Array.from({ length: pageCount }, (_, index) =>
+        slips.slice(index * SLIPS_PER_PAGE, (index + 1) * SLIPS_PER_PAGE),
+    );
+}
 
 const EMPTY_AMOUNT = '–';
 const CELL = 'border border-black/60 px-1.5 py-1';
@@ -63,9 +91,13 @@ function PayslipRow({ row }: { row: WeeklyPayslipRow }) {
         <tr>
             <td className={CELL}>
                 {dayFormat.format(date)}
-                {row.isLate && <span className="text-[10px]"> (telat)</span>}
+                {row.isLate && (
+                    <span className="slip-small text-[10px]"> (telat)</span>
+                )}
                 {row.isPresent && row.note && (
-                    <span className="block text-[10px]">{row.note}</span>
+                    <span className="slip-small block text-[10px]">
+                        {row.note}
+                    </span>
                 )}
             </td>
             <td className={CELL}>{dateFormat.format(date)}</td>
@@ -122,14 +154,14 @@ function PayslipCard({
             aria-label={'Slip gaji ' + slip.employeeName}
             className="weekly-slip rounded-md border border-black/70 bg-white p-3 text-xs leading-tight text-black"
         >
-            <header className="mb-2 flex items-baseline justify-between gap-2">
+            <header className="slip-head mb-2 flex items-baseline justify-between gap-2">
                 <h2 className="text-sm font-bold uppercase">Slip Gaji</h2>
                 <span>
                     {periodFormat.format(toDate(slip.weekStart))} –{' '}
                     {periodFormat.format(toDate(slip.weekEnd))}
                 </span>
             </header>
-            <p className="mb-2">
+            <p className="slip-name mb-2">
                 Nama: <strong>{slip.employeeName}</strong>{' '}
                 <span className="text-black/60">({slip.employeeCode})</span>
             </p>
@@ -182,7 +214,7 @@ function PayslipCard({
                     </tr>
                 </tfoot>
             </table>
-            <div className="mt-2 space-y-0.5">
+            <div className="slip-summary mt-2 space-y-0.5">
                 <p className="font-semibold">Catatan:</p>
                 {isRoundingOn && (
                     <SummaryLine
@@ -269,13 +301,20 @@ export function WeeklyPayslipPrintView({
                     Tidak ada slip untuk minggu ini.
                 </p>
             ) : (
-                <div className="weekly-slip-area grid grid-cols-1 gap-4 md:grid-cols-2 print:grid-cols-2">
-                    {slips.map((slip) => (
-                        <PayslipCard
-                            key={slip.employeeId}
-                            slip={slip}
-                            isRoundingOn={isRoundingOn}
-                        />
+                <div className="weekly-slip-area space-y-6">
+                    {toPages(slips).map((pageSlips) => (
+                        <section
+                            key={pageSlips[0].employeeId}
+                            className="weekly-slip-page grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+                        >
+                            {pageSlips.map((slip) => (
+                                <PayslipCard
+                                    key={slip.employeeId}
+                                    slip={slip}
+                                    isRoundingOn={isRoundingOn}
+                                />
+                            ))}
+                        </section>
                     ))}
                 </div>
             )}
