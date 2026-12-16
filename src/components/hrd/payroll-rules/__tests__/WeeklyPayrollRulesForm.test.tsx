@@ -251,7 +251,7 @@ describe('WeeklyPayrollRulesForm', () => {
             screen.getByLabelText('Minggu gajian dimulai hari'),
             { target: { value: '6' } },
         );
-        fireEvent.click(radio('Tidak dihitung otomatis'));
+        fireEvent.click(radio('Tidak dihitung'));
         fireEvent.click(radio('Dicicil empat kali'));
         fireEvent.click(radio('Kelipatan Rp 1.000'));
         fireEvent.click(radio('Selalu ke atas'));

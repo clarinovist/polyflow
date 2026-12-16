@@ -18,7 +18,6 @@ export const mainNavLabels = {
     maklonReceipts: 'Penerimaan Maklon',
     maklonReturns: 'Retur Maklon',
 
-
     // Support
     help: 'Bantuan',
 } as const;
@@ -32,6 +31,7 @@ export const hrdSidebarLabels = {
     bpjs: 'Rekap BPJS',
     loans: 'Kasbon Karyawan',
     leave: 'Cuti & Izin',
+    overtime: 'Lembur',
     disciplinary: 'Sanksi Disiplin',
     alerts: 'Peringatan HR',
     employees: 'Karyawan',

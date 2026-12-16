@@ -12,6 +12,7 @@ import {
     AlertTriangle,
     Users,
     Shield,
+    Timer,
 } from 'lucide-react';
 import { PortalSidebarBase } from '@/components/layout/portal-sidebar-base';
 import { PortalNavGroup } from '@/components/layout/portal-nav-item';
@@ -75,6 +76,11 @@ const hrdLinks = [
                 href: '/hrd/leave',
                 icon: CalendarDays,
                 label: hrdSidebarLabels.leave,
+            },
+            {
+                href: '/hrd/overtime',
+                icon: Timer,
+                label: hrdSidebarLabels.overtime,
             },
             {
                 href: '/hrd/payroll',

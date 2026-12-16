@@ -162,7 +162,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
                         key: '/warehouse/inventory/history',
                         label: 'Riwayat Mutasi',
                     },
-                    { key: '/warehouse/inventory/ledger-gaps', label: 'Selisih Kartu Stok' },
+                    {
+                        key: '/warehouse/inventory/ledger-gaps',
+                        label: 'Selisih Kartu Stok',
+                    },
                 ],
             },
             { key: '/warehouse/locations', label: 'Lokasi Gudang' },
@@ -207,7 +210,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
                 label: 'Rekap Piutang Karyawan',
             },
             { key: '/finance/journals', label: 'Jurnal' },
-            { key: '/finance/inventory-reconciliation', label: 'Rekonsiliasi nilai ATK' },
+            {
+                key: '/finance/inventory-reconciliation',
+                label: 'Rekonsiliasi nilai ATK',
+            },
             { key: '/finance/assets', label: 'Aset Tetap' },
             { key: '/finance/foh-allocation', label: 'Alokasi FOH' },
             {
@@ -265,7 +271,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
                     },
                 ],
             },
-            { key: '/finance/production-cost-recovery', label: 'Pemulihan biaya SPK' },
+            {
+                key: '/finance/production-cost-recovery',
+                label: 'Pemulihan biaya SPK',
+            },
             { key: '/finance/periods', label: 'Periode Fiskal' },
             { key: '/finance/opening-balance', label: 'Saldo Awal' },
             { key: '/finance/payment-banks', label: 'Bank Pembayaran' },
@@ -284,6 +293,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
             { key: '/hrd/piece-rates', label: 'Tarif Borongan' },
             { key: '/hrd/loans', label: 'Kasbon' },
             { key: '/hrd/leave', label: 'Cuti' },
+            { key: '/hrd/overtime', label: 'Lembur' },
             { key: '/hrd/disciplinary', label: 'Disiplin' },
         ],
     },

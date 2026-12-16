@@ -5,6 +5,11 @@ import {
     todayWibDate,
 } from '@/services/hrd/payroll-attendance-basis';
 import { round2 } from '@/services/hrd/payroll-monthly-math';
+import {
+    allocateManualOvertime,
+    NO_OVERTIME_PAY,
+    type ManualOvertimePay,
+} from '@/services/hrd/manual-overtime';
 import { wibDateStringFrom } from '@/services/hrd/shift-window';
 import { weekQueryRange } from '@/services/hrd/week-range';
 import {
@@ -181,10 +186,24 @@ function defaultContext(): WeeklyPayrollContext {
     };
 }
 
+/** Jam dan upah lembur menurut aturan: AUTO/NONE dari record, MANUAL dari alokasi. */
+function resolveRecordOvertime(
+    r: AttendanceWithShift,
+    rule: WeeklyPayrollPolicy['overtime'],
+    manualPay: ManualOvertimePay,
+): ManualOvertimePay {
+    if (rule.source === 'MANUAL') return manualPay;
+    return {
+        hours: toNum(r.overtimeHours),
+        earnings: resolveOvertimePay(toNum(r.overtimeEarnings), rule),
+    };
+}
+
 /** Upah satu record absensi setelah aturan upah harian dan lembur diterapkan. */
 function toPayrollRecord(
     r: AttendanceWithShift,
     rules: Pick<WeeklyPayrollPolicy, 'dailyWage' | 'overtime'>,
+    manualPay: ManualOvertimePay = NO_OVERTIME_PAY,
 ): PayrollRecord {
     const actualHours = r.actualHours == null ? null : toNum(r.actualHours);
     const storedDaily = toNum(r.dailyEarnings);
@@ -201,7 +220,8 @@ function toPayrollRecord(
         },
         rules.dailyWage,
     );
-    const overtimeEarnings = resolveOvertimePay(storedOvertime, rules.overtime);
+    const overtime = resolveRecordOvertime(r, rules.overtime, manualPay);
+    const overtimeEarnings = overtime.earnings;
     const isStoredPay =
         dailyEarnings === storedDaily && overtimeEarnings === storedOvertime;
 
@@ -210,7 +230,7 @@ function toPayrollRecord(
         shiftName: r.workShift.name,
         status: r.status,
         actualHours,
-        overtimeHours: toNum(r.overtimeHours),
+        overtimeHours: overtime.hours,
         dailyEarnings,
         overtimeEarnings,
         totalEarnings: isStoredPay
@@ -322,8 +342,23 @@ export const PayrollService = {
         let totalOvertimeEarnings = 0;
         const attendedDates = new Set<string>();
 
-        const computed = attendance.map((r) => {
-            const record = toPayrollRecord(r, wageRules);
+        const manualOvertime =
+            wageRules.overtime.source === 'MANUAL'
+                ? allocateManualOvertime(
+                      attendance.map((r) => ({
+                          dateKey: dateKeyFromWorkDate(r.workDate),
+                          isOvertimeShift: r.isOvertimeShift,
+                          clockInAt: r.clockInAt,
+                          overtimeHours: toNum(r.overtimeHours),
+                          overtimeEarnings: toNum(r.overtimeEarnings),
+                      })),
+                      sources.approvedOvertimeByEmployee.get(employee.id) ??
+                          new Map<string, number>(),
+                  )
+                : [];
+
+        const computed = attendance.map((r, index) => {
+            const record = toPayrollRecord(r, wageRules, manualOvertime[index]);
 
             if (r.status === 'PRESENT') {
                 daysWorked += 1;

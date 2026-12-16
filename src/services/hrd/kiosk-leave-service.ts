@@ -17,7 +17,7 @@ export interface KioskLeaveResult {
 
 const INVALID_CREDENTIALS_MESSAGE = 'Data karyawan tidak lengkap';
 
-function assertCredentialShape(employeeCode: unknown, pin: unknown) {
+export function assertCredentialShape(employeeCode: unknown, pin: unknown) {
     if (
         typeof employeeCode !== 'string' ||
         employeeCode.trim() === '' ||
@@ -27,7 +27,8 @@ function assertCredentialShape(employeeCode: unknown, pin: unknown) {
     }
 }
 
-async function authenticateEmployee(
+/** Kode + PIN kiosk -> id karyawan aktif. Dipakai juga pengajuan lembur kiosk. */
+export async function authenticateEmployee(
     db: PrismaClient,
     employeeCode: string,
     pin: string,
@@ -59,12 +60,7 @@ export const KioskLeaveService = {
     ): Promise<KioskLeaveResult> {
         assertCredentialShape(employeeCode, pin);
         const employeeId = await authenticateEmployee(db, employeeCode, pin);
-        const request = await MyLeaveService.create(
-            db,
-            employeeId,
-            input,
-            now,
-        );
+        const request = await MyLeaveService.create(db, employeeId, input, now);
         return {
             id: request.id,
             days: countLeaveDays(input.startDate, input.endDate),

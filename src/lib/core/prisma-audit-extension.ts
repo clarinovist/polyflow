@@ -39,6 +39,7 @@ const AUDITABLE_MODELS = new Set([
     'PettyCashTransaction',
     'PettyCashDailyReport',
     'ExpenseClaim',
+    'OvertimeRequest',
     'FiscalPeriod',
     'FixedAsset',
     'Batch',
@@ -69,15 +70,20 @@ type QueryArgs = {
 // ExpenseClaim also writes its audit manually inside the transaction (logActivity
 // with tx), which is authoritative: an outer-client row would duplicate it and
 // leave a false APPROVED -> PAID history when payment rolls back or loses the CAS.
+// OvertimeRequest: review/cancel audit is written inside the status-claim transaction.
 const IN_TRANSACTION_AUDIT_MODELS: ReadonlySet<string> = new Set([
     'LearningDailyRun',
     'LearningFinding',
     'ExpenseClaim',
+    'OvertimeRequest',
 ]);
 
 function usesOuterStatusAudit(model: string): boolean {
-    return model !== 'AuditLog' && AUDITABLE_MODELS.has(model) &&
-        !IN_TRANSACTION_AUDIT_MODELS.has(model);
+    return (
+        model !== 'AuditLog' &&
+        AUDITABLE_MODELS.has(model) &&
+        !IN_TRANSACTION_AUDIT_MODELS.has(model)
+    );
 }
 
 function hasStatusField(data: unknown): data is Record<string, unknown> {

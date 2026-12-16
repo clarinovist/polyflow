@@ -7,6 +7,7 @@
 import type { EmployeePayType, Prisma } from '@prisma/client';
 import { logger } from '@/lib/config/logger';
 import { getLateGraceMinutes } from './attendance-location';
+import { sumHoursByDate } from './manual-overtime';
 import type { ApprovedLeaveInput } from './payroll-attendance-basis';
 import { wibDateFrom } from './shift-window';
 import type { WeeklyLoanLine } from './weekly-loan-deduction';
@@ -31,6 +32,14 @@ export interface WeeklyPayrollSources {
     bonusByEmployee: ReadonlyMap<string, { amount: number | null }>;
     /** Kasbon untuk potongan dan saldo akhir minggu. */
     loansByEmployee: ReadonlyMap<string, readonly WeeklyLoanLine[]>;
+    /**
+     * Jam lembur disetujui per tanggal ('YYYY-MM-DD'), per karyawan. Kosong
+     * kecuali aturan lembur = MANUAL.
+     */
+    approvedOvertimeByEmployee: ReadonlyMap<
+        string,
+        ReadonlyMap<string, number>
+    >;
 }
 
 export const EMPTY_WEEKLY_PAYROLL_SOURCES: WeeklyPayrollSources = Object.freeze(
@@ -38,6 +47,10 @@ export const EMPTY_WEEKLY_PAYROLL_SOURCES: WeeklyPayrollSources = Object.freeze(
         leavesByEmployee: new Map<string, readonly ApprovedLeaveInput[]>(),
         bonusByEmployee: new Map<string, { amount: number | null }>(),
         loansByEmployee: new Map<string, readonly WeeklyLoanLine[]>(),
+        approvedOvertimeByEmployee: new Map<
+            string,
+            ReadonlyMap<string, number>
+        >(),
     },
 );
 
@@ -130,9 +143,32 @@ function groupLeavesByEmployee(
     return grouped;
 }
 
+function groupOvertimeByEmployee(
+    rows: readonly { employeeId: string; workDate: Date; hours: DecimalLike }[],
+): Map<string, ReadonlyMap<string, number>> {
+    const grouped = new Map<string, { workDate: Date; hours: number }[]>();
+    for (const row of rows) {
+        const entry = {
+            workDate: row.workDate,
+            hours: toNullableAmount(row.hours) ?? 0,
+        };
+        grouped.set(row.employeeId, [
+            ...(grouped.get(row.employeeId) ?? []),
+            entry,
+        ]);
+    }
+    return new Map(
+        [...grouped].map(([employeeId, list]) => [
+            employeeId,
+            sumHoursByDate(list),
+        ]),
+    );
+}
+
 /**
- * Jumlah query tetap berapa pun jumlah karyawan: izin yang disetujui, kasbon, dan
- * penerima premi hadir (hanya bila premi hadir aktif).
+ * Jumlah query tetap berapa pun jumlah karyawan: izin yang disetujui, kasbon,
+ * penerima premi hadir (hanya bila premi hadir aktif), dan lembur disetujui
+ * (hanya bila aturan lembur = MANUAL).
  */
 export async function loadWeeklyPayrollSources(
     db: DbClient,
@@ -144,7 +180,7 @@ export async function loadWeeklyPayrollSources(
     if (employeeIds.length === 0) return EMPTY_WEEKLY_PAYROLL_SOURCES;
     const ids = [...employeeIds];
 
-    const [leaves, recipients, loansByEmployee] = await Promise.all([
+    const [leaves, recipients, loansByEmployee, overtime] = await Promise.all([
         db.leaveRequest.findMany({
             where: {
                 employeeId: { in: ids },
@@ -166,6 +202,16 @@ export async function loadWeeklyPayrollSources(
               })
             : [],
         loadWeeklyLoans(db, ids, { weekStart, weekEnd }),
+        policy.overtime.source === 'MANUAL'
+            ? db.overtimeRequest.findMany({
+                  where: {
+                      employeeId: { in: ids },
+                      status: 'APPROVED',
+                      workDate: { gte: weekStart, lte: weekEnd },
+                  },
+                  select: { employeeId: true, workDate: true, hours: true },
+              })
+            : [],
     ]);
 
     return {
@@ -177,6 +223,7 @@ export async function loadWeeklyPayrollSources(
             ]),
         ),
         loansByEmployee,
+        approvedOvertimeByEmployee: groupOvertimeByEmployee(overtime),
     };
 }
 

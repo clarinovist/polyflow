@@ -97,6 +97,8 @@ model User {
   // ── Fase 4 ──
   disciplinaryActionsIssued      DisciplinaryAction[]
   leaveRequestsReviewed          LeaveRequest[]
+  overtimeRequestsCreated        OvertimeRequest[]                @relation("OvertimeRequestCreator")
+  overtimeRequestsReviewed       OvertimeRequest[]                @relation("OvertimeRequestReviewer")
   // ── Fase 5 ──
   loansApproved                  EmployeeLoan[]                   @relation("LoanApprover")
   customersCreated               Customer[]
@@ -174,6 +176,7 @@ model Employee {
   // ── Fase 4 ──
   disciplinaryActions      DisciplinaryAction[]
   leaveRequests            LeaveRequest[]
+  overtimeRequests         OvertimeRequest[]
   // ── Fase 5: monthly payroll / kasbon / BPJS ──
   monthlySalary            Decimal?                  @db.Decimal(12, 2)
   bpjsParticipant          Boolean                   @default(false)
@@ -319,6 +322,45 @@ enum LeaveRequestStatus {
   PENDING
   APPROVED
   REJECTED
+}
+
+// ── Pengajuan lembur: jam yang disetujui per tanggal. Hanya dipakai gaji mingguan
+// bila aturan lembur tenant = MANUAL; jam dibayar dibatasi jam lembur absensi. ──
+
+model OvertimeRequest {
+  id           String                @id @default(uuid())
+  employeeId   String
+  workDate     DateTime              @db.Date
+  hours        Decimal               @db.Decimal(4, 2)
+  reason       String?
+  source       OvertimeRequestSource
+  status       OvertimeRequestStatus @default(PENDING)
+  createdById  String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNotes  String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  createdBy  User?    @relation("OvertimeRequestCreator", fields: [createdById], references: [id])
+  reviewedBy User?    @relation("OvertimeRequestReviewer", fields: [reviewedById], references: [id])
+
+  @@index([employeeId, workDate])
+  @@index([status, workDate])
+}
+
+enum OvertimeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum OvertimeRequestSource {
+  KIOSK
+  SELF_SERVICE
+  HRD
 }
 
 model ProcessPieceRate {

@@ -398,6 +398,7 @@ const DEFAULT_PERMISSIONS: Record<Role, string[]> = {
         '/hrd/piece-rates',
         '/hrd/loans',
         '/hrd/leave',
+        '/hrd/overtime',
         '/hrd/disciplinary',
     ],
     MARKETING: [
@@ -487,7 +488,9 @@ export const getMyPermissions = withTenant(async function getMyPermissions() {
 
                 return [
                     ...new Set(
-                        permissions.map((p: { resource: string }) => p.resource),
+                        permissions.map(
+                            (p: { resource: string }) => p.resource,
+                        ),
                     ),
                 ];
             },

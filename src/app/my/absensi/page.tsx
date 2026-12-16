@@ -2,16 +2,20 @@ import { requireEmployeeSession } from '@/lib/auth/employee-session';
 import { redirect } from 'next/navigation';
 import { getMyAttendanceMonth } from '@/actions/employee/self';
 import { listMyLeaveRequests } from '@/actions/employee/leave';
+import { listMyOvertimeRequests } from '@/actions/employee/overtime';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { MyAttendanceClock } from '@/components/employee/MyAttendanceClock';
 import { LeaveRequestSheet } from '@/components/employee/LeaveRequestSheet';
 import { MyLeaveRequestsCard } from '@/components/employee/MyLeaveRequestsCard';
+import { OvertimeRequestSheet } from '@/components/employee/OvertimeRequestSheet';
+import { MyOvertimeRequestsCard } from '@/components/employee/MyOvertimeRequestsCard';
 import { attendanceStatusLabel } from '@/lib/hrd/attendance-status-label';
 import { cn } from '@/lib/utils/utils';
 
 type AttendanceRes = Awaited<ReturnType<typeof getMyAttendanceMonth>>;
 type AttendanceRow = NonNullable<AttendanceRes['data']>[number];
 type LeaveRes = Awaited<ReturnType<typeof listMyLeaveRequests>>;
+type OvertimeRes = Awaited<ReturnType<typeof listMyOvertimeRequests>>;
 
 const LEAVE_PREVIEW_LIMIT = 5;
 
@@ -40,7 +44,7 @@ export default async function MyAbsensiPage({
     const year = Number(sp.year) || new Date().getFullYear();
     const month = Number(sp.month) || new Date().getMonth() + 1;
 
-    const [attRes, leaveRes] = await Promise.all([
+    const [attRes, leaveRes, overtimeRes] = await Promise.all([
         getMyAttendanceMonth(year, month).catch(
             (): AttendanceRes => ({
                 success: false,
@@ -53,9 +57,16 @@ export default async function MyAbsensiPage({
                 error: 'Gagal memuat pengajuan izin',
             }),
         ),
+        listMyOvertimeRequests(LEAVE_PREVIEW_LIMIT).catch(
+            (): OvertimeRes => ({
+                success: false,
+                error: 'Gagal memuat pengajuan lembur',
+            }),
+        ),
     ]);
     const records: AttendanceRow[] = attRes.data ?? [];
     const leaveRequests = leaveRes.data ?? [];
+    const overtimeRequests = overtimeRes.data ?? [];
 
     const present = records.filter((r) => r.status === 'PRESENT').length;
     const absent = records.filter((r) => r.status === 'ABSENT').length;
@@ -77,7 +88,10 @@ export default async function MyAbsensiPage({
 
             <MyAttendanceClock />
 
-            <LeaveRequestSheet />
+            <div className="grid gap-2">
+                <LeaveRequestSheet />
+                <OvertimeRequestSheet />
+            </div>
 
             <div className="flex items-center justify-between">
                 <div className="text-sm font-semibold">
@@ -144,6 +158,8 @@ export default async function MyAbsensiPage({
             </div>
 
             <MyLeaveRequestsCard requests={leaveRequests} />
+
+            <MyOvertimeRequestsCard requests={overtimeRequests} />
 
             <Card className="rounded-2xl">
                 <CardHeader className="pb-2">

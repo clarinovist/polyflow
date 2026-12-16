@@ -309,6 +309,10 @@ describe('resolveOvertimePay', () => {
         expect(resolveOvertimePay(6930, { source: 'AUTO' })).toBe(6930);
         expect(resolveOvertimePay(6930, { source: 'NONE' })).toBe(0);
     });
+
+    it('MANUAL leaves the stored pay to the per-date allocation (0 here)', () => {
+        expect(resolveOvertimePay(6930, { source: 'MANUAL' })).toBe(0);
+    });
 });
 
 describe('evaluateAttendanceBonus', () => {

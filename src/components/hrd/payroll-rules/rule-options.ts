@@ -57,10 +57,16 @@ export const OVERTIME_OPTIONS: readonly RuleOption<OvertimeSource>[] = [
             'Jam kerja yang melebihi jam shift dibayar sebagai lembur. Pilihan bawaan.',
     },
     {
-        value: 'NONE',
-        label: 'Tidak dihitung otomatis',
+        value: 'MANUAL',
+        label: 'Hanya lembur yang disetujui',
         description:
-            'Kelebihan jam tidak dibayar sebagai lembur. Pengajuan dan persetujuan lembur belum tersedia di sistem, jadi lembur dibayar di luar rekap ini.',
+            'Lembur dibayar bila sudah disetujui atau dicatat HRD di halaman Lembur, paling banyak sebesar jam lembur di absensi tanggal itu.',
+    },
+    {
+        value: 'NONE',
+        label: 'Tidak dihitung',
+        description:
+            'Lembur tidak dibayar di rekap ini (misalnya dibayar terpisah di luar sistem).',
     },
 ];
 

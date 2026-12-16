@@ -539,6 +539,13 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         priority: 90,
     },
     {
+        featureKey: 'hrd.overtime',
+        moduleKey: 'hrd',
+        label: 'Lembur',
+        pattern: /^\/hrd\/overtime(?:\/.*)?$/,
+        priority: 90,
+    },
+    {
         featureKey: 'hrd.disciplinary',
         moduleKey: 'hrd',
         label: 'Tindakan Disiplin',

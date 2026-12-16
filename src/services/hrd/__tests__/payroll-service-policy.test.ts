@@ -18,6 +18,7 @@ const mockDb = {
     leaveRequest: { findMany: vi.fn() },
     employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
+    overtimeRequest: { findMany: vi.fn() },
 };
 const db = mockDb as never;
 
@@ -120,6 +121,7 @@ beforeEach(() => {
     mockDb.leaveRequest.findMany.mockResolvedValue([]);
     mockDb.employeeLoan.findMany.mockResolvedValue([]);
     mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([]);
+    mockDb.overtimeRequest.findMany.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -701,5 +703,89 @@ describe('PayrollService by date — kasbon', () => {
         mockDb.employeeLoan.findMany.mockResolvedValue([loanRow([recorded])]);
 
         expect(await byDate()).toMatchObject({ loanDeduction: 0, loans: [] });
+    });
+});
+
+describe('PayrollService by date — overtime MANUAL', () => {
+    const longDay = attendance('2026-07-15', {
+        actualHours: dec(10),
+        overtimeHours: dec(2),
+        overtimeEarnings: dec(33000),
+        totalEarnings: dec(121000),
+    });
+
+    it('pays only approved hours, capped by attendance, and shows paid hours', async () => {
+        storeRules({ overtime: { source: 'MANUAL' } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            longDay,
+            attendance('2026-07-16', {
+                actualHours: dec(9),
+                overtimeHours: dec(1),
+                overtimeEarnings: dec(16500),
+                totalEarnings: dec(104500),
+            }),
+        ]);
+        mockDb.overtimeRequest.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', workDate: utc('2026-07-15'), hours: dec(1.5) },
+            { employeeId: 'emp-1', workDate: utc('2026-07-16'), hours: dec(3) },
+        ]);
+
+        const result = await byDate();
+
+        expect(mockDb.overtimeRequest.findMany).toHaveBeenCalledWith({
+            where: {
+                employeeId: { in: ['emp-1'] },
+                status: 'APPROVED',
+                workDate: { gte: WEEK_START, lte: expect.any(Date) },
+            },
+            select: { employeeId: true, workDate: true, hours: true },
+        });
+        expect(result.records.map((r) => r.overtimeHours)).toEqual([1.5, 1]);
+        expect(result.records.map((r) => r.overtimeEarnings)).toEqual([
+            24750, 16500,
+        ]);
+        expect(result.totalOvertimeHours).toBe(2.5);
+        expect(result.totalOvertimeEarnings).toBe(41250);
+        expect(result.totalEarnings).toBe(88000 * 2 + 41250);
+        expect(result.days.find((d) => d.date === '2026-07-15')?.amount).toBe(
+            112750,
+        );
+    });
+
+    it('pays no overtime without an approved request', async () => {
+        storeRules({ overtime: { source: 'MANUAL' } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([longDay]);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeHours).toBe(0);
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.records[0].totalEarnings).toBe(88000);
+    });
+
+    it('AUTO keeps the attendance overtime and never reads overtime requests', async () => {
+        mockDb.attendanceRecord.findMany.mockResolvedValue([longDay]);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeEarnings).toBe(33000);
+        expect(result.records[0].totalEarnings).toBe(121000);
+        expect(mockDb.overtimeRequest.findMany).not.toHaveBeenCalled();
+    });
+
+    it('does not apply approved overtime to a piece worker', async () => {
+        storeRules({ overtime: { source: 'MANUAL' } });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([longDay]);
+        mockDb.overtimeRequest.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', workDate: utc('2026-07-15'), hours: dec(2) },
+        ]);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.totalEarnings).toBe(0);
     });
 });

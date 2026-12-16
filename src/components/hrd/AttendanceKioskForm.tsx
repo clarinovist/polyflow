@@ -20,6 +20,8 @@ import { LiveSelfieCapture } from '@/components/hrd/LiveSelfieCapture';
 import { kioskButton } from '@/components/kiosk/ui/kiosk-button';
 import { KioskPill } from '@/components/kiosk/ui/KioskPill';
 import { KioskLeaveRequest } from '@/components/hrd/KioskLeaveRequest';
+import { KioskOvertimeRequest } from '@/components/hrd/KioskOvertimeRequest';
+import { formatOvertimeHours } from '@/lib/hrd/overtime-presets';
 import { uploadSelfieWithRetry } from './attendance-selfie-upload';
 import {
     sampleBestPosition,
@@ -40,7 +42,7 @@ interface Feedback {
 interface LogEntry {
     id: number;
     employeeName: string;
-    kind: 'Masuk' | 'Pulang' | 'Izin';
+    kind: 'Masuk' | 'Pulang' | 'Izin' | 'Lembur';
     detail: string;
     time: string;
 }
@@ -90,7 +92,12 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
     );
 }
 
-const LOG_TONE = { Masuk: 'go', Izin: 'info', Pulang: 'neutral' } as const;
+const LOG_TONE = {
+    Masuk: 'go',
+    Izin: 'info',
+    Lembur: 'info',
+    Pulang: 'neutral',
+} as const;
 
 const hours = (value: number) =>
     value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
@@ -333,6 +340,22 @@ export function AttendanceKioskForm({
         resetForm();
     };
 
+    const handleOvertimeSubmitted = ({
+        employeeName,
+        hours: overtimeHours,
+    }: {
+        employeeName: string;
+        hours: number;
+    }) => {
+        const label = formatOvertimeHours(overtimeHours);
+        addLog({ employeeName, kind: 'Lembur', detail: label });
+        setFeedback({
+            type: 'success',
+            message: `Pengajuan lembur ${label} terkirim untuk ${employeeName}. Menunggu persetujuan HRD.`,
+        });
+        resetForm();
+    };
+
     const hasRequiredLocation = !isLocationRequired || !!location;
     const canClockOut =
         !!selectedEmployee && !!pin.trim() && hasRequiredLocation && !loading;
@@ -526,6 +549,12 @@ export function AttendanceKioskForm({
                         pin={pin}
                         disabled={loading}
                         onSubmitted={handleLeaveSubmitted}
+                    />
+                    <KioskOvertimeRequest
+                        employee={selectedEmployee}
+                        pin={pin}
+                        disabled={loading}
+                        onSubmitted={handleOvertimeSubmitted}
                     />
                     {lockReason && (
                         <p className="text-center text-base text-muted-foreground">
