@@ -216,9 +216,73 @@ describe('WeeklyPayrollRulesForm', () => {
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
                 ...base,
-                overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+                overtime: {
+                    ...base.overtime,
+                    source: 'MANUAL',
+                    manualBasis: 'APPROVED_HOURS',
+                },
             }),
         );
+    });
+
+    it('saves the overtime tolerance and the early-arrival choice, after confirming', async () => {
+        renderForm();
+
+        fireEvent.change(
+            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+            { target: { value: '10' } },
+        );
+        fireEvent.click(
+            screen.getByRole('switch', { name: 'Datang lebih awal dihitung lembur' }),
+        );
+        expect(summaryLines()[2]).toBe(
+            'Lembur dihitung otomatis dari jam absensi; lembur sampai 10 menit tidak dihitung; datang lebih awal tidak dihitung lembur',
+        );
+        fireEvent.click(saveButton());
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({
+                ...base,
+                overtime: {
+                    ...base.overtime,
+                    toleranceMinutes: 10,
+                    earlyArrivalCountsAsOvertime: false,
+                },
+            }),
+        );
+        const [question] = vi.mocked(window.confirm).mock.calls[0];
+        expect(question).toContain('Aturan hitung lembur berubah');
+    });
+
+    it('shows the overtime tolerance whatever the overtime source is', () => {
+        renderForm({
+            ...base,
+            overtime: { ...base.overtime, source: 'NONE' },
+        });
+
+        expect(
+            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('switch', { name: 'Datang lebih awal dihitung lembur' })
+                .getAttribute('aria-checked'),
+        ).toBe('true');
+    });
+
+    it('refuses an overtime tolerance above 120 minutes without saving', () => {
+        renderForm();
+
+        fireEvent.change(
+            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+            { target: { value: '121' } },
+        );
+        fireEvent.click(saveButton());
+
+        expect(mocks.toastError).toHaveBeenCalledWith(
+            'Isi batas lembur yang tidak dihitung dengan angka 0–120 menit',
+        );
+        expect(mocks.save).not.toHaveBeenCalled();
     });
 
     it('reveals the premi hadir settings when switched on and saves them', async () => {
@@ -261,7 +325,7 @@ describe('WeeklyPayrollRulesForm', () => {
             attendanceBonus: { ...base.attendanceBonus, enabled: true },
         });
 
-        expect(screen.getByText(/lebih dari 10 menit/)).toBeTruthy();
+        expect(screen.getByText(/jam mulai shift lebih dari 10 menit/)).toBeTruthy();
     });
 
     it('updates the summary while choices change', () => {
@@ -299,7 +363,7 @@ describe('WeeklyPayrollRulesForm', () => {
             expect(mocks.save).toHaveBeenCalledWith({
                 ...base,
                 weekStartDay: 6,
-                overtime: { source: 'NONE', manualBasis: 'ATTENDANCE_CAPPED' },
+                overtime: { ...base.overtime, source: 'NONE' },
                 bpjs: { timing: 'EVERY_WEEK' },
                 rounding: { unit: 1000, direction: 'UP' },
             }),

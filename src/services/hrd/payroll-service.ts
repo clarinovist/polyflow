@@ -6,6 +6,11 @@ import {
 } from '@/services/hrd/payroll-attendance-basis';
 import { round2 } from '@/services/hrd/payroll-monthly-math';
 import {
+    applyOvertimeRule,
+    type AdjustedOvertime,
+    type OvertimeRule,
+} from '@/services/hrd/overtime-rule';
+import {
     allocateManualOvertime,
     NO_OVERTIME_PAY,
     type ManualOvertimePay,
@@ -203,13 +208,37 @@ function overtimeRateOf(r: AttendanceWithShift): number {
     );
 }
 
-function toAllocationRecord(r: AttendanceWithShift): OvertimeAllocationRecord {
+/**
+ * Jam dan upah lembur absensi setelah aturan toleransi/datang awal tenant.
+ * Dihitung sekali per record, lalu dipakai AUTO, NONE, dan batas MANUAL.
+ */
+function adjustedOvertimeOf(
+    r: AttendanceWithShift,
+    rule: OvertimeRule,
+): AdjustedOvertime {
+    return applyOvertimeRule(
+        {
+            overtimeHours: toNum(r.overtimeHours),
+            overtimeEarnings: toNum(r.overtimeEarnings),
+            clockInAt: r.clockInAt,
+            workDate: r.workDate,
+            shiftStartTime: r.workShift.startTime,
+            isOvertimeShift: r.isOvertimeShift,
+        },
+        rule,
+    );
+}
+
+function toAllocationRecord(
+    r: AttendanceWithShift,
+    adjusted: AdjustedOvertime,
+): OvertimeAllocationRecord {
     return {
         dateKey: dateKeyFromWorkDate(r.workDate),
         isOvertimeShift: r.isOvertimeShift,
         clockInAt: r.clockInAt,
-        overtimeHours: toNum(r.overtimeHours),
-        overtimeEarnings: toNum(r.overtimeEarnings),
+        overtimeHours: adjusted.overtimeHours,
+        overtimeEarnings: adjusted.overtimeEarnings,
         isPresent: r.status === 'PRESENT',
         overtimeRate: overtimeRateOf(r),
     };
@@ -217,14 +246,14 @@ function toAllocationRecord(r: AttendanceWithShift): OvertimeAllocationRecord {
 
 /** Jam dan upah lembur menurut aturan: AUTO/NONE dari record, MANUAL dari alokasi. */
 function resolveRecordOvertime(
-    r: AttendanceWithShift,
+    adjusted: AdjustedOvertime,
     rule: WeeklyPayrollPolicy['overtime'],
     manualPay: ManualOvertimePay,
 ): ManualOvertimePay {
     if (rule.source === 'MANUAL') return manualPay;
     return {
-        hours: toNum(r.overtimeHours),
-        earnings: resolveOvertimePay(toNum(r.overtimeEarnings), rule),
+        hours: adjusted.overtimeHours,
+        earnings: resolveOvertimePay(adjusted.overtimeEarnings, rule),
     };
 }
 
@@ -232,6 +261,7 @@ function resolveRecordOvertime(
 function toPayrollRecord(
     r: AttendanceWithShift,
     rules: Pick<WeeklyPayrollPolicy, 'dailyWage' | 'overtime'>,
+    adjustedOvertime: AdjustedOvertime,
     manualPay: ManualOvertimePay = NO_OVERTIME_PAY,
 ): PayrollRecord {
     const actualHours = r.actualHours == null ? null : toNum(r.actualHours);
@@ -249,7 +279,11 @@ function toPayrollRecord(
         },
         rules.dailyWage,
     );
-    const overtime = resolveRecordOvertime(r, rules.overtime, manualPay);
+    const overtime = resolveRecordOvertime(
+        adjustedOvertime,
+        rules.overtime,
+        manualPay,
+    );
     const overtimeEarnings = overtime.earnings;
     const isStoredPay =
         dailyEarnings === storedDaily && overtimeEarnings === storedOvertime;
@@ -371,10 +405,15 @@ export const PayrollService = {
         let totalOvertimeEarnings = 0;
         const attendedDates = new Set<string>();
 
+        const adjustedOvertime = attendance.map((r) =>
+            adjustedOvertimeOf(r, wageRules.overtime),
+        );
         const manualOvertime =
             wageRules.overtime.source === 'MANUAL'
                 ? allocateManualOvertime(
-                      attendance.map(toAllocationRecord),
+                      attendance.map((r, index) =>
+                          toAllocationRecord(r, adjustedOvertime[index]),
+                      ),
                       sources.approvedOvertimeByEmployee.get(employee.id) ??
                           new Map<string, number>(),
                       wageRules.overtime.manualBasis,
@@ -382,7 +421,12 @@ export const PayrollService = {
                 : [];
 
         const computed = attendance.map((r, index) => {
-            const record = toPayrollRecord(r, wageRules, manualOvertime[index]);
+            const record = toPayrollRecord(
+                r,
+                wageRules,
+                adjustedOvertime[index],
+                manualOvertime[index],
+            );
 
             if (r.status === 'PRESENT') {
                 daysWorked += 1;

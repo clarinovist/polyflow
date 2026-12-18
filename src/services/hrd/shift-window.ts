@@ -35,6 +35,22 @@ export function defaultOvertimeHourlyRate(
     );
 }
 
+/**
+ * Canonical shift start (WIB) for a work date `YYYY-MM-DD` and a start time
+ * `HH:MM`. Null when either part is malformed.
+ */
+export function shiftStartAt(
+    workDate: string,
+    shiftStartTime: string,
+): Date | null {
+    const match = /^(\d{2}):(\d{2})$/.exec(shiftStartTime);
+    if (!match) return null;
+    const shiftStart = new Date(
+        workDate + 'T' + match[1] + ':' + match[2] + ':00+07:00',
+    );
+    return Number.isNaN(shiftStart.getTime()) ? null : shiftStart;
+}
+
 /** Compare a recorded clock-in with its canonical shift start in WIB. */
 export function isLateForShift(
     clockInAt: Date,
@@ -42,11 +58,8 @@ export function isLateForShift(
     shiftStartTime: string,
     graceMinutes: number,
 ): boolean {
-    const match = /^(\d{2}):(\d{2})$/.exec(shiftStartTime);
-    if (!match) return false;
-    const shiftStart = new Date(
-        workDate + 'T' + match[1] + ':' + match[2] + ':00+07:00',
-    );
+    const shiftStart = shiftStartAt(workDate, shiftStartTime);
+    if (!shiftStart) return false;
     return clockInAt.getTime() > shiftStart.getTime() + graceMinutes * 60_000;
 }
 

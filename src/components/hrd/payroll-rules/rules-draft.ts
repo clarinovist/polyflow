@@ -4,18 +4,21 @@
  */
 
 import {
+    MAX_OVERTIME_TOLERANCE_MINUTES,
     MAX_TOLERANCE_MINUTES,
     describePayWeek,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 
 const MIN_TOLERANCE_MINUTES = 1;
+const MIN_OVERTIME_TOLERANCE_MINUTES = 0;
 const MIN_DAYS_PRESENT = 1;
 const MAX_DAYS_PRESENT = 7;
 
 export interface RulesDraft {
     policy: WeeklyPayrollPolicy;
     toleranceMinutes: string;
+    overtimeToleranceMinutes: string;
     minDaysPresent: string;
 }
 
@@ -27,6 +30,7 @@ export function toDraft(policy: WeeklyPayrollPolicy): RulesDraft {
     return {
         policy,
         toleranceMinutes: String(policy.dailyWage.toleranceMinutes),
+        overtimeToleranceMinutes: String(policy.overtime.toleranceMinutes),
         minDaysPresent: String(policy.attendanceBonus.minDaysPresent),
     };
 }
@@ -59,6 +63,17 @@ export function policyFromDraft(draft: RulesDraft): DraftResult {
             error: `Isi toleransi upah harian dengan angka ${MIN_TOLERANCE_MINUTES}–${MAX_TOLERANCE_MINUTES} menit`,
         };
     }
+    const overtimeToleranceMinutes = parseIntegerInRange(
+        draft.overtimeToleranceMinutes,
+        MIN_OVERTIME_TOLERANCE_MINUTES,
+        MAX_OVERTIME_TOLERANCE_MINUTES,
+    );
+    if (overtimeToleranceMinutes === null) {
+        return {
+            ok: false,
+            error: `Isi batas lembur yang tidak dihitung dengan angka ${MIN_OVERTIME_TOLERANCE_MINUTES}–${MAX_OVERTIME_TOLERANCE_MINUTES} menit`,
+        };
+    }
     const minDaysPresent = parseIntegerInRange(
         draft.minDaysPresent,
         MIN_DAYS_PRESENT,
@@ -78,6 +93,10 @@ export function policyFromDraft(draft: RulesDraft): DraftResult {
                 ...policy.dailyWage,
                 toleranceMinutes:
                     toleranceMinutes ?? policy.dailyWage.toleranceMinutes,
+            },
+            overtime: {
+                ...policy.overtime,
+                toleranceMinutes: overtimeToleranceMinutes,
             },
             attendanceBonus: {
                 ...policy.attendanceBonus,
@@ -122,5 +141,18 @@ export function describeRetroactiveChanges(
             : [
                   'Aturan upah borongan berubah. Upah borongan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
               ];
-    return [...weekChange, ...bpjsChange, ...pieceWorkChange];
+    const overtimeChange =
+        next.overtime.toleranceMinutes === saved.overtime.toleranceMinutes &&
+        next.overtime.earlyArrivalCountsAsOvertime ===
+            saved.overtime.earlyArrivalCountsAsOvertime
+            ? []
+            : [
+                  'Aturan hitung lembur berubah. Jam lembur di rekap absensi dan upah lembur (aturan Otomatis / batas jam absensi) dihitung ulang, termasuk di minggu yang sudah dibayar.',
+              ];
+    return [
+        ...weekChange,
+        ...bpjsChange,
+        ...pieceWorkChange,
+        ...overtimeChange,
+    ];
 }

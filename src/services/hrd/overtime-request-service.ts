@@ -23,6 +23,7 @@ import {
     validateOvertimeInput,
     type OvertimeRequestInput,
 } from './overtime-request-rules';
+import { applyOvertimeRule, readOvertimeRule } from './overtime-rule';
 
 type Tx = Prisma.TransactionClient;
 
@@ -177,12 +178,30 @@ async function attendanceOvertimeFor(
                 lte: new Date(Math.max(...dates)),
             },
         },
-        select: { employeeId: true, workDate: true, overtimeHours: true },
+        select: {
+            employeeId: true,
+            workDate: true,
+            overtimeHours: true,
+            clockInAt: true,
+            isOvertimeShift: true,
+            workShift: { select: { startTime: true } },
+        },
     });
+    const overtimeRule = await readOvertimeRule(db);
     const totals = new Map<string, number>();
     for (const r of records) {
         const key = `${r.employeeId}|${dateKey(r.workDate)}`;
-        const hours = r.overtimeHours?.toNumber() ?? 0;
+        const { overtimeHours: hours } = applyOvertimeRule(
+            {
+                overtimeHours: r.overtimeHours?.toNumber() ?? 0,
+                overtimeEarnings: 0,
+                clockInAt: r.clockInAt,
+                workDate: r.workDate,
+                shiftStartTime: r.workShift.startTime,
+                isOvertimeShift: r.isOvertimeShift,
+            },
+            overtimeRule,
+        );
         totals.set(key, (totals.get(key) ?? 0) + hours);
     }
     return totals;

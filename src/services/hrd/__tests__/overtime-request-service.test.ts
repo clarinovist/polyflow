@@ -26,6 +26,7 @@ function makeDb() {
             updateMany: vi.fn(),
         },
         attendanceRecord: { findMany: vi.fn() },
+        appSetting: { findUnique: vi.fn().mockResolvedValue(null) },
         $transaction: vi.fn(),
     };
     db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db));
@@ -53,6 +54,13 @@ function storedRequest(overrides: Record<string, unknown> = {}) {
         ...overrides,
     };
 }
+
+/** Fields the attendance query selects so the overtime rule can be applied. */
+const attendanceShiftFields = {
+    clockInAt: new Date(`${TODAY}T00:00:00.000Z`),
+    isOvertimeShift: false,
+    workShift: { startTime: '07:00' },
+};
 
 let db: FakeDb;
 
@@ -323,11 +331,13 @@ describe('OvertimeRequestService.list', () => {
                 employeeId: 'emp-1',
                 workDate: new Date(`${TODAY}T00:00:00.000Z`),
                 overtimeHours: dec(1.25),
+                ...attendanceShiftFields,
             },
             {
                 employeeId: 'emp-1',
                 workDate: new Date(`${TODAY}T00:00:00.000Z`),
                 overtimeHours: null,
+                ...attendanceShiftFields,
             },
         ]);
 
@@ -344,6 +354,44 @@ describe('OvertimeRequestService.list', () => {
                 employeeCode: 'EMP-001',
             }),
         ]);
+    });
+
+    it('shows attendance overtime after the tenant tolerance rule', async () => {
+        db.overtimeRequest.findMany.mockResolvedValue([
+            {
+                ...storedRequest(),
+                reason: null,
+                source: 'KIOSK',
+                reviewedBy: null,
+                reviewNotes: null,
+                createdAt: NOW,
+            },
+        ]);
+        db.appSetting.findUnique.mockResolvedValue({
+            value: JSON.stringify({
+                overtime: { source: 'MANUAL', toleranceMinutes: 10 },
+            }),
+        });
+        db.attendanceRecord.findMany.mockResolvedValue([
+            {
+                employeeId: 'emp-1',
+                workDate: new Date(`${TODAY}T00:00:00.000Z`),
+                overtimeHours: dec(0.17),
+                ...attendanceShiftFields,
+            },
+            {
+                employeeId: 'emp-1',
+                workDate: new Date(`${TODAY}T00:00:00.000Z`),
+                overtimeHours: dec(0.75),
+                ...attendanceShiftFields,
+            },
+        ]);
+
+        const rows = await OvertimeRequestService.list(asDb(db), {
+            status: 'PENDING',
+        });
+
+        expect(rows[0].attendanceOvertimeHours).toBe(0.75);
     });
 
     it('skips the attendance query when there are no requests', async () => {

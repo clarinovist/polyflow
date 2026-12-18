@@ -15,6 +15,7 @@ import { RupiahInput } from '@/components/ui/rupiah-input';
 import { Switch } from '@/components/ui/switch';
 import {
     MAX_ATTENDANCE_BONUS_AMOUNT,
+    MAX_OVERTIME_TOLERANCE_MINUTES,
     MAX_TOLERANCE_MINUTES,
     WEEKLY_PAYROLL_SECTION_LABELS,
     describePayWeek,
@@ -155,7 +156,13 @@ export function OvertimeSection({
     value,
     onChange,
     disabled,
-}: SectionProps<'overtime'>) {
+    toleranceMinutes,
+    onToleranceMinutesChange,
+}: SectionProps<'overtime'> & {
+    toleranceMinutes: string;
+    onToleranceMinutesChange: (text: string) => void;
+}) {
+    const toleranceId = useId();
     return (
         <RuleSection
             title={WEEKLY_PAYROLL_SECTION_LABELS.overtime}
@@ -184,6 +191,40 @@ export function OvertimeSection({
                     />
                 </div>
             )}
+            <div className="space-y-2">
+                <Label htmlFor={toleranceId}>
+                    Lembur sampai sekian menit tidak dihitung
+                </Label>
+                <Input
+                    id={toleranceId}
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={MAX_OVERTIME_TOLERANCE_MINUTES}
+                    className={NUMBER_INPUT_CLASS}
+                    value={toleranceMinutes}
+                    disabled={disabled}
+                    onChange={(e) => onToleranceMinutesChange(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                    Contoh 10: pulang 10 menit lewat jadwal tidak dihitung
+                    lembur; lebih dari 10 menit dihitung penuh. 0 = semua
+                    kelebihan jam dihitung.
+                </p>
+            </div>
+            <SwitchRow
+                label="Datang lebih awal dihitung lembur"
+                hint="Bila Tidak, menit sebelum jam mulai shift tidak ikut dihitung lembur."
+                checked={value.earlyArrivalCountsAsOvertime}
+                onChange={(earlyArrivalCountsAsOvertime) =>
+                    onChange({ ...value, earlyArrivalCountsAsOvertime })
+                }
+                disabled={disabled}
+            />
+            <p className="text-xs text-muted-foreground">
+                Berlaku untuk kolom lembur di rekap absensi, export, dasbor, dan
+                upah lembur. Jam masuk/pulang yang tercatat tidak diubah.
+            </p>
         </RuleSection>
     );
 }

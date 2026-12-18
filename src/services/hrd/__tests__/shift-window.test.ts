@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isOvernightShift,
   isLateForShift,
+  shiftStartAt,
   calcPlannedHours,
   resolveWorkDate,
   calcActualHours,
@@ -18,6 +19,19 @@ describe('shift-window', () => {
     });
     it('returns false for 06:00→14:00', () => {
       expect(isOvernightShift('06:00', '14:00')).toBe(false);
+    });
+  });
+
+  describe('shiftStartAt', () => {
+    it('returns the shift start of the work date as a WIB instant', () => {
+      expect(shiftStartAt('2026-07-15', '07:00')?.toISOString()).toBe('2026-07-15T00:00:00.000Z');
+      expect(shiftStartAt('2026-07-15', '22:30')?.toISOString()).toBe('2026-07-15T15:30:00.000Z');
+    });
+    it.each(['7:00', '07:00:00', 'soon', ''])('returns null for the start time %j', (start) => {
+      expect(shiftStartAt('2026-07-15', start)).toBeNull();
+    });
+    it('returns null for a malformed work date', () => {
+      expect(shiftStartAt('not-a-date', '07:00')).toBeNull();
     });
   });
 

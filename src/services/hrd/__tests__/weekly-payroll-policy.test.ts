@@ -33,7 +33,12 @@ describe('DEFAULT_WEEKLY_PAYROLL_POLICY', () => {
         expect(DEFAULT_WEEKLY_PAYROLL_POLICY).toEqual({
             weekStartDay: 1,
             dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
-            overtime: { source: 'AUTO', manualBasis: 'ATTENDANCE_CAPPED' },
+            overtime: {
+                source: 'AUTO',
+                manualBasis: 'ATTENDANCE_CAPPED',
+                toleranceMinutes: 0,
+                earlyArrivalCountsAsOvertime: true,
+            },
             attendanceBonus: {
                 enabled: false,
                 defaultAmount: 0,
@@ -76,7 +81,12 @@ describe('parseWeeklyPayrollPolicy', () => {
         const custom: WeeklyPayrollPolicy = {
             weekStartDay: 5,
             dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 30 },
-            overtime: { source: 'NONE', manualBasis: 'APPROVED_HOURS' },
+            overtime: {
+                source: 'NONE',
+                manualBasis: 'APPROVED_HOURS',
+                toleranceMinutes: 10,
+                earlyArrivalCountsAsOvertime: false,
+            },
             attendanceBonus: {
                 enabled: true,
                 defaultAmount: 50000,
@@ -116,8 +126,56 @@ describe('parseWeeklyPayrollPolicy', () => {
         expect(parsed.policy.overtime).toEqual({
             source: 'AUTO',
             manualBasis: 'ATTENDANCE_CAPPED',
+            toleranceMinutes: 0,
+            earlyArrivalCountsAsOvertime: true,
         });
         expect(parsed.policy.rounding).toEqual({ unit: 500, direction: 'UP' });
+        expect(parsed.invalidSections).toEqual(['overtime']);
+    });
+
+    it('reads a stored overtime rule without the tolerance keys as the defaults', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({
+                overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+            }),
+        );
+
+        expect(parsed.policy.overtime).toEqual({
+            source: 'MANUAL',
+            manualBasis: 'APPROVED_HOURS',
+            toleranceMinutes: 0,
+            earlyArrivalCountsAsOvertime: true,
+        });
+        expect(parsed.invalidSections).toEqual([]);
+    });
+
+    it('reads a stored overtime tolerance and early-arrival flag', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({
+                overtime: {
+                    source: 'AUTO',
+                    toleranceMinutes: 10,
+                    earlyArrivalCountsAsOvertime: false,
+                },
+            }),
+        );
+
+        expect(parsed.policy.overtime).toMatchObject({
+            toleranceMinutes: 10,
+            earlyArrivalCountsAsOvertime: false,
+        });
+    });
+
+    it('resets the overtime section when the tolerance is above the cap', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({
+                overtime: { source: 'AUTO', toleranceMinutes: 121 },
+            }),
+        );
+
+        expect(parsed.policy.overtime).toEqual(
+            DEFAULT_WEEKLY_PAYROLL_POLICY.overtime,
+        );
         expect(parsed.invalidSections).toEqual(['overtime']);
     });
 
@@ -128,6 +186,8 @@ describe('parseWeeklyPayrollPolicy', () => {
         expect(parsed.policy.overtime).toEqual({
             source: 'MANUAL',
             manualBasis: 'ATTENDANCE_CAPPED',
+            toleranceMinutes: 0,
+            earlyArrivalCountsAsOvertime: true,
         });
         expect(parsed.invalidSections).toEqual([]);
     });
@@ -237,6 +297,42 @@ describe('weeklyPayrollPolicySchema', () => {
             { ...valid, pieceWork: { requireAttendance: 'yes' } },
         ],
     ])('rejects %s', (_label, candidate) => {
+        expect(weeklyPayrollPolicySchema.safeParse(candidate).success).toBe(
+            false,
+        );
+    });
+
+    it.each([
+        ['overtime tolerance 121', 121],
+        ['overtime tolerance -1', -1],
+        ['overtime tolerance 1.5', 1.5],
+    ])('rejects %s', (_label, toleranceMinutes) => {
+        const candidate = {
+            ...valid,
+            overtime: { ...valid.overtime, toleranceMinutes },
+        };
+        expect(weeklyPayrollPolicySchema.safeParse(candidate).success).toBe(
+            false,
+        );
+    });
+
+    it('accepts the overtime tolerance bounds 0 and 120', () => {
+        [0, 120].forEach((toleranceMinutes) => {
+            const candidate = {
+                ...valid,
+                overtime: { ...valid.overtime, toleranceMinutes },
+            };
+            expect(weeklyPayrollPolicySchema.safeParse(candidate).success).toBe(
+                true,
+            );
+        });
+    });
+
+    it('rejects an early-arrival flag that is not a boolean', () => {
+        const candidate = {
+            ...valid,
+            overtime: { ...valid.overtime, earlyArrivalCountsAsOvertime: 'no' },
+        };
         expect(weeklyPayrollPolicySchema.safeParse(candidate).success).toBe(
             false,
         );
@@ -382,8 +478,8 @@ describe('resolveDailyWage', () => {
 
 describe('resolveOvertimePay', () => {
     const rule = (source: 'AUTO' | 'NONE' | 'MANUAL') => ({
+        ...DEFAULT_WEEKLY_PAYROLL_POLICY.overtime,
         source,
-        manualBasis: 'ATTENDANCE_CAPPED' as const,
     });
 
     it('AUTO keeps the stored overtime pay, NONE pays nothing', () => {
@@ -669,7 +765,10 @@ describe('describeWeeklyPayrollPolicy', () => {
             policyWith({
                 weekStartDay: 5,
                 dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 20 },
-                overtime: { source: 'NONE', manualBasis: 'ATTENDANCE_CAPPED' },
+                overtime: {
+                    ...DEFAULT_WEEKLY_PAYROLL_POLICY.overtime,
+                    source: 'NONE',
+                },
                 attendanceBonus: {
                     enabled: true,
                     defaultAmount: 50000,
@@ -725,7 +824,42 @@ describe('describeWeeklyPayrollPolicy — overtime line', () => {
             'Lembur dibayar sesuai jam yang disetujui HRD',
         ],
     ] as const)('%s + %s → %s', (source, manualBasis, expected) => {
-        expect(overtimeLine({ source, manualBasis })).toBe(expected);
+        expect(
+            overtimeLine({
+                ...DEFAULT_WEEKLY_PAYROLL_POLICY.overtime,
+                source,
+                manualBasis,
+            }),
+        ).toBe(expected);
+    });
+
+    const autoRule = DEFAULT_WEEKLY_PAYROLL_POLICY.overtime;
+
+    it('mentions the tolerance when one is set', () => {
+        expect(overtimeLine({ ...autoRule, toleranceMinutes: 10 })).toBe(
+            'Lembur dihitung otomatis dari jam absensi; lembur sampai 10 menit tidak dihitung',
+        );
+    });
+
+    it('mentions that early arrival is not counted when the option is off', () => {
+        expect(
+            overtimeLine({ ...autoRule, earlyArrivalCountsAsOvertime: false }),
+        ).toBe(
+            'Lembur dihitung otomatis dari jam absensi; datang lebih awal tidak dihitung lembur',
+        );
+    });
+
+    it('mentions both extras, tolerance first', () => {
+        expect(
+            overtimeLine({
+                ...autoRule,
+                source: 'NONE',
+                toleranceMinutes: 15,
+                earlyArrivalCountsAsOvertime: false,
+            }),
+        ).toBe(
+            'Lembur tidak dihitung otomatis; lembur sampai 15 menit tidak dihitung; datang lebih awal tidak dihitung lembur',
+        );
     });
 });
 

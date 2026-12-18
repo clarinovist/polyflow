@@ -120,6 +120,10 @@ export function WeeklyPayrollRulesForm({
                 value={draft.policy.overtime}
                 onChange={(value) => setSection('overtime', value)}
                 disabled={disabled}
+                toleranceMinutes={draft.overtimeToleranceMinutes}
+                onToleranceMinutesChange={(overtimeToleranceMinutes) =>
+                    setDraft((prev) => ({ ...prev, overtimeToleranceMinutes }))
+                }
             />
             <PieceWorkSection
                 value={draft.policy.pieceWork}

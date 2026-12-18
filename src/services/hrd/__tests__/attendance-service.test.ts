@@ -5,6 +5,7 @@ import { logger } from '@/lib/config/logger';
 
 // Mock prisma client
 const mockDb = {
+  appSetting: { findUnique: vi.fn().mockResolvedValue(null) },
   employee: { findUnique: vi.fn() },
   workShift: { findUnique: vi.fn(), findMany: vi.fn() },
   employeeShiftAssignment: { findFirst: vi.fn() },
@@ -396,6 +397,52 @@ describe('AttendanceService', () => {
 
       expect(result.dailyEarnings).toBe(37500);
       expect(result.totalEarnings).toBe(37500);
+    });
+
+    it('shows the tenant overtime rule on the clock-out result while storing the raw overtime', async () => {
+      vi.mocked(mockDb.employee.findUnique).mockResolvedValue(activeEmployee as any);
+      vi.mocked(verifyPin).mockResolvedValue(true);
+      vi.mocked(mockDb.appSetting.findUnique).mockResolvedValueOnce({
+        value: JSON.stringify({ overtime: { source: 'AUTO', toleranceMinutes: 10 } }),
+      } as any);
+      vi.mocked(mockDb.attendanceRecord.findMany).mockResolvedValue([
+        {
+          id: 'rec-1', employeeId: 'emp-1', workDate: todayWorkDate(),
+          clockInAt: nowMinusHours(2), clockOutAt: null, workShift: activeShift, workShiftId: 'shift-1',
+          dailyRateSnapshot: activeEmployee.dailyRate,
+          overtimeRateSnapshot: activeEmployee.overtimeHourlyRate,
+          standardDayHours: activeEmployee.standardDayHours,
+          plannedHours: dec(8), actualHours: null, regularHours: dec(0), overtimeHours: dec(0),
+          dailyEarnings: dec(0), overtimeEarnings: dec(0), totalEarnings: dec(0),
+        },
+      ] as any);
+      // Shift 06:00-14:00; 06:00 in, 14:10 out = 10 minutes (0.17 h) over.
+      vi.mocked(mockDb.attendanceRecord.update).mockResolvedValue({
+        id: 'rec-1', employeeId: 'emp-1', workDate: new Date('2026-07-15T00:00:00.000Z'),
+        clockInAt: new Date('2026-07-14T23:00:00.000Z'),
+        clockOutAt: new Date('2026-07-15T07:10:00.000Z'), isOvertimeShift: false,
+        status: 'PRESENT', source: 'KIOSK',
+        dailyRateSnapshot: activeEmployee.dailyRate,
+        overtimeRateSnapshot: activeEmployee.overtimeHourlyRate,
+        standardDayHours: activeEmployee.standardDayHours,
+        plannedHours: dec(8), actualHours: dec(8.17), regularHours: dec(8), overtimeHours: dec(0.17),
+        dailyEarnings: dec(100000), overtimeEarnings: dec(31875), totalEarnings: dec(131875),
+        employee: { name: 'Budi', code: 'EMP-001' }, workShift: activeShift,
+      } as any);
+
+      const result = await AttendanceService.clockOut(mockDb as any, {
+        employeeCode: 'EMP-001', pin: '1234',
+      }, {});
+
+      expect(result.overtimeHours).toBe(0);
+      expect(result.overtimeEarnings).toBe(0);
+      expect(result.totalEarnings).toBe(100000);
+      const writes = vi.mocked(mockDb.attendanceRecord.update).mock.calls;
+      expect(writes[writes.length - 1][0]).toMatchObject({
+        data: { overtimeHours: expect.anything() },
+      });
+      const stored = writes[writes.length - 1][0].data as { overtimeHours: { toNumber(): number } };
+      expect(Number(stored.overtimeHours)).toBe(0.17);
     });
 
     it('rejects when no open session', async () => {
@@ -1180,9 +1227,9 @@ describe('AttendanceService', () => {
     it('counts PRESENT/ABSENT/ON_LEAVE and multi-shift days per employee', async () => {
       const records = [
         // emp-1: 2 PRESENT days (Jul 15 + Jul 16), 1 ABSENT (Jul 17), multi-shift on Jul 15 (2 records)
-        { employeeId: 'emp-1', workDate: new Date('2026-07-15'), status: 'PRESENT', actualHours: dec(8), overtimeHours: dec(2), employee: { name: 'Budi', code: 'EMP-001' } },
-        { employeeId: 'emp-1', workDate: new Date('2026-07-15'), status: 'PRESENT', actualHours: dec(4), overtimeHours: dec(0), employee: { name: 'Budi', code: 'EMP-001' } },
-        { employeeId: 'emp-1', workDate: new Date('2026-07-16'), status: 'PRESENT', actualHours: dec(8), overtimeHours: dec(0), employee: { name: 'Budi', code: 'EMP-001' } },
+        { employeeId: 'emp-1', workDate: new Date('2026-07-15'), status: 'PRESENT', actualHours: dec(8), overtimeHours: dec(2), clockInAt: null, isOvertimeShift: false, workShift: { startTime: '06:00' }, employee: { name: 'Budi', code: 'EMP-001' } },
+        { employeeId: 'emp-1', workDate: new Date('2026-07-15'), status: 'PRESENT', actualHours: dec(4), overtimeHours: dec(0), clockInAt: null, isOvertimeShift: true, workShift: { startTime: '06:00' }, employee: { name: 'Budi', code: 'EMP-001' } },
+        { employeeId: 'emp-1', workDate: new Date('2026-07-16'), status: 'PRESENT', actualHours: dec(8), overtimeHours: dec(0), clockInAt: null, isOvertimeShift: false, workShift: { startTime: '06:00' }, employee: { name: 'Budi', code: 'EMP-001' } },
         { employeeId: 'emp-1', workDate: new Date('2026-07-17'), status: 'ABSENT', actualHours: null, overtimeHours: null, employee: { name: 'Budi', code: 'EMP-001' } },
         // emp-2: 1 ON_LEAVE
         { employeeId: 'emp-2', workDate: new Date('2026-07-15'), status: 'ON_LEAVE', actualHours: null, overtimeHours: null, employee: { name: 'Sari', code: 'EMP-002' } },
@@ -1730,5 +1777,77 @@ describe('AttendanceService', () => {
       expect(Number(geoWrite.clockOutAccuracy)).toBeCloseTo(12, 2);
       expect(geoWrite.clockOutDistance).toBeNull();
     });
+  });
+});
+
+describe('AttendanceService — tenant overtime rule at user-facing entry points', () => {
+  const employee = { id: 'emp-1', name: 'Budi', code: 'EMP-001', pinHash: 'h', status: 'ACTIVE', payType: 'DAILY' };
+  const shift = { id: 'shift-1', name: 'Pagi-8', startTime: '06:00', endTime: '14:00', plannedHours: null, status: 'ACTIVE' };
+  const TOLERANCE_10 = JSON.stringify({ overtime: { source: 'AUTO', toleranceMinutes: 10 } });
+
+  // Shift 06:00-14:00; in 05:50 WIB, out 14:00 WIB = stored 0.17 h overtime (10 minutes).
+  const base = {
+    id: 'rec-1', employeeId: 'emp-1', workShiftId: 'shift-1',
+    workDate: new Date('2026-07-15T00:00:00.000Z'),
+    clockInAt: new Date('2026-07-14T22:50:00.000Z'),
+    clockOutAt: new Date('2026-07-15T07:00:00.000Z'),
+    isOvertimeShift: false, status: 'PRESENT', source: 'KIOSK',
+    dailyRateSnapshot: dec(100000), overtimeRateSnapshot: dec(18750), standardDayHours: dec(8),
+    plannedHours: dec(8), actualHours: dec(8.17), regularHours: dec(8), overtimeHours: dec(0.17),
+    dailyEarnings: dec(100000), overtimeEarnings: dec(3187.5), totalEarnings: dec(103187.5),
+    employee: { name: 'Budi', code: 'EMP-001' }, workShift: shift,
+  };
+  const openRecord = { ...base, clockInAt: nowMinusHours(2), clockOutAt: null, actualHours: null, overtimeHours: dec(0), overtimeEarnings: dec(0) };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(mockDb.appSetting.findUnique).mockResolvedValue({ value: TOLERANCE_10 } as any);
+    vi.mocked(mockDb.attendanceRecord.update).mockResolvedValue(base as any);
+  });
+  afterEach(() => {
+    vi.mocked(mockDb.appSetting.findUnique).mockResolvedValue(null);
+  });
+
+  const expectHidden = (r: { overtimeHours: number; overtimeEarnings: number; totalEarnings: number }) => {
+    expect(r.overtimeHours).toBe(0);
+    expect(r.overtimeEarnings).toBe(0);
+    expect(r.totalEarnings).toBe(100000);
+  };
+
+  it('clockOutAsAdmin', async () => {
+    vi.mocked(mockDb.employee.findUnique).mockResolvedValue(employee as any);
+    vi.mocked(mockDb.attendanceRecord.findFirst).mockResolvedValue(openRecord as any);
+    expectHidden(await AttendanceService.clockOutAsAdmin(mockDb as any, { employeeCode: 'EMP-001' }));
+  });
+
+  it('clockOutSelfService', async () => {
+    vi.mocked(mockDb.employee.findUnique).mockResolvedValue(employee as any);
+    vi.mocked(mockDb.attendanceRecord.findMany).mockResolvedValue([openRecord] as any);
+    vi.mocked(mockDb.attendanceRecord.findFirst).mockResolvedValue(null);
+    expectHidden(await AttendanceService.clockOutSelfService(mockDb as any, {
+      employeeId: 'emp-1', locationEvidence: { latitude: -6, longitude: 106, accuracy: 10 },
+    }, { 'attendance.geofenceEnabled': 'false' }));
+  });
+
+  it('correct', async () => {
+    vi.mocked(mockDb.attendanceRecord.findUnique).mockResolvedValue(base as any);
+    expectHidden(await AttendanceService.correct(mockDb as any, 'rec-1', { notes: 'cek' }));
+  });
+
+  it('getMyTodayStatus after clock-out', async () => {
+    vi.mocked(mockDb.employeeShiftAssignment.findFirst).mockResolvedValue({ workShift: shift } as any);
+    vi.mocked(mockDb.attendanceRecord.findMany).mockResolvedValue([]);
+    vi.mocked(mockDb.attendanceRecord.findFirst).mockResolvedValue(base as any);
+    const status = await AttendanceService.getMyTodayStatus(mockDb as any, 'emp-1');
+    expect(status.status).toBe('CLOCKED_OUT');
+    expectHidden(status.record!);
+  });
+
+  it('shows the raw overtime at the same entry point when no rule is saved', async () => {
+    vi.mocked(mockDb.appSetting.findUnique).mockResolvedValue(null);
+    vi.mocked(mockDb.attendanceRecord.findUnique).mockResolvedValue(base as any);
+    const result = await AttendanceService.correct(mockDb as any, 'rec-1', { notes: 'cek' });
+    expect(result.overtimeHours).toBe(0.17);
+    expect(result.overtimeEarnings).toBe(3187.5);
   });
 });

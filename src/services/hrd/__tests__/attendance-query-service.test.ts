@@ -12,7 +12,8 @@ type AttendanceRow = Prisma.AttendanceRecordGetPayload<{
 }>;
 type MonthlyRow = Pick<AttendanceRow,
     'employeeId' | 'employee' | 'workDate' | 'status' | 'actualHours' | 'overtimeHours'
->;
+    | 'clockInAt' | 'isOvertimeShift'
+> & { workShift: { startTime: string } };
 
 const date = new Date('2024-02-28T00:00:00.000Z');
 const from = new Date('2024-02-26T00:00:00.000Z');
@@ -57,11 +58,17 @@ function openRow(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
     });
 }
 
-function createDb(rows: MonthlyRow[] = []) {
+function createDb(rows: MonthlyRow[] = [], overtimeRules: object | null = null) {
     const findMany = vi.fn<(args: Prisma.AttendanceRecordFindManyArgs) => Promise<MonthlyRow[]>>()
         .mockResolvedValue(rows);
+    const findSetting = vi.fn().mockResolvedValue(
+        overtimeRules ? { value: JSON.stringify(overtimeRules) } : null,
+    );
     // The cast is confined to the DB boundary, not the fixtures or subject.
-    const db = { attendanceRecord: { findMany } } as unknown as PrismaClient;
+    const db = {
+        attendanceRecord: { findMany },
+        appSetting: { findUnique: findSetting },
+    } as unknown as PrismaClient;
     return { db, findMany };
 }
 
@@ -260,6 +267,7 @@ describe('AttendanceService query characterization', () => {
             where: { workDate: { gte: new Date(`${start}T00:00:00.000Z`), lte: new Date(`${end}T00:00:00.000Z`) } },
             select: {
                 employeeId: true, workDate: true, status: true, actualHours: true, overtimeHours: true,
+                clockInAt: true, isOvertimeShift: true, workShift: { select: { startTime: true } },
                 employee: { select: { name: true, code: true } },
             },
             orderBy: [{ employeeId: 'asc' }, { workDate: 'asc' }],
@@ -270,6 +278,7 @@ describe('AttendanceService query characterization', () => {
         const base: MonthlyRow = {
             employeeId: 'employee-a', employee: { name: 'Synthetic Alpha', code: 'SYN-A' },
             workDate: date, status: 'PRESENT', actualHours: dec(1.005), overtimeHours: dec(0.105),
+            clockInAt: null, isOvertimeShift: false, workShift: { startTime: '07:00' },
         };
         const nextDate = new Date('2024-02-29T00:00:00.000Z');
         const { db } = createDb([
@@ -293,6 +302,75 @@ describe('AttendanceService query characterization', () => {
                 daysPresent: 0, daysAbsent: 0, daysOnLeave: 1, totalActualHours: 0,
                 totalOvertimeHours: 0, multiShiftDays: 0 },
         ]);
+    });
+
+    describe('overtime rule from the weekly payroll rules', () => {
+        const tolerance10 = { overtime: { source: 'AUTO', toleranceMinutes: 10 } };
+        // Shift 07:00-15:00 (row default); 06:50 in, 15:00 out = stored 0.17 h.
+        const earlyBird = (overrides: Partial<AttendanceRow> = {}) => row({
+            clockInAt: new Date('2024-02-27T23:50:00.000Z'),
+            clockOutAt: new Date('2024-02-28T08:00:00.000Z'),
+            actualHours: dec(8.17), overtimeHours: dec(0.17), ...overrides,
+        });
+
+        it('keeps a within-tolerance record in the list but shows no overtime', async () => {
+            const { db } = createDb([earlyBird() as never], tolerance10);
+            const [record] = await AttendanceService.listByDate(db, date);
+            expect(record.overtimeHours).toBe(0);
+            expect(record.overtimeEarnings).toBe(0);
+        });
+
+        it('shows the stored overtime when no rule is saved', async () => {
+            const { db } = createDb([earlyBird() as never]);
+            const [record] = await AttendanceService.listByDate(db, date);
+            expect(record.overtimeHours).toBe(0.17);
+        });
+
+        it.each(['listByDate', 'listByRange'] as const)('%s overtimeOnly drops a within-tolerance record and keeps a longer one', async (method) => {
+            const longer = earlyBird({
+                id: 'longer', clockOutAt: new Date('2024-02-28T08:30:00.000Z'),
+                actualHours: dec(8.67), overtimeHours: dec(0.67),
+            });
+            const { db } = createDb([earlyBird() as never, longer as never], tolerance10);
+            const results = method === 'listByDate'
+                ? await AttendanceService.listByDate(db, date, { overtimeOnly: true })
+                : await AttendanceService.listByRange(db, from, to, { overtimeOnly: true });
+            expect(results.map((r) => r.id)).toEqual(['longer']);
+        });
+
+        it('daily summary and employee list apply the rule too', async () => {
+            const { db } = createDb([earlyBird() as never], tolerance10);
+            const summary = await AttendanceService.getSummary(db, date);
+            const { db: db2 } = createDb([earlyBird() as never], tolerance10);
+            const [record] = await AttendanceService.listByEmployee(db2, 'employee-a', from, to);
+            expect(summary.totalOvertimeHours).toBe(0);
+            expect(summary.totalOvertimeEarnings).toBe(0);
+            expect(summary.totalEarnings).toBe(summary.totalDailyEarnings);
+            expect(record.overtimeHours).toBe(0);
+        });
+
+        it('weekly summary leaves the within-tolerance overtime out of the total', async () => {
+            const { db } = createDb([earlyBird() as never], tolerance10);
+            const [summary] = await AttendanceService.getWeeklySummary(db, from, to);
+            expect(summary.totalOvertimeHours).toBe(0);
+            expect(summary.totalOvertimeEarnings).toBe(0);
+        });
+
+        it('monthly summary applies the rule to the stored hours, early arrival included', async () => {
+            const stored = {
+                employeeId: 'employee-a', employee: { name: 'Synthetic Alpha', code: 'SYN-A' },
+                workDate: date, status: 'PRESENT', actualHours: dec(8.17), overtimeHours: dec(0.17),
+                clockInAt: new Date('2024-02-27T23:50:00.000Z'), isOvertimeShift: false,
+                workShift: { startTime: '07:00' },
+            } as MonthlyRow;
+            const rules = { overtime: { source: 'AUTO', earlyArrivalCountsAsOvertime: false } };
+
+            const withRule = await AttendanceService.getMonthlySummary(createDb([stored], rules).db, 2024, 2);
+            const withoutRule = await AttendanceService.getMonthlySummary(createDb([stored]).db, 2024, 2);
+
+            expect(withRule[0].totalOvertimeHours).toBe(0);
+            expect(withoutRule[0].totalOvertimeHours).toBe(0.17);
+        });
     });
 
     describe.each(queryCalls)('$name boundary', ({ name, run }) => {

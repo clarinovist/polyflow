@@ -2,6 +2,11 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { isValidAttendancePhotoUrl } from '@/lib/media/attendance-photo-url';
 import { isLateForShift, wibDateFrom } from './shift-window';
 import { isStaleOpenSession, staleSessionCutoff } from './stale-session';
+import {
+    applyOvertimeRule,
+    readOvertimeRule,
+    type OvertimeRule,
+} from './overtime-rule';
 import type {
     AttendanceRecordResult,
     DailySummary,
@@ -172,7 +177,10 @@ export async function findStaleOpenSessions(
 }
 
 type AttendanceQueryDependencies = {
-    buildRecordResult: (record: RecordWithRelations) => AttendanceRecordResult;
+    buildRecordResult: (
+        record: RecordWithRelations,
+        rule?: OvertimeRule,
+    ) => AttendanceRecordResult;
     includeRelations: {
         employee: { select: { name: true; code: true } };
         workShift: true;
@@ -185,7 +193,6 @@ export function createAttendanceQueries({
     includeRelations,
 }: AttendanceQueryDependencies) {
     return {
-
         /**
          * List attendance records by date with optional filters.
          */
@@ -203,8 +210,13 @@ export function createAttendanceQueries({
                 orderBy: [{ employee: { code: 'asc' } }, { clockInAt: 'asc' }],
             });
 
+            const overtimeRule = await readOvertimeRule(db);
+
             let results = records.map((r) =>
-                buildRecordResult(r as unknown as RecordWithRelations),
+                buildRecordResult(
+                    r as unknown as RecordWithRelations,
+                    overtimeRule,
+                ),
             );
 
             if (filters?.overtimeOnly) {
@@ -226,12 +238,19 @@ export function createAttendanceQueries({
                 orderBy: [{ employee: { code: 'asc' } }, { clockInAt: 'asc' }],
             });
 
+            const overtimeRule = await readOvertimeRule(db);
+
             const results = records.map((r) =>
-                buildRecordResult(r as unknown as RecordWithRelations),
+                buildRecordResult(
+                    r as unknown as RecordWithRelations,
+                    overtimeRule,
+                ),
             );
             const uniqueEmployees = new Set(results.map((r) => r.employeeId));
             const multiShiftEmployees = new Set(
-                results.filter((r) => r.isOvertimeShift).map((r) => r.employeeId),
+                results
+                    .filter((r) => r.isOvertimeShift)
+                    .map((r) => r.employeeId),
             );
 
             return {
@@ -241,25 +260,32 @@ export function createAttendanceQueries({
                 multiShiftCount: multiShiftEmployees.size,
                 totalActualHours:
                     Math.round(
-                        results.reduce((sum, r) => sum + (r.actualHours ?? 0), 0) *
-                            100,
+                        results.reduce(
+                            (sum, r) => sum + (r.actualHours ?? 0),
+                            0,
+                        ) * 100,
                     ) / 100,
                 totalOvertimeHours:
                     Math.round(
-                        results.reduce((sum, r) => sum + r.overtimeHours, 0) * 100,
+                        results.reduce((sum, r) => sum + r.overtimeHours, 0) *
+                            100,
                     ) / 100,
                 totalDailyEarnings:
                     Math.round(
-                        results.reduce((sum, r) => sum + r.dailyEarnings, 0) * 100,
+                        results.reduce((sum, r) => sum + r.dailyEarnings, 0) *
+                            100,
                     ) / 100,
                 totalOvertimeEarnings:
                     Math.round(
-                        results.reduce((sum, r) => sum + r.overtimeEarnings, 0) *
-                            100,
+                        results.reduce(
+                            (sum, r) => sum + r.overtimeEarnings,
+                            0,
+                        ) * 100,
                     ) / 100,
                 totalEarnings:
                     Math.round(
-                        results.reduce((sum, r) => sum + r.totalEarnings, 0) * 100,
+                        results.reduce((sum, r) => sum + r.totalEarnings, 0) *
+                            100,
                     ) / 100,
                 records: results,
             };
@@ -294,8 +320,13 @@ export function createAttendanceQueries({
                 ],
             });
 
+            const overtimeRule = await readOvertimeRule(db);
+
             let results = records.map((r) =>
-                buildRecordResult(r as unknown as RecordWithRelations),
+                buildRecordResult(
+                    r as unknown as RecordWithRelations,
+                    overtimeRule,
+                ),
             );
             if (filters?.overtimeOnly) {
                 results = results.filter(
@@ -321,8 +352,12 @@ export function createAttendanceQueries({
                 },
                 include: includeRelations,
             });
+            const overtimeRule = await readOvertimeRule(db);
             const results = records.map((r) =>
-                buildRecordResult(r as unknown as RecordWithRelations),
+                buildRecordResult(
+                    r as unknown as RecordWithRelations,
+                    overtimeRule,
+                ),
             );
 
             const byEmployee = new Map<string, WeeklyEmployeeSummary>();
@@ -383,8 +418,13 @@ export function createAttendanceQueries({
                 orderBy: [{ workDate: 'desc' }, { clockInAt: 'desc' }],
             });
 
+            const overtimeRule = await readOvertimeRule(db);
+
             return records.map((r) =>
-                buildRecordResult(r as unknown as RecordWithRelations),
+                buildRecordResult(
+                    r as unknown as RecordWithRelations,
+                    overtimeRule,
+                ),
             );
         },
 
@@ -409,10 +449,14 @@ export function createAttendanceQueries({
                     status: true,
                     actualHours: true,
                     overtimeHours: true,
+                    clockInAt: true,
+                    isOvertimeShift: true,
+                    workShift: { select: { startTime: true } },
                     employee: { select: { name: true, code: true } },
                 },
                 orderBy: [{ employeeId: 'asc' }, { workDate: 'asc' }],
             });
+            const overtimeRule = await readOvertimeRule(db);
 
             const byEmployee = new Map<
                 string,
@@ -453,9 +497,17 @@ export function createAttendanceQueries({
                     entry.totalActualHours += r.actualHours
                         ? Number(r.actualHours)
                         : 0;
-                    entry.totalOvertimeHours += r.overtimeHours
-                        ? Number(r.overtimeHours)
-                        : 0;
+                    entry.totalOvertimeHours += applyOvertimeRule(
+                        {
+                            overtimeHours: Number(r.overtimeHours ?? 0),
+                            overtimeEarnings: 0,
+                            clockInAt: r.clockInAt,
+                            workDate: r.workDate,
+                            shiftStartTime: r.workShift.startTime,
+                            isOvertimeShift: r.isOvertimeShift,
+                        },
+                        overtimeRule,
+                    ).overtimeHours;
                 } else if (r.status === 'ABSENT') {
                     entry._absentDates.add(dateKey);
                 } else if (r.status === 'ON_LEAVE') {
@@ -465,9 +517,9 @@ export function createAttendanceQueries({
 
             const round2 = (n: number) => Math.round(n * 100) / 100;
             return Array.from(byEmployee.values()).map((s) => {
-                const multiShiftDays = Array.from(s._dateCounts.values()).filter(
-                    (c) => c > 1,
-                ).length;
+                const multiShiftDays = Array.from(
+                    s._dateCounts.values(),
+                ).filter((c) => c > 1).length;
                 return {
                     employeeId: s.employeeId,
                     employeeCode: s.employeeCode,

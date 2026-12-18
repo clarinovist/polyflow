@@ -7,6 +7,12 @@ import {
 import { readAttendanceSettings } from '@/services/hrd/attendance-settings-reader';
 import { staleSessionCutoff } from '@/services/hrd/stale-session';
 import { isLateForShift } from '@/services/hrd/shift-window';
+import {
+    DEFAULT_OVERTIME_RULE,
+    applyOvertimeRule,
+    readOvertimeRule,
+    type OvertimeRule,
+} from '@/services/hrd/overtime-rule';
 
 export interface HrdAttendanceToday {
     present: number;
@@ -31,6 +37,8 @@ export interface AttendanceTodayRecord {
     clockInDistance: unknown;
     clockInPhotoUrl: string | null;
     overtimeHours: unknown;
+    /** Sesi kedua sehari; tanpa kunci ini dianggap shift biasa. */
+    isOvertimeShift?: boolean;
     workShift: { startTime: string };
 }
 
@@ -44,6 +52,8 @@ interface SummarizeInput {
     radiusMeters: number | null;
     /** Distinct employees with a stale open session (computed by the reader). */
     staleOpen: number;
+    /** Aturan lembur tenant; tanpa ini jam lembur dihitung mentah. */
+    overtimeRule?: OvertimeRule;
 }
 
 const SUNDAY = 0;
@@ -54,6 +64,25 @@ const STATUS_PRIORITY = { PRESENT: 3, ON_LEAVE: 2, ABSENT: 1 } as const;
 
 function isSunday(workDate: string): boolean {
     return new Date(`${workDate}T00:00:00.000Z`).getUTCDay() === SUNDAY;
+}
+
+/** Jam lembur satu record setelah aturan lembur tenant diterapkan. */
+function adjustedOvertimeHours(
+    record: AttendanceTodayRecord,
+    workDate: string,
+    rule: OvertimeRule,
+): number {
+    return applyOvertimeRule(
+        {
+            overtimeHours: toNumber(record.overtimeHours),
+            overtimeEarnings: 0,
+            clockInAt: record.clockInAt,
+            workDate: new Date(`${workDate}T00:00:00.000Z`),
+            shiftStartTime: record.workShift.startTime,
+            isOvertimeShift: record.isOvertimeShift ?? false,
+        },
+        rule,
+    ).overtimeHours;
 }
 
 function toNumber(value: unknown): number {
@@ -144,9 +173,14 @@ export function summarizeAttendanceToday(
         if (status === 'ON_LEAVE') counts.onLeave += 1;
     }
     const isNonWorkingDay = isSunday(workDate);
+    const overtimeRule = input.overtimeRule ?? DEFAULT_OVERTIME_RULE;
     const overtime = records
         .filter((record) => record.status === 'PRESENT')
-        .reduce((sum, record) => sum + toNumber(record.overtimeHours), 0);
+        .reduce(
+            (sum, record) =>
+                sum + adjustedOvertimeHours(record, workDate, overtimeRule),
+            0,
+        );
 
     return {
         ...counts,
@@ -216,7 +250,7 @@ async function countStaleOpenEmployees(
 
 /**
  * One record query, one headcount query (skipped on Sunday), one stale-session
- * group query and one settings query; everything else is computed in memory. Any failed read rejects so the
+ * group query and one settings query plus one overtime-rule query; everything else is computed in memory. Any failed read rejects so the
  * caller can mark the section UNAVAILABLE instead of showing zeroes.
  */
 export async function readAttendanceTodaySnapshot(
@@ -224,25 +258,28 @@ export async function readAttendanceTodaySnapshot(
     workDate: Date,
 ): Promise<HrdAttendanceToday> {
     const workDateString = workDate.toISOString().slice(0, 10);
-    const [records, eligibleHeadcount, staleOpen, settings] = await Promise.all([
-        db.attendanceRecord.findMany({
-            where: { workDate },
-            select: {
-                employeeId: true,
-                status: true,
-                clockInAt: true,
-                clockInDistance: true,
-                clockInPhotoUrl: true,
-                overtimeHours: true,
-                workShift: { select: { startTime: true } },
-            },
-        }),
-        isSunday(workDateString)
-            ? Promise.resolve(0)
-            : countEligibleEmployees(db, workDateString),
-        countStaleOpenEmployees(db, workDate, new Date()),
-        readAttendanceSettings(db),
-    ]);
+    const [records, eligibleHeadcount, staleOpen, settings, overtimeRule] =
+        await Promise.all([
+            db.attendanceRecord.findMany({
+                where: { workDate },
+                select: {
+                    employeeId: true,
+                    status: true,
+                    clockInAt: true,
+                    clockInDistance: true,
+                    clockInPhotoUrl: true,
+                    overtimeHours: true,
+                    isOvertimeShift: true,
+                    workShift: { select: { startTime: true } },
+                },
+            }),
+            isSunday(workDateString)
+                ? Promise.resolve(0)
+                : countEligibleEmployees(db, workDateString),
+            countStaleOpenEmployees(db, workDate, new Date()),
+            readAttendanceSettings(db),
+            readOvertimeRule(db),
+        ]);
 
     return summarizeAttendanceToday({
         records,
@@ -251,5 +288,6 @@ export async function readAttendanceTodaySnapshot(
         graceMinutes: getLateGraceMinutes(settings),
         radiusMeters: resolveAnomalyRadiusMeters(settings),
         staleOpen,
+        overtimeRule,
     });
 }

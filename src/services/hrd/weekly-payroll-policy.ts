@@ -35,6 +35,8 @@ export const BPJS_TIMINGS = ['MONTH_END_WEEK', 'EVERY_WEEK'] as const;
 export const ROUNDING_DIRECTIONS = ['NEAREST', 'UP', 'DOWN'] as const;
 
 export const MAX_TOLERANCE_MINUTES = 240;
+/** Batas toleransi lembur (menit); lembur sekecil ini tidak dihitung. */
+export const MAX_OVERTIME_TOLERANCE_MINUTES = 120;
 export const MAX_ATTENDANCE_BONUS_AMOUNT = 10_000_000;
 
 const DAYS_PER_WEEK = 7;
@@ -68,6 +70,21 @@ export const weeklyPayrollPolicySchema = z.object({
         source: z.enum(OVERTIME_SOURCES),
         /** Aturan tersimpan lama tanpa kunci ini tetap valid dan memakai bawaan. */
         manualBasis: z.enum(MANUAL_OVERTIME_BASES).default('ATTENDANCE_CAPPED'),
+        /**
+         * Lembur sebesar ini atau kurang tidak dihitung; lebih dari ini dihitung
+         * penuh. Berlaku juga untuk kolom lembur di rekap absensi. 0 = nonaktif.
+         */
+        toleranceMinutes: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_OVERTIME_TOLERANCE_MINUTES)
+            .default(0),
+        /**
+         * false: menit sebelum jam mulai shift tidak ikut dihitung lembur.
+         * Aturan tersimpan lama tanpa kunci ini memakai bawaan (true).
+         */
+        earlyArrivalCountsAsOvertime: z.boolean().default(true),
     }),
     attendanceBonus: z.object({
         enabled: z.boolean(),
@@ -120,7 +137,12 @@ function deepFreeze<T>(value: T): T {
 export const DEFAULT_WEEKLY_PAYROLL_POLICY: WeeklyPayrollPolicy = deepFreeze({
     weekStartDay: 1,
     dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
-    overtime: { source: 'AUTO', manualBasis: 'ATTENDANCE_CAPPED' },
+    overtime: {
+        source: 'AUTO',
+        manualBasis: 'ATTENDANCE_CAPPED',
+        toleranceMinutes: 0,
+        earlyArrivalCountsAsOvertime: true,
+    },
     attendanceBonus: {
         enabled: false,
         defaultAmount: 0,
@@ -449,13 +471,24 @@ function describePieceWork(rule: WeeklyPayrollPolicy['pieceWork']): string {
         : 'Borongan dibayar sesuai hasil produksi, tanpa melihat absensi';
 }
 
-function describeOvertime(rule: WeeklyPayrollPolicy['overtime']): string {
+function describeOvertimeSource(rule: WeeklyPayrollPolicy['overtime']): string {
     if (rule.source === 'NONE') return 'Lembur tidak dihitung otomatis';
     if (rule.source === 'AUTO')
         return 'Lembur dihitung otomatis dari jam absensi';
     return rule.manualBasis === 'APPROVED_HOURS'
         ? 'Lembur dibayar sesuai jam yang disetujui HRD'
         : 'Lembur hanya yang disetujui HRD, paling banyak sebesar jam lembur di absensi';
+}
+
+function describeOvertime(rule: WeeklyPayrollPolicy['overtime']): string {
+    const tolerance =
+        rule.toleranceMinutes > 0
+            ? `; lembur sampai ${rule.toleranceMinutes} menit tidak dihitung`
+            : '';
+    const earlyArrival = rule.earlyArrivalCountsAsOvertime
+        ? ''
+        : '; datang lebih awal tidak dihitung lembur';
+    return `${describeOvertimeSource(rule)}${tolerance}${earlyArrival}`;
 }
 
 function describeAttendanceBonus(

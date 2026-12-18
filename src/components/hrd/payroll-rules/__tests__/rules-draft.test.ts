@@ -46,6 +46,15 @@ describe('toDraft / isDraftChanged', () => {
         expect(draft.policy).toBe(base);
         expect(draft.toleranceMinutes).toBe('15');
         expect(draft.minDaysPresent).toBe('6');
+        expect(draft.overtimeToleranceMinutes).toBe('0');
+    });
+
+    it('sees a typed overtime tolerance as a change', () => {
+        const draft = toDraft(base);
+
+        expect(
+            isDraftChanged({ ...draft, overtimeToleranceMinutes: '10' }, base),
+        ).toBe(true);
     });
 
     it('detects a changed choice or a changed typed number', () => {
@@ -73,6 +82,7 @@ describe('policyFromDraft', () => {
         const result = policyFromDraft({
             policy: { ...tolerancePolicy, attendanceBonus: bonusPolicy.attendanceBonus },
             toleranceMinutes: '30',
+            overtimeToleranceMinutes: '0',
             minDaysPresent: '5',
         });
 
@@ -119,11 +129,60 @@ describe('policyFromDraft', () => {
         const result = policyFromDraft({
             policy: base,
             toleranceMinutes: '',
+            overtimeToleranceMinutes: '0',
             minDaysPresent: 'x',
         });
 
         expect(result).toEqual({ ok: true, policy: base });
     });
+
+    it('applies the typed overtime tolerance and keeps the early-arrival choice', () => {
+        const result = policyFromDraft({
+            ...toDraft({
+                ...base,
+                overtime: { ...base.overtime, earlyArrivalCountsAsOvertime: false },
+            }),
+            overtimeToleranceMinutes: '10',
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            policy: {
+                overtime: {
+                    source: 'AUTO',
+                    toleranceMinutes: 10,
+                    earlyArrivalCountsAsOvertime: false,
+                },
+            },
+        });
+    });
+
+    it.each(['0', '120'])('accepts overtime tolerance %j at the bounds', (text) => {
+        const result = policyFromDraft({
+            ...toDraft(base),
+            overtimeToleranceMinutes: text,
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            policy: { overtime: { toleranceMinutes: Number(text) } },
+        });
+    });
+
+    it.each(['', '121', '-1', '1.5', 'x'])(
+        'refuses overtime tolerance %j',
+        (overtimeToleranceMinutes) => {
+            const result = policyFromDraft({
+                ...toDraft(base),
+                overtimeToleranceMinutes,
+            });
+
+            expect(result).toEqual({
+                ok: false,
+                error: 'Isi batas lembur yang tidak dihitung dengan angka 0–120 menit',
+            });
+        },
+    );
 
     it('does not change the draft it was given', () => {
         const draft = toDraft(tolerancePolicy);
@@ -195,6 +254,38 @@ describe('describeRetroactiveChanges', () => {
 
         expect(changes).toHaveLength(3);
         expect(changes[2]).toContain('upah borongan');
+    });
+
+    it('flags a change of the overtime tolerance or the early-arrival rule', () => {
+        const expected =
+            'Aturan hitung lembur berubah. Jam lembur di rekap absensi dan upah lembur (aturan Otomatis / batas jam absensi) dihitung ulang, termasuk di minggu yang sudah dibayar.';
+        const withTolerance: WeeklyPayrollPolicy = {
+            ...base,
+            overtime: { ...base.overtime, toleranceMinutes: 10 },
+        };
+        const withoutEarly: WeeklyPayrollPolicy = {
+            ...base,
+            overtime: { ...base.overtime, earlyArrivalCountsAsOvertime: false },
+        };
+
+        expect(describeRetroactiveChanges(base, withTolerance)).toEqual([
+            expected,
+        ]);
+        expect(describeRetroactiveChanges(withTolerance, base)).toEqual([
+            expected,
+        ]);
+        expect(describeRetroactiveChanges(base, withoutEarly)).toEqual([
+            expected,
+        ]);
+    });
+
+    it('stays quiet when only the overtime source changes', () => {
+        expect(
+            describeRetroactiveChanges(base, {
+                ...base,
+                overtime: { ...base.overtime, source: 'NONE' },
+            }),
+        ).toEqual([]);
     });
 
     it('lists both changes, pay week first', () => {

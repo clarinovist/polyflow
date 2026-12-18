@@ -31,6 +31,12 @@ import {
     wibDateStringFrom,
 } from './shift-window';
 import { isStaleOpenSession } from './stale-session';
+import {
+    DEFAULT_OVERTIME_RULE,
+    applyOvertimeRule,
+    readOvertimeRule,
+    type OvertimeRule,
+} from './overtime-rule';
 
 // ─── Input types ───
 
@@ -294,8 +300,13 @@ function computeEarnings(
     };
 }
 
+/**
+ * Hasil record untuk tampilan. Jam lembur tersimpan mentah; `rule` (toleransi,
+ * datang lebih awal) diterapkan di sini. Tanpa `rule` = jam mentah.
+ */
 function buildRecordResult(
     record: RecordWithRelations,
+    rule: OvertimeRule = DEFAULT_OVERTIME_RULE,
 ): AttendanceRecordResult {
     const shift = record.workShift;
     const planned = getEffectivePlannedHours(
@@ -333,6 +344,20 @@ function buildRecordResult(
         dailyEarnings = computed.dailyEarnings;
         overtimeEarnings = computed.overtimeEarnings;
     }
+
+    const adjusted = applyOvertimeRule(
+        {
+            overtimeHours: overtime,
+            overtimeEarnings,
+            clockInAt: record.clockInAt,
+            workDate: record.workDate,
+            shiftStartTime: shift.startTime,
+            isOvertimeShift: record.isOvertimeShift,
+        },
+        rule,
+    );
+    overtime = adjusted.overtimeHours;
+    overtimeEarnings = adjusted.overtimeEarnings;
 
     return {
         id: record.id,
@@ -902,7 +927,10 @@ export const AttendanceService = {
             include: includeRelations,
         });
 
-        return buildRecordResult(finalized as unknown as RecordWithRelations);
+        return buildRecordResult(
+            finalized as unknown as RecordWithRelations,
+            await readOvertimeRule(db),
+        );
     },
 
     /**
@@ -1034,7 +1062,10 @@ export const AttendanceService = {
             include: includeRelations,
         });
 
-        return buildRecordResult(finalized as unknown as RecordWithRelations);
+        return buildRecordResult(
+            finalized as unknown as RecordWithRelations,
+            await readOvertimeRule(db),
+        );
     },
 
     listByDate: attendanceQueries.listByDate,
@@ -1167,7 +1198,10 @@ export const AttendanceService = {
             data: computed,
             include: includeRelations,
         });
-        return buildRecordResult(finalized as unknown as RecordWithRelations);
+        return buildRecordResult(
+            finalized as unknown as RecordWithRelations,
+            await readOvertimeRule(db),
+        );
     },
 
     listByRange: attendanceQueries.listByRange,
@@ -1399,7 +1433,10 @@ export const AttendanceService = {
             include: includeRelations,
         });
 
-        return buildRecordResult(finalized as unknown as RecordWithRelations);
+        return buildRecordResult(
+            finalized as unknown as RecordWithRelations,
+            await readOvertimeRule(db),
+        );
     },
 
     /**
@@ -1502,10 +1539,12 @@ export const AttendanceService = {
         }
 
         if (todayRecord) {
+            const overtimeRule = await readOvertimeRule(db);
             return {
                 status: 'CLOCKED_OUT',
                 record: buildRecordResult(
                     todayRecord as unknown as RecordWithRelations,
+                    overtimeRule,
                 ),
                 shiftName:
                     (todayRecord as unknown as RecordWithRelations).workShift

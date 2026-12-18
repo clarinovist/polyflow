@@ -207,6 +207,40 @@ describe('summarizeAttendanceToday', () => {
         expect(result.overtimeHours).toBe(3.33);
     });
 
+    it('leaves the minutes before shift start out of the overtime total when early arrival is not counted', () => {
+        // 07:55 WIB in, shift starts 08:00: 5 minutes early; 0.25 h = 15 minutes stored.
+        const records = [
+            record({ employeeId: 'a', overtimeHours: 0.25 }),
+            record({ employeeId: 'b', overtimeHours: 0.25, isOvertimeShift: true }),
+        ];
+
+        const result = summarize(records, {
+            overtimeRule: {
+                toleranceMinutes: 0,
+                earlyArrivalCountsAsOvertime: false,
+            },
+        });
+
+        // a: 15 - 5 = 10 minutes = 0.17 h; b (second session) keeps 0.25 h.
+        expect(result.overtimeHours).toBe(0.42);
+    });
+
+    it('drops within-tolerance overtime from the total and keeps the rest', () => {
+        const records = [
+            record({ employeeId: 'a', overtimeHours: 0.17 }),
+            record({ employeeId: 'b', overtimeHours: 0.18 }),
+        ];
+
+        const result = summarize(records, {
+            overtimeRule: {
+                toleranceMinutes: 10,
+                earlyArrivalCountsAsOvertime: true,
+            },
+        });
+
+        expect(result.overtimeHours).toBe(0.18);
+    });
+
     it('returns valid zeroes for an empty day', () => {
         expect(summarize([], { eligibleHeadcount: 0 })).toEqual({
             present: 0,
@@ -273,7 +307,7 @@ describe('readAttendanceTodaySnapshot', () => {
     const db = {
         employee: { count: vi.fn() },
         attendanceRecord: { findMany: vi.fn(), groupBy: vi.fn() },
-        appSetting: { findMany: vi.fn() },
+        appSetting: { findMany: vi.fn(), findUnique: vi.fn() },
     };
 
     beforeEach(() => {
@@ -281,6 +315,7 @@ describe('readAttendanceTodaySnapshot', () => {
         db.employee.count.mockResolvedValue(5);
         db.attendanceRecord.findMany.mockResolvedValue([]);
         db.attendanceRecord.groupBy.mockResolvedValue([]);
+        db.appSetting.findUnique.mockResolvedValue(null);
         db.appSetting.findMany.mockResolvedValue([
             { key: 'attendance.lateGraceMinutes', value: '10' },
             { key: 'attendance.geofenceMode', value: 'observe' },
@@ -342,9 +377,29 @@ describe('readAttendanceTodaySnapshot', () => {
                 clockInDistance: true,
                 clockInPhotoUrl: true,
                 overtimeHours: true,
+                isOvertimeShift: true,
                 workShift: { select: { startTime: true } },
             },
         });
+    });
+
+    it('applies the tenant overtime rule to the day total', async () => {
+        db.appSetting.findUnique.mockResolvedValue({
+            value: JSON.stringify({
+                overtime: { source: 'MANUAL', toleranceMinutes: 10 },
+            }),
+        });
+        db.attendanceRecord.findMany.mockResolvedValue([
+            record({ employeeId: 'a', overtimeHours: 0.17 }),
+            record({ employeeId: 'b', overtimeHours: 0.5 }),
+        ]);
+
+        const result = await readAttendanceTodaySnapshot(
+            db as never,
+            new Date('2026-10-10T00:00:00.000Z'),
+        );
+
+        expect(result.overtimeHours).toBe(0.5);
     });
 
     it('skips the headcount query on Sunday', async () => {

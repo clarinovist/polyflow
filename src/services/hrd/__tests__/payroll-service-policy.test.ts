@@ -76,7 +76,12 @@ function attendance(date: string, overrides: Record<string, unknown> = {}) {
 
 /** Aturan tersimpan: lembur boleh tanpa manualBasis, seperti data dari build lama. */
 type StoredRules = Partial<Omit<WeeklyPayrollPolicy, 'overtime'>> & {
-    overtime?: { source: OvertimeSource; manualBasis?: ManualOvertimeBasis };
+    overtime?: {
+        source: OvertimeSource;
+        manualBasis?: ManualOvertimeBasis;
+        toleranceMinutes?: number;
+        earlyArrivalCountsAsOvertime?: boolean;
+    };
 };
 
 function storeRules(overrides: StoredRules, lateGraceMinutes?: number) {
@@ -1015,5 +1020,169 @@ describe('PayrollService by date — piece work attendance rule', () => {
 
         expect(result.totalEarnings).toBe(0);
         expect(result.netPay).toBe(0);
+    });
+});
+
+describe('PayrollService by date — overtime tolerance and early arrival', () => {
+    /** 07:00-15:00 shift, rate 16.500 per hour; times are real WIB instants. */
+    const OVERTIME_RATE = 16500;
+    const overtimeDay = (
+        clockIn: string,
+        clockOut: string,
+        overtimeHours: number,
+        date = '2026-07-15',
+    ) =>
+        attendance(date, {
+            clockInAt: new Date(`${date}T${clockIn}+07:00`),
+            clockOutAt: new Date(`${date}T${clockOut}+07:00`),
+            actualHours: dec(8 + overtimeHours),
+            overtimeHours: dec(overtimeHours),
+            overtimeEarnings: dec(Math.round(overtimeHours * OVERTIME_RATE * 100) / 100),
+            totalEarnings: dec(
+                88000 + Math.round(overtimeHours * OVERTIME_RATE * 100) / 100,
+            ),
+        });
+    const approve = (hours: number) =>
+        mockDb.overtimeRequest.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', workDate: IN_WEEK, hours: dec(hours) },
+        ]);
+
+    it('AUTO zeroes a 10 minute overtime day at a tolerance of 10 and pays the plain wage', async () => {
+        storeRules({ overtime: { source: 'AUTO', toleranceMinutes: 10 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('07:00:00', '15:10:00', 0.17),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records[0]).toMatchObject({
+            overtimeHours: 0,
+            overtimeEarnings: 0,
+            totalEarnings: 88000,
+        });
+        expect(result.totalOvertimeHours).toBe(0);
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.days.find((d) => d.date === '2026-07-15')?.amount).toBe(
+            88000,
+        );
+    });
+
+    it('AUTO pays 11 minutes of overtime in full at a tolerance of 10', async () => {
+        storeRules({ overtime: { source: 'AUTO', toleranceMinutes: 10 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('07:00:00', '15:11:00', 0.18),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records[0]).toMatchObject({
+            overtimeHours: 0.18,
+            overtimeEarnings: 2970,
+            totalEarnings: 90970,
+        });
+    });
+
+    it('AUTO leaves the minutes before shift start out when early arrival is not counted', async () => {
+        storeRules({
+            overtime: { source: 'AUTO', earlyArrivalCountsAsOvertime: false },
+        });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('06:50:00', '15:00:00', 0.17),
+            overtimeDay('06:30:00', '15:20:00', 0.83, '2026-07-16'),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records.map((r) => r.overtimeHours)).toEqual([0, 0.33]);
+        expect(result.records.map((r) => r.overtimeEarnings)).toEqual([0, 5445]);
+        expect(result.records[1].totalEarnings).toBe(88000 + 5445);
+        expect(result.totalOvertimeEarnings).toBe(5445);
+    });
+
+    it('NONE shows the adjusted hours and still pays no overtime', async () => {
+        storeRules({ overtime: { source: 'NONE', toleranceMinutes: 10 } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('07:00:00', '15:10:00', 0.17),
+            overtimeDay('07:00:00', '16:00:00', 1, '2026-07-16'),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records.map((r) => r.overtimeHours)).toEqual([0, 1]);
+        expect(result.totalOvertimeEarnings).toBe(0);
+    });
+
+    it('MANUAL attendance-capped caps the approved hours at the adjusted attendance hours', async () => {
+        storeRules({
+            overtime: {
+                source: 'MANUAL',
+                manualBasis: 'ATTENDANCE_CAPPED',
+                earlyArrivalCountsAsOvertime: false,
+            },
+        });
+        // 06:30-15:30 stored as 1 h overtime; 30 minutes of it are early arrival.
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('06:30:00', '15:30:00', 1),
+        ]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeHours).toBe(0.5);
+        expect(result.records[0].overtimeEarnings).toBe(8250);
+        expect(result.totalOvertimeEarnings).toBe(8250);
+    });
+
+    it('MANUAL attendance-capped pays nothing when the attendance overtime is within tolerance', async () => {
+        storeRules({
+            overtime: {
+                source: 'MANUAL',
+                manualBasis: 'ATTENDANCE_CAPPED',
+                toleranceMinutes: 10,
+            },
+        });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('07:00:00', '15:10:00', 0.17),
+        ]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeHours).toBe(0);
+        expect(result.totalOvertimeEarnings).toBe(0);
+    });
+
+    it('MANUAL approved-hours pays the approved hours whatever the tolerance and early arrival rule', async () => {
+        storeRules({
+            overtime: {
+                source: 'MANUAL',
+                manualBasis: 'APPROVED_HOURS',
+                toleranceMinutes: 120,
+                earlyArrivalCountsAsOvertime: false,
+            },
+        });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('06:50:00', '15:00:00', 0.17),
+        ]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeHours).toBe(1);
+        expect(result.records[0].overtimeEarnings).toBe(16500);
+    });
+
+    it('keeps the stored overtime for a piece worker, who is not under the weekly overtime rule', async () => {
+        storeRules({ overtime: { source: 'AUTO', toleranceMinutes: 10 } });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            overtimeDay('07:00:00', '15:10:00', 0.17),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeHours).toBe(0.17);
     });
 });
