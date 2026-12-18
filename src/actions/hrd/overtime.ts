@@ -17,6 +17,7 @@ import { toBusinessDateString } from '@/lib/utils/timezone';
 import {
     OvertimeRequestService,
     type OvertimeDecision,
+    type OvertimeStatusCounts,
 } from '@/services/hrd/overtime-request-service';
 import {
     OVERTIME_DATE_WINDOW,
@@ -39,6 +40,9 @@ const STATUSES: readonly OvertimeRequestStatus[] = [
     'CANCELLED',
 ];
 const DECISIONS: readonly OvertimeDecision[] = ['APPROVE', 'REJECT'];
+const ALL_FILTER = 'ALL';
+
+type OvertimeFilter = OvertimeRequestStatus | typeof ALL_FILTER;
 
 function revalidateOvertimePages(): void {
     AFFECTED_PATHS.forEach((path) => revalidatePath(path));
@@ -46,6 +50,20 @@ function revalidateOvertimePages(): void {
 
 function parseStatus(value: unknown): OvertimeRequestStatus | undefined {
     return STATUSES.find((status) => status === value);
+}
+
+/**
+ * Filter yang dipakai halaman: pilihan eksplisit (termasuk 'ALL'), atau bila
+ * tidak ada pilihan, "Menunggu" selama masih ada yang perlu diputuskan.
+ */
+function resolveFilter(
+    requested: unknown,
+    counts: OvertimeStatusCounts,
+): OvertimeFilter {
+    if (requested === ALL_FILTER) return ALL_FILTER;
+    const parsed = parseStatus(requested);
+    if (parsed) return parsed;
+    return counts.PENDING > 0 ? 'PENDING' : ALL_FILTER;
 }
 
 function requireId(id: unknown): string {
@@ -64,14 +82,12 @@ export const getOvertimeOverview = withTenant(
         return safeAction(async () => {
             const session = await requireHrdFinance();
             const today = toBusinessDateString(new Date());
-            const [requests, parsed, employees] = await Promise.all([
-                OvertimeRequestService.list(prisma, {
-                    status: parseStatus(status),
-                    from: shiftDate(
-                        today,
-                        -OVERTIME_DATE_WINDOW.HRD.daysBack * 2,
-                    ),
-                }),
+            const from = shiftDate(
+                today,
+                -OVERTIME_DATE_WINDOW.HRD.daysBack * 2,
+            );
+            const [counts, parsed, employees] = await Promise.all([
+                OvertimeRequestService.countByStatus(prisma, { from }),
                 readWeeklyPayrollPolicy(prisma),
                 prisma.employee.findMany({
                     where: { status: 'ACTIVE' },
@@ -79,10 +95,18 @@ export const getOvertimeOverview = withTenant(
                     orderBy: { code: 'asc' },
                 }),
             ]);
+            const activeFilter = resolveFilter(status, counts);
+            const requests = await OvertimeRequestService.list(prisma, {
+                status: activeFilter === ALL_FILTER ? undefined : activeFilter,
+                from,
+                policy: parsed.policy,
+            });
             return {
                 requests,
                 employees,
                 today,
+                counts,
+                activeFilter,
                 overtimeSource: parsed.policy.overtime.source,
                 manualOvertimeBasis: parsed.policy.overtime.manualBasis,
                 canEdit: hasAnyRole(session.user, ['ADMIN', 'HRD']),

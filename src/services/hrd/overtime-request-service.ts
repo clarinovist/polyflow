@@ -23,7 +23,13 @@ import {
     validateOvertimeInput,
     type OvertimeRequestInput,
 } from './overtime-request-rules';
-import { applyOvertimeRule, readOvertimeRule } from './overtime-rule';
+import {
+    estimatedPaidHoursOf,
+    loadOvertimeHours,
+    overtimeKey,
+} from './overtime-payable-estimate';
+import type { WeeklyPayrollPolicy } from './weekly-payroll-policy';
+import { readWeeklyPayrollPolicy } from './weekly-payroll-policy-reader';
 
 type Tx = Prisma.TransactionClient;
 
@@ -161,50 +167,21 @@ export interface OvertimeListFilters {
     /** 'YYYY-MM-DD', inklusif. */
     from?: string;
     to?: string;
+    /** Aturan gaji tenant bila pemanggil sudah membacanya; kosong = dibaca di sini. */
+    policy?: WeeklyPayrollPolicy;
 }
 
-/** Jam lembur absensi per karyawan+tanggal, untuk dibandingkan dengan jam diajukan. */
-async function attendanceOvertimeFor(
-    db: PrismaClient,
-    rows: readonly { employeeId: string; workDate: Date }[],
-): Promise<Map<string, number>> {
-    if (rows.length === 0) return new Map();
-    const dates = rows.map((r) => r.workDate.getTime());
-    const records = await db.attendanceRecord.findMany({
-        where: {
-            employeeId: { in: [...new Set(rows.map((r) => r.employeeId))] },
-            workDate: {
-                gte: new Date(Math.min(...dates)),
-                lte: new Date(Math.max(...dates)),
-            },
-        },
-        select: {
-            employeeId: true,
-            workDate: true,
-            overtimeHours: true,
-            clockInAt: true,
-            isOvertimeShift: true,
-            workShift: { select: { startTime: true } },
-        },
-    });
-    const overtimeRule = await readOvertimeRule(db);
-    const totals = new Map<string, number>();
-    for (const r of records) {
-        const key = `${r.employeeId}|${dateKey(r.workDate)}`;
-        const { overtimeHours: hours } = applyOvertimeRule(
-            {
-                overtimeHours: r.overtimeHours?.toNumber() ?? 0,
-                overtimeEarnings: 0,
-                clockInAt: r.clockInAt,
-                workDate: r.workDate,
-                shiftStartTime: r.workShift.startTime,
-                isOvertimeShift: r.isOvertimeShift,
-            },
-            overtimeRule,
-        );
-        totals.set(key, (totals.get(key) ?? 0) + hours);
-    }
-    return totals;
+export type OvertimeStatusCounts = Record<OvertimeRequestStatus, number>;
+
+const EMPTY_STATUS_COUNTS: OvertimeStatusCounts = {
+    PENDING: 0,
+    APPROVED: 0,
+    REJECTED: 0,
+    CANCELLED: 0,
+};
+
+function startOfDay(isoDate: string): Date {
+    return new Date(`${isoDate}T00:00:00.000Z`);
 }
 
 export const OvertimeRequestService = {
@@ -309,45 +286,88 @@ export const OvertimeRequestService = {
         });
     },
 
-    /** Daftar HRD, terbaru dulu, beserta jam lembur absensi tanggal yang sama. */
+    /** Jumlah pengajuan per status pada rentang tanggal yang sama dengan `list`. */
+    async countByStatus(
+        db: PrismaClient,
+        filters: Pick<OvertimeListFilters, 'from' | 'to'> = {},
+    ): Promise<OvertimeStatusCounts> {
+        const groups = await db.overtimeRequest.groupBy({
+            by: ['status'],
+            where: {
+                workDate: {
+                    gte: filters.from ? startOfDay(filters.from) : undefined,
+                    lte: filters.to ? startOfDay(filters.to) : undefined,
+                },
+            },
+            _count: { _all: true },
+        });
+        return groups.reduce<OvertimeStatusCounts>(
+            (counts, group) => ({
+                ...counts,
+                [group.status]: group._count._all,
+            }),
+            EMPTY_STATUS_COUNTS,
+        );
+    },
+
+    /**
+     * Daftar HRD, terbaru dulu, beserta jam lembur absensi tanggal yang sama dan
+     * perkiraan jam yang dibayar (lihat overtime-payable-estimate.ts).
+     */
     async list(db: PrismaClient, filters: OvertimeListFilters = {}) {
         const rows = await db.overtimeRequest.findMany({
             where: {
                 status: filters.status,
                 workDate: {
-                    gte: filters.from
-                        ? new Date(`${filters.from}T00:00:00.000Z`)
-                        : undefined,
-                    lte: filters.to
-                        ? new Date(`${filters.to}T00:00:00.000Z`)
-                        : undefined,
+                    gte: filters.from ? startOfDay(filters.from) : undefined,
+                    lte: filters.to ? startOfDay(filters.to) : undefined,
                 },
             },
             orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
             take: HRD_LIST_LIMIT,
             include: {
-                employee: { select: { code: true, name: true } },
+                employee: { select: { code: true, name: true, payType: true } },
                 reviewedBy: { select: { name: true } },
             },
         });
-        const attendance = await attendanceOvertimeFor(db, rows);
-        return rows.map((row) => ({
-            id: row.id,
-            employeeId: row.employeeId,
-            employeeCode: row.employee.code,
-            employeeName: row.employee.name,
-            workDate: dateKey(row.workDate),
-            hours: row.hours.toNumber(),
-            attendanceOvertimeHours:
-                attendance.get(`${row.employeeId}|${dateKey(row.workDate)}`) ??
-                0,
-            reason: row.reason,
-            source: row.source,
-            status: row.status,
-            reviewedByName: row.reviewedBy?.name ?? null,
-            reviewNotes: row.reviewNotes,
-            createdAt: row.createdAt,
-        }));
+        if (rows.length === 0) return [];
+        const policy =
+            filters.policy ?? (await readWeeklyPayrollPolicy(db)).policy;
+        const hours = await loadOvertimeHours(
+            db,
+            rows.map((row) => ({
+                employeeId: row.employeeId,
+                workDate: row.workDate,
+                payType: row.employee.payType,
+            })),
+            policy,
+        );
+        return rows.map((row) => {
+            const found = hours.get(
+                overtimeKey(row.employeeId, dateKey(row.workDate)),
+            );
+            return {
+                id: row.id,
+                employeeId: row.employeeId,
+                employeeCode: row.employee.code,
+                employeeName: row.employee.name,
+                workDate: dateKey(row.workDate),
+                hours: row.hours.toNumber(),
+                attendanceOvertimeHours: found?.attendanceHours ?? 0,
+                estimatedPaidHours: estimatedPaidHoursOf({
+                    status: row.status,
+                    payType: row.employee.payType,
+                    policy,
+                    paidHours: found?.paidHours ?? 0,
+                }),
+                reason: row.reason,
+                source: row.source,
+                status: row.status,
+                reviewedByName: row.reviewedBy?.name ?? null,
+                reviewNotes: row.reviewNotes,
+                createdAt: row.createdAt,
+            };
+        });
     },
 
     /** Riwayat milik karyawan sendiri (HP). */

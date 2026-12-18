@@ -41,6 +41,13 @@ describe('KioskOvertimeRequest', () => {
         expect(trigger().hasAttribute('disabled')).toBe(true);
     });
 
+    it('promises only a review by HRD, not a payment amount', () => {
+        setup();
+
+        expect(screen.getByText(/Pengajuan dikirim ke HRD untuk diperiksa\. Besar lembur yang dibayar mengikuti aturan lembur perusahaan\./)).toBeTruthy();
+        expect(screen.queryByText(/dibayar setelah disetujui HRD/)).toBeNull();
+    });
+
     it('keeps submit disabled until a valid number of hours is chosen', async () => {
         setup();
         expect(submitButton().hasAttribute('disabled')).toBe(true);

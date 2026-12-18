@@ -3,31 +3,18 @@ import {
     OvertimeRequestsManager,
     type OvertimeRow,
 } from '@/components/hrd/overtime/OvertimeRequestsManager';
-import type { OvertimeStatus } from '@/components/hrd/overtime/overtime-labels';
 import { PageHeader } from '@/components/ui/page-header';
 
 const TITLE = 'Lembur';
 const DESCRIPTION =
     'Pengajuan lembur dari kiosk dan HP karyawan, serta lembur yang dicatat HRD.';
-const STATUSES: readonly OvertimeStatus[] = [
-    'PENDING',
-    'APPROVED',
-    'REJECTED',
-    'CANCELLED',
-];
-
-function parseStatus(value: string | undefined): OvertimeStatus | undefined {
-    return STATUSES.find((status) => status === value);
-}
-
 export default async function OvertimePage({
     searchParams,
 }: {
     searchParams: Promise<{ status?: string }>;
 }) {
     const params = await searchParams;
-    const status = parseStatus(params.status);
-    const res = await getOvertimeOverview(status);
+    const res = await getOvertimeOverview(params.status);
 
     if (!res.success) {
         return (
@@ -46,6 +33,8 @@ export default async function OvertimePage({
         overtimeSource,
         manualOvertimeBasis,
         canEdit,
+        counts,
+        activeFilter,
     } = res.data;
 
     return (
@@ -58,7 +47,8 @@ export default async function OvertimePage({
                 overtimeSource={overtimeSource}
                 manualOvertimeBasis={manualOvertimeBasis}
                 canEdit={canEdit}
-                activeFilter={status ?? 'ALL'}
+                counts={counts}
+                activeFilter={activeFilter}
             />
         </div>
     );

@@ -7,6 +7,7 @@ import {
     cancelOvertimeRequest,
     reviewOvertimeRequest,
 } from '@/actions/hrd/overtime';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -19,13 +20,26 @@ import {
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { OVERTIME_NOTE_MAX_LENGTH } from '@/lib/hrd/overtime-presets';
+import type { OvertimeSource } from '@/services/hrd/weekly-payroll-policy';
+import {
+    isApprovalPrimary,
+    overtimeActionImpact,
+    type OvertimeAction,
+    type OvertimeStatus,
+} from './overtime-labels';
 
-export type OvertimeAction = 'APPROVE' | 'REJECT' | 'CANCEL';
+export type { OvertimeAction };
 
 export interface OvertimeActionTarget {
     id: string;
     summary: string;
+    status: OvertimeStatus;
+    /** 'YYYY-MM-DD' */
+    workDate: string;
 }
+
+const WARNING_CLASS =
+    'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100';
 
 const COPY: Record<
     OvertimeAction,
@@ -53,9 +67,38 @@ function runAction(
     return reviewOvertimeRequest(id, action, notes);
 }
 
+function buttonVariant(
+    action: OvertimeAction | null,
+    source: OvertimeSource,
+): 'default' | 'outline' | 'destructive' {
+    if (action !== 'APPROVE') return 'destructive';
+    return isApprovalPrimary(source) ? 'default' : 'outline';
+}
+
+function ImpactNote({
+    action,
+    source,
+    target,
+}: {
+    action: OvertimeAction;
+    source: OvertimeSource;
+    target: OvertimeActionTarget;
+}) {
+    const impact = overtimeActionImpact(action, source, target);
+    if (impact.tone === 'warning') {
+        return (
+            <Alert className={WARNING_CLASS}>
+                <AlertDescription>{impact.text}</AlertDescription>
+            </Alert>
+        );
+    }
+    return <p className="text-sm text-muted-foreground">{impact.text}</p>;
+}
+
 interface Props {
     action: OvertimeAction | null;
     target: OvertimeActionTarget | null;
+    overtimeSource: OvertimeSource;
     onClose: () => void;
     onDone: () => void;
 }
@@ -63,6 +106,7 @@ interface Props {
 export function OvertimeActionDialog({
     action,
     target,
+    overtimeSource,
     onClose,
     onDone,
 }: Props) {
@@ -101,13 +145,22 @@ export function OvertimeActionDialog({
                     <DialogTitle>{copy?.title}</DialogTitle>
                     <DialogDescription>{target?.summary}</DialogDescription>
                 </DialogHeader>
+                {action && target && (
+                    <ImpactNote
+                        action={action}
+                        source={overtimeSource}
+                        target={target}
+                    />
+                )}
                 <div className="grid gap-1.5">
-                    <Label htmlFor="overtime-action-notes">Catatan</Label>
+                    <Label htmlFor="overtime-action-notes">
+                        Catatan untuk karyawan (boleh kosong)
+                    </Label>
                     <Textarea
                         id="overtime-action-notes"
                         value={notes}
                         maxLength={OVERTIME_NOTE_MAX_LENGTH}
-                        placeholder="Boleh kosong"
+                        placeholder="Contoh: alasan ditolak"
                         onChange={(e) => setNotes(e.target.value)}
                     />
                 </div>
@@ -116,9 +169,7 @@ export function OvertimeActionDialog({
                         Kembali
                     </Button>
                     <Button
-                        variant={
-                            action === 'APPROVE' ? 'default' : 'destructive'
-                        }
+                        variant={buttonVariant(action, overtimeSource)}
                         onClick={confirm}
                         disabled={pending}
                     >

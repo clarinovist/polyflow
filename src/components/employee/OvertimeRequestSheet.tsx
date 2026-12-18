@@ -111,8 +111,8 @@ export function OvertimeRequestSheet() {
                 <DialogHeader>
                     <DialogTitle>Ajukan Lembur</DialogTitle>
                     <DialogDescription>
-                        Lembur dibayar setelah disetujui HRD, sesuai jam pulang
-                        di absensi.
+                        Pengajuan dikirim ke HRD untuk diperiksa. Besar lembur
+                        yang dibayar mengikuti aturan lembur perusahaan.
                     </DialogDescription>
                 </DialogHeader>
 

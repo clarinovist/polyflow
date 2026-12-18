@@ -33,6 +33,13 @@ describe('OvertimeRequestSheet', () => {
         mockCreate.mockResolvedValue({ success: true, data: { id: 'ot-1' } });
     });
 
+    it('promises only a review by HRD, not a payment amount', () => {
+        open();
+
+        expect(screen.getByText(/Pengajuan dikirim ke HRD untuk diperiksa\. Besar lembur yang dibayar mengikuti aturan lembur perusahaan\./)).toBeTruthy();
+        expect(screen.queryByText(/dibayar setelah disetujui HRD/)).toBeNull();
+    });
+
     it('sends yesterday with 3 hours and a trimmed note', async () => {
         open();
         expect(submitButton().hasAttribute('disabled')).toBe(true);

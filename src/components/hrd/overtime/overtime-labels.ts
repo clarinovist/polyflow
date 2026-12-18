@@ -1,8 +1,12 @@
+import { formatOvertimeDate } from '@/lib/hrd/overtime-presets';
 import type {
     ManualOvertimeBasis,
     OvertimeSource,
 } from '@/services/hrd/weekly-payroll-policy';
 
+export type OvertimeAction = 'APPROVE' | 'REJECT' | 'CANCEL';
+export type OvertimeFilter = OvertimeStatus | 'ALL';
+export type OvertimeStatusCounts = Record<OvertimeStatus, number>;
 export type OvertimeStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type OvertimeRequestSourceLabel = 'KIOSK' | 'SELF_SERVICE' | 'HRD';
 
@@ -28,7 +32,7 @@ export const OVERTIME_SOURCE_LABEL: Record<OvertimeRequestSourceLabel, string> =
     };
 
 export const OVERTIME_FILTERS: ReadonlyArray<{
-    value: OvertimeStatus | 'ALL';
+    value: OvertimeFilter;
     label: string;
 }> = [
     { value: 'ALL', label: 'Semua' },
@@ -78,4 +82,85 @@ export function overtimePolicyNote(
     return paysApprovedHoursInFull(source, basis)
         ? APPROVED_HOURS_NOTE
         : OVERTIME_POLICY_NOTE[source];
+}
+
+/** Kalimat saat daftar kosong, per filter. */
+export const OVERTIME_EMPTY_MESSAGE: Record<OvertimeFilter, string> = {
+    ALL: 'Belum ada pengajuan lembur.',
+    PENDING: 'Tidak ada pengajuan yang menunggu.',
+    APPROVED: 'Belum ada lembur yang disetujui.',
+    REJECTED: 'Belum ada pengajuan yang ditolak.',
+    CANCELLED: 'Belum ada lembur yang dibatalkan.',
+};
+
+/** Tautan chip filter. "Semua" ditulis eksplisit supaya tidak tertimpa bawaan "Menunggu". */
+export function overtimeFilterHref(value: OvertimeFilter): string {
+    return `/hrd/overtime?status=${value}`;
+}
+
+/** Teks chip filter beserta jumlah pengajuannya, mis. "Menunggu (3)". */
+export function overtimeFilterLabel(
+    filter: { value: OvertimeFilter; label: string },
+    counts: OvertimeStatusCounts,
+): string {
+    const total =
+        filter.value === 'ALL'
+            ? Object.values(counts).reduce((sum, n) => sum + n, 0)
+            : counts[filter.value];
+    return `${filter.label} (${total})`;
+}
+
+/** Keterangan di kolom "Perkiraan dibayar" bila angkanya kosong (—). */
+export function unpaidEstimateNote(status: OvertimeStatus): string {
+    return status === 'PENDING' ? 'belum disetujui' : 'tidak dibayar';
+}
+
+export interface OvertimeImpact {
+    tone: 'info' | 'warning';
+    text: string;
+}
+
+const ACTION_NOUN: Record<OvertimeAction, string> = {
+    APPROVE: 'persetujuan ini',
+    REJECT: 'penolakan ini',
+    CANCEL: 'pembatalan ini',
+};
+
+/** Dampak satu tindakan ke gaji, menurut aturan lembur tenant. */
+export function overtimeActionImpact(
+    action: OvertimeAction,
+    source: OvertimeSource,
+    target: { status: OvertimeStatus; workDate: string },
+): OvertimeImpact {
+    const noun = ACTION_NOUN[action];
+    if (source === 'AUTO') {
+        return {
+            tone: 'info',
+            text: `Aturan lembur saat ini Otomatis: ${noun} tidak mengubah gaji; lembur dibayar dari absensi.`,
+        };
+    }
+    if (source === 'NONE') {
+        return {
+            tone: 'info',
+            text: `Aturan lembur saat ini Tidak dihitung: ${noun} tidak mengubah gaji; lembur tidak dibayar lewat gaji.`,
+        };
+    }
+    if (action === 'APPROVE') {
+        return {
+            tone: 'info',
+            text: 'Jam yang disetujui masuk upah lembur minggu gajian tanggal itu.',
+        };
+    }
+    if (action === 'CANCEL' && target.status === 'APPROVED') {
+        return {
+            tone: 'warning',
+            text: `Lembur ini tidak dibayar lagi. Gaji minggu yang memuat tanggal ${formatOvertimeDate(target.workDate)} ikut berubah.`,
+        };
+    }
+    return { tone: 'info', text: 'Lembur ini tidak dibayar.' };
+}
+
+/** Tombol Setujui hanya jadi tombol utama bila persetujuan memang memengaruhi gaji. */
+export function isApprovalPrimary(source: OvertimeSource): boolean {
+    return source === 'MANUAL';
 }

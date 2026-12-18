@@ -127,8 +127,9 @@ export function KioskOvertimeRequest({
                             Ajukan Lembur
                         </DialogTitle>
                         <DialogDescription className="text-base">
-                            Lembur dibayar setelah disetujui HRD, sesuai jam
-                            pulang di absensi.
+                            Pengajuan dikirim ke HRD untuk diperiksa. Besar
+                            lembur yang dibayar mengikuti aturan lembur
+                            perusahaan.
                         </DialogDescription>
                         <div className="flex flex-wrap items-center justify-center gap-2 text-lg sm:justify-start">
                             <span className="text-muted-foreground">Untuk</span>

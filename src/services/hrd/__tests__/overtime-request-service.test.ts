@@ -8,6 +8,7 @@ import { logActivity } from '@/lib/tools/audit';
 import { hashPin } from '../pin-helpers';
 import { KioskOvertimeService } from '../kiosk-overtime-service';
 import { OvertimeRequestService } from '../overtime-request-service';
+import { DEFAULT_WEEKLY_PAYROLL_POLICY } from '../weekly-payroll-policy';
 
 // 2026-11-11 12:00 WIB
 const NOW = new Date('2026-11-11T05:00:00.000Z');
@@ -24,6 +25,7 @@ function makeDb() {
             findMany: vi.fn(),
             create: vi.fn(),
             updateMany: vi.fn(),
+            groupBy: vi.fn(),
         },
         attendanceRecord: { findMany: vi.fn() },
         appSetting: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -394,10 +396,103 @@ describe('OvertimeRequestService.list', () => {
         expect(rows[0].attendanceOvertimeHours).toBe(0.75);
     });
 
+    it('has no estimated paid hours for a pending request under the MANUAL rule', async () => {
+        db.overtimeRequest.findMany.mockResolvedValue([
+            {
+                ...storedRequest(),
+                employee: { code: 'EMP-001', name: 'Budi', payType: 'DAILY' },
+                reason: null,
+                source: 'KIOSK',
+                reviewedBy: null,
+                reviewNotes: null,
+                createdAt: NOW,
+            },
+        ]);
+        db.appSetting.findUnique.mockResolvedValue({
+            value: JSON.stringify({ overtime: { source: 'MANUAL' } }),
+        });
+        db.attendanceRecord.findMany.mockResolvedValue([
+            {
+                employeeId: 'emp-1',
+                workDate: new Date(`${TODAY}T00:00:00.000Z`),
+                overtimeHours: dec(2),
+                ...attendanceShiftFields,
+            },
+        ]);
+
+        const rows = await OvertimeRequestService.list(asDb(db));
+
+        expect(rows[0].estimatedPaidHours).toBeNull();
+        expect(rows[0].attendanceOvertimeHours).toBe(2);
+    });
+
+    it('reuses the policy passed by the caller instead of reading it again', async () => {
+        db.overtimeRequest.findMany.mockResolvedValue([
+            {
+                ...storedRequest(),
+                reason: null,
+                source: 'KIOSK',
+                reviewedBy: null,
+                reviewNotes: null,
+                createdAt: NOW,
+            },
+        ]);
+        db.attendanceRecord.findMany.mockResolvedValue([]);
+
+        await OvertimeRequestService.list(asDb(db), {
+            policy: DEFAULT_WEEKLY_PAYROLL_POLICY,
+        });
+
+        expect(db.appSetting.findUnique).not.toHaveBeenCalled();
+    });
+
     it('skips the attendance query when there are no requests', async () => {
         db.overtimeRequest.findMany.mockResolvedValue([]);
         expect(await OvertimeRequestService.list(asDb(db))).toEqual([]);
         expect(db.attendanceRecord.findMany).not.toHaveBeenCalled();
+    });
+});
+
+describe('OvertimeRequestService.countByStatus', () => {
+    it('counts requests per status and fills missing statuses with zero', async () => {
+        db.overtimeRequest.groupBy.mockResolvedValue([
+            { status: 'PENDING', _count: { _all: 3 } },
+            { status: 'APPROVED', _count: { _all: 5 } },
+        ]);
+
+        const counts = await OvertimeRequestService.countByStatus(asDb(db), {
+            from: '2026-09-10',
+        });
+
+        expect(counts).toEqual({
+            PENDING: 3,
+            APPROVED: 5,
+            REJECTED: 0,
+            CANCELLED: 0,
+        });
+        expect(db.overtimeRequest.groupBy).toHaveBeenCalledWith({
+            by: ['status'],
+            where: {
+                workDate: {
+                    gte: new Date('2026-09-10T00:00:00.000Z'),
+                    lte: undefined,
+                },
+            },
+            _count: { _all: true },
+        });
+    });
+
+    it('returns all zeros when nothing falls in the window', async () => {
+        db.overtimeRequest.groupBy.mockResolvedValue([]);
+
+        const counts = await OvertimeRequestService.countByStatus(asDb(db));
+
+        expect(counts).toEqual({
+            PENDING: 0,
+            APPROVED: 0,
+            REJECTED: 0,
+            CANCELLED: 0,
+        });
     });
 });
 

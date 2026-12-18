@@ -26,15 +26,25 @@ import {
 } from './OvertimeActionDialog';
 import { OvertimeRecordDialog } from './OvertimeRecordDialog';
 import {
+    OVERTIME_EMPTY_MESSAGE,
     OVERTIME_FILTERS,
     OVERTIME_SOURCE_LABEL,
     OVERTIME_STATUS_BADGE,
     OVERTIME_STATUS_LABEL,
-    type OvertimeRequestSourceLabel,
-    type OvertimeStatus,
+    isApprovalPrimary,
+    overtimeFilterHref,
+    overtimeFilterLabel,
     overtimePolicyNote,
     paysApprovedHoursInFull,
+    unpaidEstimateNote,
+    type OvertimeFilter,
+    type OvertimeRequestSourceLabel,
+    type OvertimeStatus,
+    type OvertimeStatusCounts,
 } from './overtime-labels';
+
+const WARNING_BANNER_CLASS =
+    'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100';
 
 export interface OvertimeRow {
     id: string;
@@ -43,6 +53,8 @@ export interface OvertimeRow {
     workDate: string;
     hours: number;
     attendanceOvertimeHours: number;
+    /** Jam yang akan masuk gaji menurut aturan saat ini; null = belum/tidak dibayar. */
+    estimatedPaidHours: number | null;
     reason: string | null;
     source: OvertimeRequestSourceLabel;
     status: OvertimeStatus;
@@ -57,7 +69,8 @@ interface Props {
     overtimeSource: OvertimeSource;
     manualOvertimeBasis: ManualOvertimeBasis;
     canEdit: boolean;
-    activeFilter: OvertimeStatus | 'ALL';
+    counts: OvertimeStatusCounts;
+    activeFilter: OvertimeFilter;
 }
 
 function formatDate(isoDate: string): string {
@@ -82,17 +95,37 @@ function paidHoursHint(row: OvertimeRow, isPaidInFull: boolean): string | null {
     return `Absensi hanya mencatat ${formatOvertimeHours(row.attendanceOvertimeHours)} lebih dari jam shift`;
 }
 
+function PaidEstimate({ row }: { row: OvertimeRow }) {
+    if (row.estimatedPaidHours === null) {
+        return (
+            <>
+                <span aria-label="Tidak ada perkiraan">—</span>
+                <div className="text-xs text-muted-foreground">
+                    {unpaidEstimateNote(row.status)}
+                </div>
+            </>
+        );
+    }
+    return <>{formatOvertimeHours(row.estimatedPaidHours)}</>;
+}
+
 function RowActions({
     row,
+    isApproveProminent,
     onAction,
 }: {
     row: OvertimeRow;
+    isApproveProminent: boolean;
     onAction: (action: OvertimeAction, row: OvertimeRow) => void;
 }) {
     if (row.status === 'PENDING') {
         return (
             <div className="flex justify-end gap-2">
-                <Button size="sm" onClick={() => onAction('APPROVE', row)}>
+                <Button
+                    size="sm"
+                    variant={isApproveProminent ? 'default' : 'outline'}
+                    onClick={() => onAction('APPROVE', row)}
+                >
                     Setujui
                 </Button>
                 <Button
@@ -128,6 +161,7 @@ export function OvertimeRequestsManager({
     overtimeSource,
     manualOvertimeBasis,
     canEdit,
+    counts,
     activeFilter,
 }: Props) {
     const router = useRouter();
@@ -138,10 +172,16 @@ export function OvertimeRequestsManager({
         overtimeSource,
         manualOvertimeBasis,
     );
+    const isApproveProminent = isApprovalPrimary(overtimeSource);
 
     const openAction = (next: OvertimeAction, row: OvertimeRow) => {
         setAction(next);
-        setTarget({ id: row.id, summary: summaryOf(row) });
+        setTarget({
+            id: row.id,
+            summary: summaryOf(row),
+            status: row.status,
+            workDate: row.workDate,
+        });
     };
     const closeAction = () => {
         setAction(null);
@@ -151,7 +191,9 @@ export function OvertimeRequestsManager({
     return (
         <div className="space-y-4">
             <Alert
-                variant={note.tone === 'warning' ? 'destructive' : 'default'}
+                className={
+                    note.tone === 'warning' ? WARNING_BANNER_CLASS : undefined
+                }
             >
                 <AlertDescription>
                     {note.text}{' '}
@@ -172,11 +214,7 @@ export function OvertimeRequestsManager({
                     {OVERTIME_FILTERS.map((f) => (
                         <Link
                             key={f.value}
-                            href={
-                                f.value === 'ALL'
-                                    ? '/hrd/overtime'
-                                    : `/hrd/overtime?status=${f.value}`
-                            }
+                            href={overtimeFilterHref(f.value)}
                             aria-current={
                                 activeFilter === f.value ? 'page' : undefined
                             }
@@ -187,7 +225,7 @@ export function OvertimeRequestsManager({
                                     : 'text-muted-foreground hover:bg-muted',
                             )}
                         >
-                            {f.label}
+                            {overtimeFilterLabel(f, counts)}
                         </Link>
                     ))}
                 </nav>
@@ -202,7 +240,7 @@ export function OvertimeRequestsManager({
 
             {requests.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
-                    Belum ada pengajuan lembur.
+                    {OVERTIME_EMPTY_MESSAGE[activeFilter]}
                 </p>
             ) : (
                 <Table>
@@ -216,13 +254,19 @@ export function OvertimeRequestsManager({
                             <TableHead className="text-right">
                                 Lembur di absensi
                             </TableHead>
-                            <TableHead>Keterangan</TableHead>
+                            <TableHead
+                                className="text-right"
+                                title="Jam lembur yang akan masuk gaji menurut aturan lembur saat ini"
+                            >
+                                Perkiraan dibayar
+                            </TableHead>
                             <TableHead>Status</TableHead>
                             {canEdit && (
                                 <TableHead className="text-right">
                                     Aksi
                                 </TableHead>
                             )}
+                            <TableHead>Keterangan</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -255,13 +299,8 @@ export function OvertimeRequestsManager({
                                             </div>
                                         )}
                                     </TableCell>
-                                    <TableCell className="max-w-xs text-sm">
-                                        {row.reason ?? '-'}
-                                        {row.reviewNotes && (
-                                            <div className="text-xs text-muted-foreground">
-                                                Catatan: {row.reviewNotes}
-                                            </div>
-                                        )}
+                                    <TableCell className="text-right tabular-nums">
+                                        <PaidEstimate row={row} />
                                     </TableCell>
                                     <TableCell>
                                         <span
@@ -284,10 +323,21 @@ export function OvertimeRequestsManager({
                                         <TableCell>
                                             <RowActions
                                                 row={row}
+                                                isApproveProminent={
+                                                    isApproveProminent
+                                                }
                                                 onAction={openAction}
                                             />
                                         </TableCell>
                                     )}
+                                    <TableCell className="min-w-48 max-w-xs text-sm">
+                                        {row.reason ?? '-'}
+                                        {row.reviewNotes && (
+                                            <div className="text-xs text-muted-foreground">
+                                                Catatan: {row.reviewNotes}
+                                            </div>
+                                        )}
+                                    </TableCell>
                                 </TableRow>
                             );
                         })}
@@ -298,6 +348,7 @@ export function OvertimeRequestsManager({
             <OvertimeActionDialog
                 action={action}
                 target={target}
+                overtimeSource={overtimeSource}
                 onClose={closeAction}
                 onDone={() => {
                     closeAction();

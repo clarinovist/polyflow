@@ -1,5 +1,10 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    OVERTIME_STATUS_BADGE,
+    OVERTIME_STATUS_LABEL,
+} from '@/components/hrd/overtime/overtime-labels';
 import { formatOvertimeHours } from '@/lib/hrd/overtime-presets';
+import { cn } from '@/lib/utils/utils';
 
 export interface MyOvertimeRequestRow {
     id: string;
@@ -11,18 +16,10 @@ export interface MyOvertimeRequestRow {
     reviewNotes: string | null;
 }
 
+/** Karyawan perlu tahu siapa yang memegang pengajuannya; warna sama dengan halaman HRD. */
 const STATUS_LABEL: Record<MyOvertimeRequestRow['status'], string> = {
-    PENDING: 'Menunggu',
-    APPROVED: 'Disetujui',
-    REJECTED: 'Ditolak',
-    CANCELLED: 'Dibatalkan',
-};
-
-const STATUS_CLASS: Record<MyOvertimeRequestRow['status'], string> = {
-    PENDING: 'bg-amber-100 text-amber-700',
-    APPROVED: 'bg-emerald-100 text-emerald-700',
-    REJECTED: 'bg-rose-100 text-rose-700',
-    CANCELLED: 'bg-muted text-muted-foreground',
+    ...OVERTIME_STATUS_LABEL,
+    PENDING: 'Menunggu persetujuan HRD',
 };
 
 function formatShort(isoDate: string): string {
@@ -68,7 +65,10 @@ export function MyOvertimeRequestsCard({
                                 </div>
                             </div>
                             <div
-                                className={`text-xs px-2 py-0.5 rounded-full inline-block self-start ${STATUS_CLASS[r.status]}`}
+                                className={cn(
+                                    'ml-3 inline-block shrink-0 self-start rounded-full px-2 py-0.5 text-xs',
+                                    OVERTIME_STATUS_BADGE[r.status],
+                                )}
                             >
                                 {STATUS_LABEL[r.status]}
                             </div>
