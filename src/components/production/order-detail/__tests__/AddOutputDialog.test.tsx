@@ -299,7 +299,8 @@ describe('WO output production date', () => {
             expect(alert.textContent).not.toContain('Finance');
         }
         expect(alert.textContent).not.toContain('vektor');
-        expect(document.activeElement).toBe(alert);
+        // Fokus dipindah di useEffect InputFailureNotice, jadi bisa tiba setelah alert muncul di DOM.
+        await waitFor(() => expect(document.activeElement).toBe(alert));
         fireEvent.submit(form());
         await waitFor(() => expect(toast.success).toHaveBeenCalled());
         expect(vi.mocked(addProductionOutput).mock.calls[0][0].clientRequestId).toBe(vi.mocked(addProductionOutput).mock.calls[1][0].clientRequestId);
