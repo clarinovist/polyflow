@@ -31,7 +31,10 @@ const GENERIC_LEAVE_LABEL = 'Izin';
 const ABSENT_LABEL = 'Alpa';
 const OPEN_DAY_LABEL = 'Absen pulang belum tercatat';
 
-/** Hari yang tampil di slip: hadir, izin, atau alpa. Hari tanpa catatan dilewati. */
+const NO_RECORD_LABEL = 'Tanpa keterangan';
+const SUNDAY = 0;
+
+/** Hari yang selalu tampil di slip: hadir, izin, atau alpa. */
 const SLIP_ROW_STATUSES: readonly WeeklyDayStatus[] = [
     'PRESENT',
     'PAID_LEAVE',
@@ -43,8 +46,15 @@ const SLIP_ROW_STATUSES: readonly WeeklyDayStatus[] = [
 export interface WeeklyPayslipRow {
     /** YYYY-MM-DD. */
     date: string;
-    isPresent: boolean;
-    /** Keterangan baris: jenis izin, "Alpa", atau catatan hari hadir; null bila tidak ada. */
+    /**
+     * true bila hari itu punya upah (hadir atau bernominal): kolom Perhari dan
+     * Lembur dicetak. false: keterangan dicetak di kolom itu sebagai gantinya.
+     */
+    hasWage: boolean;
+    /**
+     * Keterangan baris: jenis izin, "Alpa", "Tanpa keterangan" (hari kerja tanpa
+     * catatan), atau catatan hari hadir; null bila tidak ada.
+     */
     note: string | null;
     isLate: boolean;
     /** Kolom "Perhari": upah harian, atau upah borongan untuk karyawan borongan. */
@@ -93,6 +103,20 @@ function leaveLabel(
     return type ? LEAVE_LABELS[type] : GENERIC_LEAVE_LABEL;
 }
 
+function isSunday(date: string): boolean {
+    return new Date(date + 'T00:00:00.000Z').getUTCDay() === SUNDAY;
+}
+
+/**
+ * Hari tampil di slip bila ada catatan kehadiran, ada nominal, atau hari kerja
+ * (bukan Minggu) yang belum ada catatannya; hari yang belum tiba dan Minggu
+ * kosong dilewati.
+ */
+function isRowShown(day: WeeklyPayrollDay): boolean {
+    if (SLIP_ROW_STATUSES.includes(day.status) || day.amount !== 0) return true;
+    return day.status === 'NO_RECORD' && !isSunday(day.date);
+}
+
 function rowNote(day: WeeklyPayrollDay): string | null {
     switch (day.status) {
         case 'PAID_LEAVE':
@@ -105,6 +129,8 @@ function rowNote(day: WeeklyPayrollDay): string | null {
             return ABSENT_LABEL;
         case 'PRESENT':
             return day.actualHours === null ? OPEN_DAY_LABEL : null;
+        case 'NO_RECORD':
+            return day.amount !== 0 ? null : NO_RECORD_LABEL;
         default:
             return null;
     }
@@ -113,7 +139,7 @@ function rowNote(day: WeeklyPayrollDay): string | null {
 function toRow(day: WeeklyPayrollDay, isPiece: boolean): WeeklyPayslipRow {
     return {
         date: day.date,
-        isPresent: day.status === 'PRESENT',
+        hasWage: day.status === 'PRESENT' || day.amount !== 0,
         note: rowNote(day),
         isLate: day.isLate,
         dailyWage: isPiece ? day.pieceEarnings : day.dailyWage,
@@ -141,9 +167,7 @@ export function buildWeeklyPayslip(payroll: WeeklyPayroll): WeeklyPayslipView {
         payType: payroll.payType,
         weekStart: payroll.weekStart.toISOString().slice(0, 10),
         weekEnd: payroll.weekEnd.toISOString().slice(0, 10),
-        rows: payroll.days
-            .filter((day) => SLIP_ROW_STATUSES.includes(day.status))
-            .map((day) => toRow(day, isPiece)),
+        rows: payroll.days.filter(isRowShown).map((day) => toRow(day, isPiece)),
         attendanceBonus: bonusLine(payroll),
         total: round2(payroll.totalEarnings + payroll.attendanceBonus),
         roundedTotal: payroll.grossPay,

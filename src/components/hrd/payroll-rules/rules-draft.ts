@@ -116,5 +116,11 @@ export function describeRetroactiveChanges(
             : [
                   'Waktu potong BPJS berubah. Potongan bulan berjalan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
               ];
-    return [...weekChange, ...bpjsChange];
+    const pieceWorkChange =
+        next.pieceWork.requireAttendance === saved.pieceWork.requireAttendance
+            ? []
+            : [
+                  'Aturan upah borongan berubah. Upah borongan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
+              ];
+    return [...weekChange, ...bpjsChange, ...pieceWorkChange];
 }

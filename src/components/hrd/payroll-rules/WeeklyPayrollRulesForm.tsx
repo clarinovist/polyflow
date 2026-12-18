@@ -15,6 +15,7 @@ import {
     DailyWageSection,
     OvertimeSection,
     PayWeekSection,
+    PieceWorkSection,
     RoundingSection,
 } from './rule-sections';
 import {
@@ -118,6 +119,11 @@ export function WeeklyPayrollRulesForm({
             <OvertimeSection
                 value={draft.policy.overtime}
                 onChange={(value) => setSection('overtime', value)}
+                disabled={disabled}
+            />
+            <PieceWorkSection
+                value={draft.policy.pieceWork}
+                onChange={(value) => setSection('pieceWork', value)}
                 disabled={disabled}
             />
             <AttendanceBonusSection

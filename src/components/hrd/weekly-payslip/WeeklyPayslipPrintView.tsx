@@ -94,14 +94,14 @@ function PayslipRow({ row }: { row: WeeklyPayslipRow }) {
                 {row.isLate && (
                     <span className="slip-small text-[10px]"> (telat)</span>
                 )}
-                {row.isPresent && row.note && (
+                {row.hasWage && row.note && (
                     <span className="slip-small block text-[10px]">
                         {row.note}
                     </span>
                 )}
             </td>
             <td className={CELL}>{dateFormat.format(date)}</td>
-            {row.isPresent ? (
+            {row.hasWage ? (
                 <>
                     <td className={CELL + ' text-right'}>
                         {money(row.dailyWage)}

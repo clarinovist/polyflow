@@ -13,7 +13,7 @@ function dayRow(
 ): WeeklyPayslipRow {
     return {
         date,
-        isPresent: true,
+        hasWage: true,
         note: null,
         isLate: false,
         dailyWage: 88000,
@@ -100,13 +100,13 @@ describe('WeeklyPayslipPrintView', () => {
                 rows: [
                     dayRow('2026-12-14'),
                     dayRow('2026-12-15', {
-                        isPresent: false,
+                        hasWage: false,
                         note: 'Izin',
                         dailyWage: 0,
                         amount: 0,
                     }),
                     dayRow('2026-12-16', {
-                        isPresent: false,
+                        hasWage: false,
                         note: 'Alpa',
                         dailyWage: 0,
                         amount: 0,
@@ -122,6 +122,47 @@ describe('WeeklyPayslipPrintView', () => {
             'Rabu',
         );
         expect(screen.getAllByText('88.000')).toHaveLength(2);
+    });
+
+    it('prints "Tanpa keterangan" across the wage columns for a day without a record', () => {
+        renderSlips([
+            slip({
+                rows: [
+                    dayRow('2026-12-14', {
+                        hasWage: false,
+                        note: 'Tanpa keterangan',
+                        dailyWage: 0,
+                        amount: 0,
+                    }),
+                ],
+            }),
+        ]);
+
+        const cell = screen.getByText('Tanpa keterangan');
+        expect(cell.closest('tr')?.textContent).toContain('Senin');
+        expect(cell.getAttribute('colspan')).toBe('2');
+    });
+
+    it('prints the wage of a day that earned money without being a present day', () => {
+        renderSlips([
+            slip({
+                payType: 'PIECE',
+                rows: [
+                    dayRow('2026-12-14', {
+                        hasWage: true,
+                        note: 'Alpa',
+                        dailyWage: 75000,
+                        amount: 75000,
+                    }),
+                ],
+            }),
+        ]);
+
+        const row = screen.getByText('Senin').closest('tr')!;
+        expect(row.textContent).toContain('75.000');
+        expect(within(row).getAllByText('75.000')).toHaveLength(2);
+        // Catatan kecil di bawah nama hari, bukan sel keterangan.
+        expect(within(row).getByText('Alpa').getAttribute('colspan')).toBeNull();
     });
 
     it('marks a late day and explains why the premi was not earned', () => {

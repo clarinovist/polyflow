@@ -27,6 +27,9 @@ import {
     DAILY_WAGE_OPTIONS,
     MANUAL_OVERTIME_BASIS_OPTIONS,
     OVERTIME_OPTIONS,
+    PIECE_WORK_OPTIONS,
+    pieceWorkChoiceOf,
+    pieceWorkRuleOf,
     ROUNDING_DIRECTION_OPTIONS,
     ROUNDING_KEY_BY_UNIT,
     ROUNDING_UNIT_BY_KEY,
@@ -344,6 +347,27 @@ export function BpjsSection({
                 value={value.timing}
                 options={BPJS_TIMING_OPTIONS}
                 onChange={(timing) => onChange({ timing })}
+                disabled={disabled}
+            />
+        </RuleSection>
+    );
+}
+
+export function PieceWorkSection({
+    value,
+    onChange,
+    disabled,
+}: SectionProps<'pieceWork'>) {
+    return (
+        <RuleSection
+            title={WEEKLY_PAYROLL_SECTION_LABELS.pieceWork}
+            description="Apakah upah borongan harus ada absensi hadir di tanggal produksi. Hasil produksi tanpa tarif tetap tidak dibayar."
+        >
+            <RuleChoice
+                legend="Syarat absensi upah borongan"
+                value={pieceWorkChoiceOf(value)}
+                options={PIECE_WORK_OPTIONS}
+                onChange={(choice) => onChange(pieceWorkRuleOf(choice))}
                 disabled={disabled}
             />
         </RuleSection>

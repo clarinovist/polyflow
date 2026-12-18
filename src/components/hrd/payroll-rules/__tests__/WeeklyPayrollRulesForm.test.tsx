@@ -86,7 +86,10 @@ describe('WeeklyPayrollRulesForm', () => {
             'true',
         );
         expect(saveButton().disabled).toBe(true);
-        expect(summaryLines()).toHaveLength(6);
+        expect(summaryLines()).toHaveLength(7);
+        expect(
+            radio('Hanya bila ada absensi hadir').getAttribute('aria-checked'),
+        ).toBe('true');
         expect(summaryLines()[0]).toBe('Minggu gajian Senin–Minggu');
     });
 
@@ -273,7 +276,7 @@ describe('WeeklyPayrollRulesForm', () => {
         fireEvent.click(radio('Selalu ke atas'));
 
         expect(summaryLines()[0]).toBe('Minggu gajian Sabtu–Jumat');
-        expect(summaryLines()[4]).toBe(
+        expect(summaryLines()[5]).toBe(
             'BPJS dipotong seperempat tiap minggu, empat kali sebulan',
         );
         expect(screen.getByText('Satu minggu gajian: Sabtu–Jumat.')).toBeTruthy();
@@ -307,6 +310,49 @@ describe('WeeklyPayrollRulesForm', () => {
         expect(question).toContain('dari Senin–Minggu menjadi Sabtu–Jumat');
         expect(question).toContain('Waktu potong BPJS berubah');
         expect(question).toContain('Lanjutkan menyimpan?');
+    });
+
+    it('saves the piece work rule that pays without looking at attendance, after confirming', async () => {
+        renderForm();
+
+        fireEvent.click(
+            radio('Sesuai hasil produksi, tanpa melihat absensi'),
+        );
+        expect(summaryLines()[3]).toBe(
+            'Borongan dibayar sesuai hasil produksi, tanpa melihat absensi',
+        );
+        fireEvent.click(saveButton());
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({
+                ...base,
+                pieceWork: { requireAttendance: false },
+            }),
+        );
+        expect(window.confirm).toHaveBeenCalledTimes(1);
+        const [question] = vi.mocked(window.confirm).mock.calls[0];
+        expect(question).toContain('Aturan upah borongan berubah');
+        await waitFor(() => expect(saveButton().disabled).toBe(true));
+    });
+
+    it('shows the saved piece work choice and lets HR go back to requiring attendance', async () => {
+        renderForm({ ...base, pieceWork: { requireAttendance: false } });
+
+        expect(
+            radio('Sesuai hasil produksi, tanpa melihat absensi').getAttribute(
+                'aria-checked',
+            ),
+        ).toBe('true');
+
+        fireEvent.click(radio('Hanya bila ada absensi hadir'));
+        fireEvent.click(saveButton());
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({
+                ...base,
+                pieceWork: { requireAttendance: true },
+            }),
+        );
     });
 
     it('saves nothing and keeps the choices when the pay week change is not confirmed', () => {

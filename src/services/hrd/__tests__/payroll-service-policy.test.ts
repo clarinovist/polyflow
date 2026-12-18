@@ -895,3 +895,125 @@ describe('PayrollService by date — overtime MANUAL, approved hours basis', () 
         expect(result.totalEarnings).toBe(0);
     });
 });
+
+describe('PayrollService by date — piece work attendance rule', () => {
+    const pieceExecution = (overrides: Record<string, unknown> = {}) => ({
+        id: 'exec-1',
+        startTime: new Date('2026-07-14T02:00:00.000Z'),
+        quantityProduced: dec(100),
+        pieceRateSnapshot: dec(150),
+        pieceEarnings: dec(15000),
+        pieceMachineType: 'RAFIA',
+        ...overrides,
+    });
+    const pieceWorkerWithoutAttendance = (
+        execution: Record<string, unknown> = pieceExecution(),
+    ) => {
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([]);
+        mockDb.productionExecution.findMany.mockResolvedValue([execution]);
+    };
+
+    it('does not pay an execution without attendance by default', async () => {
+        pieceWorkerWithoutAttendance();
+
+        const result = await byDate();
+
+        expect(result.totalPieceEarnings).toBe(0);
+        expect(result.totalKgPaid).toBe(0);
+        expect(result.totalKgUnpaid).toBe(100);
+        expect(result.netPay).toBe(0);
+        expect(result.exceptions).toHaveLength(1);
+        expect(result.exceptions[0]).toMatchObject({
+            executionId: 'exec-1',
+            paid: false,
+            reason: 'NO_ATTENDANCE',
+        });
+    });
+
+    it('treats rules saved before piece work existed like the default', async () => {
+        const { pieceWork: _pieceWork, ...legacy } =
+            DEFAULT_WEEKLY_PAYROLL_POLICY;
+        mockDb.appSetting.findMany.mockResolvedValue([
+            { key: WEEKLY_PAYROLL_POLICY_KEY, value: JSON.stringify(legacy) },
+        ]);
+        pieceWorkerWithoutAttendance();
+
+        const result = await byDate();
+
+        expect(result.totalPieceEarnings).toBe(0);
+        expect(result.exceptions[0]?.reason).toBe('NO_ATTENDANCE');
+    });
+
+    it('pays a rated execution without attendance when attendance is not required', async () => {
+        storeRules({ pieceWork: { requireAttendance: false } });
+        pieceWorkerWithoutAttendance();
+
+        const result = await byDate();
+
+        expect(result.totalPieceEarnings).toBe(15000);
+        expect(result.totalKgPaid).toBe(100);
+        expect(result.totalKgUnpaid).toBe(0);
+        expect(result.totalEarnings).toBe(15000);
+        expect(result.grossPay).toBe(15000);
+        expect(result.netPay).toBe(15000);
+        expect(result.exceptions).toEqual([]);
+        expect(result.pieceLines[0]).toMatchObject({
+            executionId: 'exec-1',
+            paid: true,
+        });
+        expect(result.days.find((d) => d.date === '2026-07-14')).toMatchObject({
+            pieceEarnings: 15000,
+            amount: 15000,
+        });
+    });
+
+    it('still pays nothing for an execution without a rate', async () => {
+        storeRules({ pieceWork: { requireAttendance: false } });
+        pieceWorkerWithoutAttendance(
+            pieceExecution({ pieceRateSnapshot: null, pieceEarnings: null }),
+        );
+
+        const result = await byDate();
+
+        expect(result.totalPieceEarnings).toBe(0);
+        expect(result.totalKgUnpaid).toBe(100);
+        expect(result.exceptions[0]).toMatchObject({
+            paid: false,
+            reason: 'RATE_MISSING',
+        });
+    });
+
+    it('pays the same with attendance whichever way the rule is set', async () => {
+        storeRules({ pieceWork: { requireAttendance: false } });
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            attendance('2026-07-14', {
+                dailyEarnings: dec(0),
+                totalEarnings: dec(0),
+            }),
+        ]);
+        mockDb.productionExecution.findMany.mockResolvedValue([
+            pieceExecution(),
+        ]);
+
+        const result = await byDate();
+
+        expect(result.totalPieceEarnings).toBe(15000);
+        expect(result.exceptions).toEqual([]);
+    });
+
+    it('does not make a daily employee earn without attendance', async () => {
+        storeRules({ pieceWork: { requireAttendance: false } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([]);
+
+        const result = await byDate();
+
+        expect(result.totalEarnings).toBe(0);
+        expect(result.netPay).toBe(0);
+    });
+});

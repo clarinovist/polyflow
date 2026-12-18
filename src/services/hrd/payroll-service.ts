@@ -429,6 +429,10 @@ export const PayrollService = {
             const weekStartKey = weekStart.toISOString().slice(0, 10);
             const weekEndKey = weekEnd.toISOString().slice(0, 10);
 
+            // Aturan HRD: borongan bertarif boleh dibayar walau tidak ada absensi hadir.
+            const isPayableWithoutAttendance =
+                !context.policy.pieceWork.requireAttendance;
+
             for (const ex of executions) {
                 const dateKey = wibDateStringFrom(ex.startTime);
                 // Gate: only count executions whose WIB date falls within the actual week
@@ -441,7 +445,8 @@ export const PayrollService = {
                         : toNum(ex.pieceRateSnapshot);
                 const earnings =
                     ex.pieceEarnings == null ? null : toNum(ex.pieceEarnings);
-                const hasAttendance = attendedDates.has(dateKey);
+                const hasAttendance =
+                    attendedDates.has(dateKey) || isPayableWithoutAttendance;
                 const hasRate = rate != null && rate > 0 && earnings != null;
 
                 const line: PiecePayrollLine = {

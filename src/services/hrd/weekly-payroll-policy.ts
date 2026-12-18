@@ -89,6 +89,14 @@ export const weeklyPayrollPolicySchema = z.object({
         ]),
         direction: z.enum(ROUNDING_DIRECTIONS),
     }),
+    pieceWork: z.object({
+        /**
+         * true: hasil produksi hanya dibayar di tanggal yang punya absensi hadir.
+         * false: semua hasil produksi bertarif dibayar tanpa melihat absensi.
+         * Aturan tersimpan lama tanpa bagian ini memakai bawaan (true).
+         */
+        requireAttendance: z.boolean(),
+    }),
 });
 
 export type WeeklyPayrollPolicy = z.infer<typeof weeklyPayrollPolicySchema>;
@@ -122,6 +130,7 @@ export const DEFAULT_WEEKLY_PAYROLL_POLICY: WeeklyPayrollPolicy = deepFreeze({
     },
     bpjs: { timing: 'MONTH_END_WEEK' },
     rounding: { unit: 0, direction: 'NEAREST' },
+    pieceWork: { requireAttendance: true },
 });
 
 const POLICY_SECTIONS = Object.keys(
@@ -434,6 +443,12 @@ function describeDailyWage(rule: WeeklyPayrollPolicy['dailyWage']): string {
     return 'Upah harian dihitung sesuai jam kerja';
 }
 
+function describePieceWork(rule: WeeklyPayrollPolicy['pieceWork']): string {
+    return rule.requireAttendance
+        ? 'Borongan dibayar hanya bila ada absensi hadir di tanggal produksi'
+        : 'Borongan dibayar sesuai hasil produksi, tanpa melihat absensi';
+}
+
 function describeOvertime(rule: WeeklyPayrollPolicy['overtime']): string {
     if (rule.source === 'NONE') return 'Lembur tidak dihitung otomatis';
     if (rule.source === 'AUTO')
@@ -485,6 +500,7 @@ export const WEEKLY_PAYROLL_SECTION_LABELS: Record<
     attendanceBonus: 'Premi hadir',
     bpjs: 'Potongan BPJS',
     rounding: 'Pembulatan total',
+    pieceWork: 'Upah borongan',
 };
 
 /** Alasan premi hadir tidak diterima minggu itu; null bila diterima atau bukan penerima. */
@@ -511,6 +527,7 @@ export function describeWeeklyPayrollPolicy(
         `Minggu gajian ${describePayWeek(policy.weekStartDay)}`,
         describeDailyWage(policy.dailyWage),
         describeOvertime(policy.overtime),
+        describePieceWork(policy.pieceWork),
         describeAttendanceBonus(policy.attendanceBonus),
         describeBpjsTiming(policy.bpjs.timing),
         describeRounding(policy.rounding),

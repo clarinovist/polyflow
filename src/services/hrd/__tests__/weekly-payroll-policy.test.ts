@@ -43,6 +43,7 @@ describe('DEFAULT_WEEKLY_PAYROLL_POLICY', () => {
             },
             bpjs: { timing: 'MONTH_END_WEEK' },
             rounding: { unit: 0, direction: 'NEAREST' },
+            pieceWork: { requireAttendance: true },
         });
     });
 
@@ -85,6 +86,7 @@ describe('parseWeeklyPayrollPolicy', () => {
             },
             bpjs: { timing: 'EVERY_WEEK' },
             rounding: { unit: 1000, direction: 'DOWN' },
+            pieceWork: { requireAttendance: false },
         };
         const parsed = parseWeeklyPayrollPolicyDetailed(JSON.stringify(custom));
         expect(parsed.policy).toEqual(custom);
@@ -152,9 +154,43 @@ describe('parseWeeklyPayrollPolicy', () => {
         expect(parsed.invalidSections).toEqual(['overtime']);
     });
 
+    it('reads a stored rule saved before piece work existed with the default, without flagging it', () => {
+        const { pieceWork: _pieceWork, ...stored } =
+            DEFAULT_WEEKLY_PAYROLL_POLICY;
+        const parsed = parseWeeklyPayrollPolicyDetailed(JSON.stringify(stored));
+
+        expect(parsed.policy.pieceWork).toEqual({ requireAttendance: true });
+        expect(parsed.invalidSections).toEqual([]);
+    });
+
+    it('keeps a stored piece work rule that does not need attendance', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({ pieceWork: { requireAttendance: false } }),
+        );
+
+        expect(parsed.policy.pieceWork).toEqual({ requireAttendance: false });
+        expect(parsed.invalidSections).toEqual([]);
+    });
+
+    it.each([
+        ['a text value', { requireAttendance: 'no' }],
+        ['a missing key', {}],
+        ['not an object', 'REQUIRED'],
+    ])('flags the piece work section for %s and falls back to the default', (_label, pieceWork) => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({ weekStartDay: 5, pieceWork }),
+        );
+
+        expect(parsed.policy.pieceWork).toEqual(
+            DEFAULT_WEEKLY_PAYROLL_POLICY.pieceWork,
+        );
+        expect(parsed.policy.weekStartDay).toBe(5);
+        expect(parsed.invalidSections).toEqual(['pieceWork']);
+    });
+
     it('flags every section when the stored value is not an object', () => {
         expect(parseWeeklyPayrollPolicyDetailed('[1,2]').invalidSections).toHaveLength(
-            6,
+            7,
         );
     });
 });
@@ -196,6 +232,10 @@ describe('weeklyPayrollPolicySchema', () => {
         ],
         ['rounding unit 250', { ...valid, rounding: { unit: 250, direction: 'UP' } }],
         ['unknown bpjs timing', { ...valid, bpjs: { timing: 'NEVER' } }],
+        [
+            'piece work attendance flag that is not a boolean',
+            { ...valid, pieceWork: { requireAttendance: 'yes' } },
+        ],
     ])('rejects %s', (_label, candidate) => {
         expect(weeklyPayrollPolicySchema.safeParse(candidate).success).toBe(
             false,
@@ -617,6 +657,7 @@ describe('describeWeeklyPayrollPolicy', () => {
             'Minggu gajian Senin–Minggu',
             'Upah harian dihitung sesuai jam kerja',
             'Lembur dihitung otomatis dari jam absensi',
+            'Borongan dibayar hanya bila ada absensi hadir di tanggal produksi',
             'Premi hadir tidak aktif',
             'BPJS dipotong sebulan sekali di minggu yang memuat akhir bulan',
             'Total tidak dibulatkan',
@@ -638,12 +679,14 @@ describe('describeWeeklyPayrollPolicy', () => {
                 },
                 bpjs: { timing: 'EVERY_WEEK' },
                 rounding: { unit: 1000, direction: 'DOWN' },
+                pieceWork: { requireAttendance: false },
             }),
         );
         expect(lines).toEqual([
             'Minggu gajian Jumat–Kamis',
             'Upah harian tetap penuh bila kekurangan jam paling banyak 20 menit',
             'Lembur tidak dihitung otomatis',
+            'Borongan dibayar sesuai hasil produksi, tanpa melihat absensi',
             'Premi hadir Rp 50.000 bila hadir minimal 6 hari (cuti dan sakit dihitung hadir; telat menghanguskan)',
             'BPJS dipotong seperempat tiap minggu, empat kali sebulan',
             'Total dibulatkan ke bawah ke kelipatan Rp 1.000',

@@ -169,6 +169,34 @@ describe('describeRetroactiveChanges', () => {
         );
     });
 
+    it('flags a change of the piece work attendance rule in either direction', () => {
+        const withoutAttendance: WeeklyPayrollPolicy = {
+            ...base,
+            pieceWork: { requireAttendance: false },
+        };
+        const expected =
+            'Aturan upah borongan berubah. Upah borongan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.';
+
+        expect(describeRetroactiveChanges(base, withoutAttendance)).toEqual([
+            expected,
+        ]);
+        expect(describeRetroactiveChanges(withoutAttendance, base)).toEqual([
+            expected,
+        ]);
+    });
+
+    it('lists all three changes, piece work last', () => {
+        const changes = describeRetroactiveChanges(base, {
+            ...base,
+            weekStartDay: 5,
+            bpjs: { timing: 'EVERY_WEEK' },
+            pieceWork: { requireAttendance: false },
+        });
+
+        expect(changes).toHaveLength(3);
+        expect(changes[2]).toContain('upah borongan');
+    });
+
     it('lists both changes, pay week first', () => {
         const changes = describeRetroactiveChanges(base, {
             ...base,

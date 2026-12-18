@@ -94,13 +94,14 @@ describe('buildWeeklyPayslip', () => {
             netPay: 314000,
         });
         expect(slip.rows).toEqual([
-            { date: '2026-12-14', isPresent: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
-            { date: '2026-12-15', isPresent: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
-            { date: '2026-12-16', isPresent: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
+            { date: '2026-12-14', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
+            { date: '2026-12-15', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
+            { date: '2026-12-16', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
+            { date: '2026-12-17', hasWage: false, note: 'Tanpa keterangan', isLate: false, dailyWage: 0, overtimePay: 0, amount: 0 },
         ]);
     });
 
-    it('shows leave and absence with a label and skips days without a record', () => {
+    it('shows leave, absence and days without a record with a label, skipping Sundays and days still to come', () => {
         const slip = buildWeeklyPayslip(
             payroll({
                 days: [
@@ -110,17 +111,59 @@ describe('buildWeeklyPayslip', () => {
                     idle('2026-12-17', 'LEAVE'),
                     idle('2026-12-18', 'ABSENT'),
                     idle('2026-12-19', 'NO_RECORD'),
-                    idle('2026-12-20', 'UPCOMING'),
+                    idle('2026-12-20', 'NO_RECORD'),
+                    idle('2026-12-21', 'UPCOMING'),
                 ],
             }),
         );
 
-        expect(slip.rows.map((r) => [r.date, r.note, r.isPresent, r.amount])).toEqual([
+        expect(slip.rows.map((r) => [r.date, r.note, r.hasWage, r.amount])).toEqual([
             ['2026-12-14', null, true, 88000],
             ['2026-12-15', 'Sakit', false, 0],
             ['2026-12-16', 'Izin tanpa upah', false, 0],
             ['2026-12-17', 'Izin', false, 0],
             ['2026-12-18', 'Alpa', false, 0],
+            ['2026-12-19', 'Tanpa keterangan', false, 0],
+        ]);
+    });
+
+    it('skips a Sunday without a record and a day that is still to come', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                days: [
+                    idle('2026-12-20', 'NO_RECORD'),
+                    idle('2026-12-21', 'UPCOMING'),
+                ],
+            }),
+        );
+
+        expect(slip.rows).toEqual([]);
+    });
+
+    it('shows a Sunday without a record when it carries an amount', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                payType: 'PIECE',
+                days: [
+                    {
+                        ...idle('2026-12-20', 'NO_RECORD'),
+                        pieceEarnings: 30000,
+                        amount: 30000,
+                    },
+                ],
+            }),
+        );
+
+        expect(slip.rows).toEqual([
+            {
+                date: '2026-12-20',
+                hasWage: true,
+                note: null,
+                isLate: false,
+                dailyWage: 30000,
+                overtimePay: 0,
+                amount: 30000,
+            },
         ]);
     });
 
@@ -132,7 +175,7 @@ describe('buildWeeklyPayslip', () => {
         );
 
         expect(slip.rows[0]).toMatchObject({
-            isPresent: true,
+            hasWage: true,
             note: 'Absen pulang belum tercatat',
             amount: 0,
         });
@@ -168,6 +211,55 @@ describe('buildWeeklyPayslip', () => {
         expect(slip.rows[0]).toMatchObject({
             dailyWage: 75000,
             overtimePay: 0,
+            amount: 75000,
+        });
+    });
+
+    it('shows a piece worker day paid without attendance as a wage row, not as "Tanpa keterangan"', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                payType: 'PIECE',
+                days: [
+                    {
+                        ...idle('2026-12-17', 'NO_RECORD'),
+                        pieceEarnings: 75000,
+                        amount: 75000,
+                    },
+                ],
+            }),
+        );
+
+        expect(slip.rows).toEqual([
+            {
+                date: '2026-12-17',
+                hasWage: true,
+                note: null,
+                isLate: false,
+                dailyWage: 75000,
+                overtimePay: 0,
+                amount: 75000,
+            },
+        ]);
+    });
+
+    it('keeps the leave label on a paid piece day that was also on leave', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                payType: 'PIECE',
+                days: [
+                    {
+                        ...idle('2026-12-17', 'ABSENT'),
+                        pieceEarnings: 75000,
+                        amount: 75000,
+                    },
+                ],
+            }),
+        );
+
+        expect(slip.rows[0]).toMatchObject({
+            hasWage: true,
+            note: 'Alpa',
+            dailyWage: 75000,
             amount: 75000,
         });
     });

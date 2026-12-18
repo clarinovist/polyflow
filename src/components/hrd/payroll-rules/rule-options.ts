@@ -123,6 +123,36 @@ export const BPJS_TIMING_OPTIONS: readonly RuleOption<BpjsTiming>[] = [
     },
 ];
 
+/** Nilai pilihan di layar; disimpan sebagai boolean requireAttendance. */
+export type PieceWorkChoice = 'REQUIRED' | 'NOT_REQUIRED';
+
+export function pieceWorkChoiceOf(
+    rule: WeeklyPayrollPolicy['pieceWork'],
+): PieceWorkChoice {
+    return rule.requireAttendance ? 'REQUIRED' : 'NOT_REQUIRED';
+}
+
+export function pieceWorkRuleOf(
+    choice: PieceWorkChoice,
+): WeeklyPayrollPolicy['pieceWork'] {
+    return { requireAttendance: choice === 'REQUIRED' };
+}
+
+export const PIECE_WORK_OPTIONS: readonly RuleOption<PieceWorkChoice>[] = [
+    {
+        value: 'REQUIRED',
+        label: 'Hanya bila ada absensi hadir',
+        description:
+            'Hasil produksi di tanggal tanpa absen masuk tidak dibayar. Pilihan bawaan.',
+    },
+    {
+        value: 'NOT_REQUIRED',
+        label: 'Sesuai hasil produksi, tanpa melihat absensi',
+        description:
+            'Semua hasil produksi yang sudah bertarif dibayar, walau karyawan tidak absen di tanggal itu.',
+    },
+];
+
 export type RoundingUnit = WeeklyPayrollPolicy['rounding']['unit'];
 export type RoundingUnitKey = '0' | '100' | '500' | '1000';
 
