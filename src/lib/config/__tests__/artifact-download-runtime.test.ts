@@ -8,7 +8,7 @@ type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
 
 describe('artifact download runtime and digest safety', () => {
     it('uses the reviewed ESM action without disabling digest checks', () => {
-        const downloads = ['ci.yml', 'ci-benchmark.yml', 'production.yml'].flatMap(file => {
+        const downloads = ['ci.yml', 'full-test.yml', 'ci-benchmark.yml', 'production.yml'].flatMap(file => {
             const workflow = load(readFileSync(`.github/workflows/${file}`, 'utf8')) as {
                 jobs: Record<string, { steps: Step[] }>;
             };

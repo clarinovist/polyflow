@@ -7,12 +7,9 @@ import safeDocumentPolicy from './safe-documents.cjs';
 // Daftar eksplisit, bukan *.md: kontrak domain/runbook/AGENTS tetap jalur lengkap.
 export const safeDocuments = safeDocumentPolicy.safeDocuments;
 const shaPattern = /^[a-f0-9]{40}$/;
+// Suite tes tidak lagi berjalan di Push CI (keputusan 2026-12-18); lihat full-test.yml.
 const pushReleaseJobs = [
     'lint-typecheck',
-    'test-shards',
-    'test',
-    'postgres-contract',
-    'assistant-contract',
     'build-and-push',
 ];
 

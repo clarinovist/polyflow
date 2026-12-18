@@ -20,8 +20,8 @@ describe('framework and native Node tooling compatibility', () => {
     // compatibility assertion, not a 5s performance budget. Keep it bounded.
     }, 20_000);
 
-    it('runs the CI JEV entry point without implicit module detection', () => {
-        const workflow = load(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    it('runs the Full Test JEV entry point without implicit module detection', () => {
+        const workflow = load(readFileSync('.github/workflows/full-test.yml', 'utf8'));
         const steps = Object.values(workflow.jobs).flatMap((job: any) => job.steps ?? []);
         const command = steps.find((step: any) => step.run?.includes('node scripts/smoke-assistant-jev.mjs')
             || step.run?.includes(' scripts/smoke-assistant-jev.mjs'))?.run;

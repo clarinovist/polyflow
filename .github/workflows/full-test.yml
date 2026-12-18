@@ -1,0 +1,257 @@
+name: Full Test (manual)
+
+# Full test suite, run by the owner on demand (decision 2026-12-18). Push CI no
+# longer runs tests; this workflow is the only place the coverage shards, both
+# PostgreSQL contracts, the worker smoke and the JEV provider contract run.
+# It never builds images, publishes release evidence or deploys.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: full-test-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-shards:
+    name: Test shard ${{ matrix.shard }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: '1/2'
+            artifact: shard-1
+          - shard: '2/2'
+            artifact: shard-2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check Node version consistency
+        run: bash scripts/check-node-version.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: node scripts/ci/metrics.mjs install npm ci
+      - name: Generate Prisma Client
+        run: npx prisma generate
+      - name: Record runner and runtime
+        run: node scripts/ci/metrics.mjs hardware
+      - name: Run test shard with coverage
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node scripts/ci/benchmark.mjs run shards "$SHARD"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-${{ matrix.artifact }}
+          path: |
+            coverage/ci-benchmark/blob.json
+            coverage/ci-benchmark/result.json
+            coverage/ci-benchmark/metrics.jsonl
+          if-no-files-found: error
+          retention-days: 14
+
+  # Full-suite gate: both shards merged against the original global thresholds.
+  test:
+    name: Test & Validate
+    needs: test-shards
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Require both test shards
+        env:
+          SHARDS_RESULT: ${{ needs.test-shards.result }}
+        run: |
+          if [ "$SHARDS_RESULT" != "success" ]; then
+            printf 'Both test shards must succeed; got: %s\n' "$SHARDS_RESULT" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check Node version consistency
+        run: bash scripts/check-node-version.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: node scripts/ci/metrics.mjs install npm ci
+      - name: Generate Prisma Client
+        run: npx prisma generate
+      - name: Record runner and runtime
+        run: node scripts/ci/metrics.mjs hardware
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          skip-decompress: true
+          pattern: test-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-shard-*
+          path: coverage/ci-input
+          merge-multiple: false
+      - name: Extract verified artifact ZIPs
+        run: python3 scripts/ci/extract-artifacts.py coverage/ci-input
+      - name: Run Tests with Coverage
+        run: node scripts/ci/benchmark.mjs merge coverage/ci-input
+      - uses: actions/upload-artifact@v6
+        with:
+          name: test-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-merged
+          path: |
+            coverage/ci-merged/result.json
+            coverage/ci-merged/metrics.jsonl
+            coverage/ci-merged/coverage/coverage-final.json
+          if-no-files-found: error
+          retention-days: 14
+
+  postgres-contract:
+    name: PostgreSQL Contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RETURN_CREDIT_TEST_DATABASE_URL: postgresql://postgres:disposable-ci-only@127.0.0.1:55439/polyflow_return_credit_scope_test
+      CENTRAL_IDENTITY_TEST_ADMIN_URL: postgresql://postgres:disposable-ci-only@127.0.0.1:55439/postgres
+      TEST_DATABASE_URL: postgresql://postgres:disposable-ci-only@127.0.0.1:55439/polyflow_recognition_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Generate Prisma Client
+        run: npx prisma generate
+      - name: Run release PostgreSQL contracts
+        run: bash scripts/ci/run-postgres-contracts.sh
+
+  assistant-contract:
+    name: Durable Assistant PostgreSQL & Crash Contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-assistant-ci-only
+        ports:
+          - 55440:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ASSISTANT_TEST_ADMIN_URL: postgresql://postgres:disposable-assistant-ci-only@127.0.0.1:55440/postgres
+      ASSISTANT_TEST_MAIN_DATABASE_URL: postgresql://postgres:disposable-assistant-ci-only@127.0.0.1:55440/polyflow_assistant_main_test
+      ASSISTANT_TEST_TENANT_A_DATABASE_URL: postgresql://postgres:disposable-assistant-ci-only@127.0.0.1:55440/polyflow_assistant_tenant_a_test
+      ASSISTANT_TEST_TENANT_B_DATABASE_URL: postgresql://postgres:disposable-assistant-ci-only@127.0.0.1:55440/polyflow_assistant_tenant_b_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      - run: node scripts/ci/setup-assistant-test-dbs.mjs
+      - name: Validate worker contracts, migrations, and crash recovery
+        run: >-
+          npx vitest run --maxWorkers=1 --no-file-parallelism
+          src/lib/bot/durable/__tests__
+          src/lib/bot/recipes/__tests__/recipe-executor-postgres.test.ts
+          src/services/admin/__tests__/product-learning-postgres.test.ts
+          src/services/admin/__tests__/owner-learning-postgres.test.ts
+      - name: Build worker artifact
+        run: npm run typecheck:assistant-worker && npm run build:assistant-worker
+      - name: Smoke worker health and graceful shutdown
+        run: |
+          set -eu
+          export ASSISTANT_WORKER_TOKEN=ci-only-assistant-worker-token-0001
+          export ASSISTANT_STORAGE_ROOT="$RUNNER_TEMP/assistant-worker"
+          export LLM_BASE_URL=http://127.0.0.1:9/v1
+          export LLM_API_KEY=ci-only
+          export LLM_MODEL=ci-faux
+          export ASSISTANT_WORKER_PORT=3011
+          export DATABASE_URL="$ASSISTANT_TEST_MAIN_DATABASE_URL"
+          node dist/assistant-worker/index.mjs >"$RUNNER_TEMP/assistant-worker.log" 2>&1 &
+          pid=$!
+          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:3011/health/ready && break
+            [ "$attempt" -eq 30 ] && exit 1
+            sleep 1
+          done
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT
+
+  jev-contract:
+    name: JEV Provider Contract
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Verify pinned JEV provider contract
+        env:
+          SYSTEMONE_API_KEY: ${{ secrets.SYSTEMONE_API_KEY }}
+        run: node scripts/smoke-assistant-jev.mjs
+
+  status:
+    name: Full Test Status
+    if: ${{ always() }}
+    needs: [test-shards, test, postgres-contract, assistant-contract, jev-contract]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Require every test job to succeed
+        env:
+          FULL_TEST_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(printf '%s' "$FULL_TEST_NEEDS" | node -e '
+            const needs = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const bad = Object.entries(needs).filter(([, job]) => job.result !== "success").map(([name, job]) => name + "=" + job.result);
+            process.stdout.write(bad.join(", "));
+          ')"
+          if [ -n "$failed" ]; then
+            printf 'Full Test failed: %s\n' "$failed" >&2
+            exit 1
+          fi
+          echo "Full Test: all jobs succeeded."

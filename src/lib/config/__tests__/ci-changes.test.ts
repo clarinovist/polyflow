@@ -175,10 +175,6 @@ function pushResults(full: unknown): Needs {
     return {
         classify: { result: 'success', outputs: { full } },
         'lint-typecheck': { result: 'success' },
-        'test-shards': { result: expected },
-        test: { result: expected },
-        'postgres-contract': { result: expected },
-        'assistant-contract': { result: expected },
         'build-and-push': { result: expected },
     };
 }
@@ -199,13 +195,13 @@ describe('status akhir Push CI', () => {
         expect(() => checkPushStatus(needs)).toThrow();
     });
     it.each(['failure', 'cancelled', 'skipped'])('menolak gate full dengan status %s', status => {
-        for (const name of ['lint-typecheck', 'test-shards', 'test', 'postgres-contract', 'assistant-contract', 'build-and-push']) {
+        for (const name of ['lint-typecheck', 'build-and-push']) {
             const needs = pushResults('true'); needs[name].result = status;
             expect(() => checkPushStatus(needs)).toThrow();
         }
     });
     it.each(['success', 'failure', 'cancelled'])('menolak gate docs-only yang tidak skipped: %s', status => {
-        for (const name of ['test-shards', 'test', 'postgres-contract', 'assistant-contract', 'build-and-push']) {
+        for (const name of ['build-and-push']) {
             const needs = pushResults('false'); needs[name].result = status;
             expect(() => checkPushStatus(needs)).toThrow();
         }

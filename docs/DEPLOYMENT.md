@@ -39,7 +39,7 @@
 
 ## CI/CD Pipeline (GitHub Actions)
 
-This project uses two **GitHub Actions** workflows. `.github/workflows/ci.yml` runs every release gate and builds both immutable images on push. `.github/workflows/production.yml` runs on the weekday schedule or urgent manual dispatch and only verifies that Push CI evidence before deploying it to the VPS via SSH.
+This project uses two **GitHub Actions** workflows. `.github/workflows/ci.yml` runs the guard, lint/typecheck and Nginx validation and builds both immutable images on push; it does not run the test suite (owner decision 2026-12-18). The owner runs the full suite periodically via `.github/workflows/full-test.yml` (manual dispatch only, no image, manifest or deploy). `.github/workflows/production.yml` runs on the weekday schedule or urgent manual dispatch and only verifies that Push CI evidence before deploying it to the VPS via SSH.
 
 ### Prerequisites
 
@@ -54,10 +54,10 @@ To enable this workflow, you must verify the following in your repository settin
 
 ### How it Works
 
-1.  **Push trigger**: Every non-docs push runs the complete release gate. Docs-only pushes use the explicit lightweight classifier path and produce no image manifest.
-2.  **Parallel gates**: Two independent coverage shards, lint/typecheck/JEV, both PostgreSQL contract jobs, and both image builds run in Push CI.
-3.  **Test & Validate**: Both shards must succeed. The stable gate merges blobs, reconciles complete discovery/counts, enforces global coverage thresholds, and validates Nginx.
-4.  **Build and evidence**: Push CI builds web and worker images with Buildx and GHCR cache, then publishes a closed manifest containing exact SHA, run/attempt, and immutable digests only after every gate succeeds; never build on the VPS.
+1.  **Push trigger**: Every non-docs push runs the Push CI release gate (guard, lint/typecheck, Nginx, image build; no tests). Docs-only pushes use the explicit lightweight classifier path and produce no image manifest.
+2.  **Parallel gates**: Lint/typecheck (with Nginx validation) and both image builds run in Push CI. Coverage shards, both PostgreSQL contract jobs and the JEV contract run only in the manual Full Test workflow.
+3.  **Test & Validate (Full Test, manual)**: Both shards must succeed. The stable gate merges blobs, reconciles complete discovery/counts, and enforces global coverage thresholds. It is not a dependency of the release manifest.
+4.  **Build and evidence**: Push CI builds web and worker images with Buildx and GHCR cache, then publishes a closed manifest containing exact SHA, run/attempt, and immutable digests only after every Push CI gate succeeds; never build on the VPS.
 5.  **Production trigger**: Weekdays at `14:17 UTC` (`21:17 WIB`), or manual **Run workflow**. Production downloads and validates the exact Push CI manifest; it does not install dependencies, test, or build source.
 6.  **Migrate once**: Resolve the main and all active-tenant databases, create and verify a fail-closed custom-format snapshot for every unique target, then run main and tenant migrations in one ephemeral container from the tested immutable web image. Normal web startup does not mutate the database. Any backup or migration failure stops the release before worker or web recreation.
 7.  **Deploy**: Promote verified digests to `latest`, check out the artifact SHA without discarding tracked server changes, and pass immutable digests to Compose. Pull must succeed before `up -d --no-deps --no-build`; backups, environment files and previous images are retained. The deploy waits for worker and web readiness, verifies both running image references, and requires a successful read-only HTTPS `/api/health` smoke check. See the private `docs/ops/vps.md` runbook for actual targets and rollback procedures.
@@ -413,11 +413,11 @@ saat ini, bukan RTO yang sudah disetujui owner.
 
 Approved recovery objectives, accepted by the owner on 8 October 2026:
 
-| Scope | Initial RPO target | Initial RTO target | Evidence |
-| --- | ---: | ---: | --- |
-| Main and active-tenant PostgreSQL databases | 24 hours | 2 hours | Local release restore: 84 seconds; offsite daily-backup restore: 111 seconds for three databases |
-| Durable assistant SQLite state | 24 hours | 2 hours | Consistent snapshot tooling exists; scheduled/offsite recovery evidence remains required |
-| Application images and deployment configuration | Last tested release | 1 hour | Immutable image deployment and health-gated rollout are active |
+| Scope                                           |  Initial RPO target | Initial RTO target | Evidence                                                                                         |
+| ----------------------------------------------- | ------------------: | -----------------: | ------------------------------------------------------------------------------------------------ |
+| Main and active-tenant PostgreSQL databases     |            24 hours |            2 hours | Local release restore: 84 seconds; offsite daily-backup restore: 111 seconds for three databases |
+| Durable assistant SQLite state                  |            24 hours |            2 hours | Consistent snapshot tooling exists; scheduled/offsite recovery evidence remains required         |
+| Application images and deployment configuration | Last tested release |             1 hour | Immutable image deployment and health-gated rollout are active                                   |
 
 The targets include operational diagnosis and access time, not only database restore runtime.
 A breach requires incident escalation and a follow-up review of backup frequency or recovery capacity.

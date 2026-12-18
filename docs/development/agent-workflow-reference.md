@@ -21,12 +21,13 @@ file plan untuk Kritis, delegasi, atau pekerjaan panjang/multitahap yang perlu h
   hanya untuk declaration (`*.d.ts`), `src/lib/schemas/**`, `src/generated/**`, serta file
   test/`__tests__` sesuai konfigurasi yang sudah ada. Perubahan konfigurasi perlu review,
   bukan jalan pintas mengatasi coverage gagal.
-- Normal boleh menyerahkan full coverage ke CI kecuali trigger lokal di root berlaku.
-  Kritis wajib lokal. Coverage gagal di CI tetap memblokir deploy, meski scoped test lolos.
+- Normal boleh menyerahkan full coverage ke Full Test manual (`full-test.yml`, dijalankan pemilik) kecuali
+  trigger lokal di root berlaku. Kritis wajib lokal. Push CI tidak menjalankan coverage; coverage gagal di
+  Full Test tetap harus diperbaiki sebelum rilis berikutnya, meski scoped test lolos.
 - `vitest` lolos bukan bukti TypeScript bersih: gunakan `npx tsc --noEmit` sesuai jalur,
   termasuk untuk file test. Jangan mengklaim CI punya standalone typecheck tanpa memeriksa
-  workflow aktual; saat revisi ini CI menjalankan coverage dan build image, bukan gate
-  terpisah `tsc --noEmit` seluruh project.
+  workflow aktual; saat revisi ini Push CI menjalankan lint, typecheck, dan build image
+  (tes ada di Full Test manual).
 
 ## Pi worker: dispatch dan review
 
@@ -43,20 +44,20 @@ yang lebih longgar. Gunakan Pi untuk worker; jangan memakai OpenCode.
    approval dispatch. Secara default jangan set provider/model agar mewarisi sesi. Bila user
    meminta model tertentu, set keduanya secara eksplisit dan verifikasi dengan `pi --list-models`:
 
-   ```bash
-   pi --print --approve \
-     --provider <provider-yang-disetujui> \
-     --model <model-yang-disetujui> \
-     "Baca AGENTS.md, AGENTS modul terkait, dan docs/plan/<plan>.md. Ubah hanya <scope>. Acceptance criteria: <criteria>. Test: <scope test>. Jangan commit, push, deploy, mengakses credential, atau menjalankan operasi database produksi. Jangan build tanpa koordinasi orchestrator."
-   ```
+    ```bash
+    pi --print --approve \
+      --provider <provider-yang-disetujui> \
+      --model <model-yang-disetujui> \
+      "Baca AGENTS.md, AGENTS modul terkait, dan docs/plan/<plan>.md. Ubah hanya <scope>. Acceptance criteria: <criteria>. Test: <scope test>. Jangan commit, push, deploy, mengakses credential, atau menjalankan operasi database produksi. Jangan build tanpa koordinasi orchestrator."
+    ```
 
 5. Untuk task panjang, boleh tmux dan log di `/tmp`, bukan root repo. Nama sesi/log harus
    unik; jangan menimpa worker yang masih aktif. Contoh (ganti placeholder sebelum jalan):
 
-   ```bash
-   tmux new-session -d -s pi-worker-<task> \
-     "cd '$PWD' && pi --print --approve '<prompt bounded lengkap>' > /tmp/pi-worker-<task>.log 2>&1"
-   ```
+    ```bash
+    tmux new-session -d -s pi-worker-<task> \
+      "cd '$PWD' && pi --print --approve '<prompt bounded lengkap>' > /tmp/pi-worker-<task>.log 2>&1"
+    ```
 
 6. Pantau log/progres. Sesi hidup atau exit `rc=0` bukan bukti ada perubahan yang benar.
 7. Orchestrator memeriksa `git status --short`, `git diff --stat`, dan `git diff` aktual.
@@ -86,11 +87,11 @@ git config core.hooksPath .githooks
 
 `.githooks/pre-commit` memeriksa:
 
-| Guard | Kapan / apa yang diperiksa |
-| --- | --- |
+| Guard              | Kapan / apa yang diperiksa                                                         |
+| ------------------ | ---------------------------------------------------------------------------------- |
 | AGENTS consistency | Saat `AGENTS.md` ter-stage; menjalankan `bash scripts/check-agents-consistency.sh` |
-| Data-file | File tabular; SQL berisi baris data di luar migration |
-| Tenant-name | Nama file dan baris ditambahkan, berdasarkan `.githooks/sensitive-names.local` |
+| Data-file          | File tabular; SQL berisi baris data di luar migration                              |
+| Tenant-name        | Nama file dan baris ditambahkan, berdasarkan `.githooks/sensitive-names.local`     |
 
 - Sidecar tenant-name gitignored. **Tidak ada sidecar = guard tenant-name tidak aktif.**
   Siapkan kembali di clone baru; tambah pola tenant baru sebelum menulis dokumen tentangnya.
@@ -109,12 +110,12 @@ git config core.hooksPath .githooks
 **Default: pakai environment lokal yang memadai, bukan membuat container baru.**
 Jalur Kritis menentukan kedalaman verifikasi, bukan kewajiban memakai Docker.
 
-| Kebutuhan | Pilihan environment |
-| --- | --- |
-| UI, lint, typecheck, unit test/mock | Lokal; tidak perlu stack baru |
-| Integration test PostgreSQL | DB test terisolasi yang tersedia dan aman; bukan DB produksi |
+| Kebutuhan                                                                                                 | Pilihan environment                                                            |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| UI, lint, typecheck, unit test/mock                                                                       | Lokal; tidak perlu stack baru                                                  |
+| Integration test PostgreSQL                                                                               | DB test terisolasi yang tersedia dan aman; bukan DB produksi                   |
 | DB test belum tersedia, reproduksi khusus Linux/container, perubahan runtime/native dependency/Dockerfile | Container boleh bila kebutuhan konkret tidak terpenuhi lokal, setelah approval |
-| Build image rilis | CI sesuai gate root; tidak build di VPS |
+| Build image rilis                                                                                         | CI sesuai gate root; tidak build di VPS                                        |
 
 Sebelum membuat container, menarik/build image lokal, atau provisioning stack baru:
 jelaskan kebutuhan verifikasi, alternatif lokal, resource yang akan dibuat, dan minta
@@ -159,15 +160,15 @@ working tree: pisahkan kepemilikan file campuran dahulu. Pesan jelas, sebut plan
 
 Riwayat ini menjelaskan guard, bukan menambah ritual untuk setiap task:
 
-| Pelajaran | Guard yang relevan sekarang |
-| --- | --- |
-| Test di direktori root pernah tidak masuk discovery vitest | Simpan test di `src/**/__tests__/` dan pastikan scope benar-benar mengeksekusinya |
-| Modul baru yang diuji dapat menurunkan coverage global | Anggarkan branch test; perbaiki test, bukan threshold |
-| Rewrite/worker dapat menghilangkan edit workspace | Satu writer, review diff aktual, checkpoint stage scope sendiri |
-| Status audit via outer client tidak atomic dengan transaksi | Operasi kritis wajib manual audit dalam `tx`; lihat `src/lib/AGENTS.md` |
-| Runtime dev/CI/produksi pernah drift | `.nvmrc` + Dockerfile konsisten, jalankan guard Node |
-| Worker headless bisa macet pada permission prompt | Pi memakai `--print --approve` setelah approval dispatch; monitor log/progres |
-| Build lokal dan CI bisa mengulang pekerjaan yang sama | Build lokal berdasarkan risiko/trigger; artifact deploy tetap wajib lolos CI |
+| Pelajaran                                                   | Guard yang relevan sekarang                                                       |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Test di direktori root pernah tidak masuk discovery vitest  | Simpan test di `src/**/__tests__/` dan pastikan scope benar-benar mengeksekusinya |
+| Modul baru yang diuji dapat menurunkan coverage global      | Anggarkan branch test; perbaiki test, bukan threshold                             |
+| Rewrite/worker dapat menghilangkan edit workspace           | Satu writer, review diff aktual, checkpoint stage scope sendiri                   |
+| Status audit via outer client tidak atomic dengan transaksi | Operasi kritis wajib manual audit dalam `tx`; lihat `src/lib/AGENTS.md`           |
+| Runtime dev/CI/produksi pernah drift                        | `.nvmrc` + Dockerfile konsisten, jalankan guard Node                              |
+| Worker headless bisa macet pada permission prompt           | Pi memakai `--print --approve` setelah approval dispatch; monitor log/progres     |
+| Build lokal dan CI bisa mengulang pekerjaan yang sama       | Build lokal berdasarkan risiko/trigger; artifact deploy tetap wajib lolos CI      |
 
 Prosedur produksi dan detail sensitif **tidak** dipindahkan ke dokumen ini. Tetap gunakan
 `docs/ops/vps.md` lokal; bila tidak tersedia, minta detail dari user.

@@ -1,9 +1,12 @@
 # CI performance experiments
 
-Push CI splits the complete suite across two independent runners, retaining default
-workers and the original global thresholds **71/63/75/72**. The stable `test` gate merges
-coverage and validates the full suite before release evidence is published. Lint,
-shards, image build, and PostgreSQL contracts run in parallel after classification.
+Since the 2026-12-18 owner decision, Push CI does **not** run the test suite: it runs the
+guard, lint, whole-project typecheck, Nginx validation, and image build before release
+evidence is published. The complete suite runs only in the manual `Full Test (manual)`
+workflow (`.github/workflows/full-test.yml`, `workflow_dispatch`), which splits it across
+two independent runners, retaining default workers and the original global thresholds
+**71/63/75/72**. Its stable `test` gate merges coverage and validates the full suite;
+shards and PostgreSQL contracts run in parallel there.
 Production consumes that exact verified manifest and does not repeat source gates/build.
 A weekday schedule deploys the latest valid artifact, while manual production dispatch
 provides the same deploy-only path; see [scheduled CI](ci-selective.md). Performance
@@ -122,14 +125,16 @@ variance) and renewed budget agreement.
 
 ## 3. Production strategy decision
 
-Push CI runs every release gate and publishes release evidence, while Production runs on
-a weekday schedule or urgent manual dispatch and only deploys verified evidence. Every
-releasable artifact uses **two independent shards with default workers**. The stable
-`test` job (`Test & Validate`) requires both shards and performs the official blob merge,
-full discovery/count reconciliation, original global coverage thresholds, and Nginx
-validation. Any shard/gate/build failure prevents `Push CI Status` and release manifest
-publication. Evidence is bound to run ID, attempt, SHA and image digests, retained for
-14 days; rerun the whole Push CI workflow when retesting, not only failed jobs.
+Push CI runs lint, typecheck, Nginx validation and the image builds and publishes release
+evidence, while Production runs on a weekday schedule or urgent manual dispatch and only
+deploys verified evidence. The suite is not part of that evidence: the owner runs it
+periodically via `Full Test (manual)`, which uses **two independent shards with default
+workers**. Its stable `test` job (`Test & Validate`) requires both shards and performs the
+official blob merge, full discovery/count reconciliation and original global coverage
+thresholds (Nginx validation stays in Push CI). Any lint/typecheck/build failure prevents
+`Push CI Status` and release manifest publication. Evidence is bound to run ID, attempt,
+SHA and image digests, retained for 14 days; rerun the whole Push CI workflow when
+re-verifying, not only failed jobs.
 
 Compare wall-clock through the required merge (including queue/setup/download), complete
 pipeline critical path, runner occupancy, memory, failures, coverage and test counts.
@@ -193,8 +198,8 @@ No production cache optimization has been applied or performance benefit claimed
 ## Rollback and handoff
 
 If sharding must be rolled back, restore the full single-suite coverage command in the
-required `test` job and remove the shard dependency, retaining every release gate and the
-SHA/digest deployment protections. Keep regression tests aligned with that explicit
+required `test` job of `full-test.yml` and remove the shard dependency, retaining the
+Push CI gates and the SHA/digest deployment protections. Keep regression tests aligned with that explicit
 strategy change. Worker defaults, coverage thresholds, Dockerfile/cache backend and
 business data are unchanged; no data rollback is involved. The separate Next/Docker
 cache experiment remains blocked and is not required for the two-shard strategy.

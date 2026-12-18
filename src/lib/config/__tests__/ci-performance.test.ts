@@ -35,6 +35,7 @@ const require = createRequire(import.meta.url);
 const { load } = require('js-yaml'); // Already installed via ESLint; no new dependency.
 const { summarize, cacheTimings } = require('../../../../scripts/ci/timeline.cjs');
 const push = load(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')) as Workflow;
+const fullTest = load(readFileSync(resolve('.github/workflows/full-test.yml'), 'utf8')) as Workflow;
 const production = load(readFileSync(resolve('.github/workflows/production.yml'), 'utf8')) as Workflow;
 const benchmark = load(readFileSync(resolve('.github/workflows/ci-benchmark.yml'), 'utf8')) as Workflow;
 const expected = { run: '123', attempt: '2', sha: 'a'.repeat(40), fingerprint: 'lock' };
@@ -44,14 +45,18 @@ const report = (shard: string, name: string) => ({ ...expected, shard, candidate
 const reports = () => [report('1/2', 'a'), report('2/2', 'b')];
 
 describe('CI performance guardrails', () => {
-    it('moves every release gate/build to Push CI and keeps Production deploy-only', () => {
-        expect(push.jobs.test.needs).toEqual(['classify', 'test-shards']);
+    it('keeps lint/build in Push CI, the full suite in manual Full Test, and Production deploy-only', () => {
+        expect(fullTest.jobs.test.needs).toBe('test-shards');
         expect(push.jobs['release-readiness']).toBeUndefined();
-        for (const name of ['test-shards', 'lint-typecheck', 'build-and-push', 'postgres-contract', 'assistant-contract']) {
+        for (const name of ['lint-typecheck', 'build-and-push']) {
             expect(push.jobs[name].needs).toBe('classify');
             expect(push.jobs[name]['continue-on-error']).toBeUndefined();
         }
-        const command = push.jobs.test.steps.find(step => step.name === 'Run Tests with Coverage')!.run;
+        for (const name of ['test-shards', 'postgres-contract', 'assistant-contract', 'jev-contract']) {
+            expect(fullTest.jobs[name].needs).toBeUndefined();
+            expect(fullTest.jobs[name]['continue-on-error']).toBeUndefined();
+        }
+        const command = fullTest.jobs.test.steps.find(step => step.name === 'Run Tests with Coverage')!.run;
         expect(command).toBe('node scripts/ci/benchmark.mjs merge coverage/ci-input');
         expect(command).not.toMatch(/--shard|--maxWorkers|--exclude|--no-isolate/);
         expect(production.jobs.deploy.needs).toBe('release-artifact');
