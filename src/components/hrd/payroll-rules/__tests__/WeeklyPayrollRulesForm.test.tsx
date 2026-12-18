@@ -183,6 +183,41 @@ describe('WeeklyPayrollRulesForm', () => {
         );
     });
 
+    it('asks which overtime hours are paid only for the approved-overtime source', () => {
+        renderForm();
+        const basisLabel = 'Sesuai jam yang disetujui';
+        expect(screen.queryByRole('radio', { name: basisLabel })).toBeNull();
+
+        fireEvent.click(radio('Hanya lembur yang disetujui'));
+        expect(radio(basisLabel).getAttribute('aria-checked')).toBe('false');
+        expect(
+            radio('Paling banyak sebesar jam lebih di absensi').getAttribute(
+                'aria-checked',
+            ),
+        ).toBe('true');
+
+        fireEvent.click(radio('Tidak dihitung'));
+        expect(screen.queryByRole('radio', { name: basisLabel })).toBeNull();
+    });
+
+    it('saves the approved-hours basis chosen under the approved-overtime source', async () => {
+        renderForm();
+
+        fireEvent.click(radio('Hanya lembur yang disetujui'));
+        fireEvent.click(radio('Sesuai jam yang disetujui'));
+        expect(summaryLines()[2]).toBe(
+            'Lembur dibayar sesuai jam yang disetujui HRD',
+        );
+        fireEvent.click(saveButton());
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({
+                ...base,
+                overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+            }),
+        );
+    });
+
     it('reveals the premi hadir settings when switched on and saves them', async () => {
         renderForm();
         expect(
@@ -261,7 +296,7 @@ describe('WeeklyPayrollRulesForm', () => {
             expect(mocks.save).toHaveBeenCalledWith({
                 ...base,
                 weekStartDay: 6,
-                overtime: { source: 'NONE' },
+                overtime: { source: 'NONE', manualBasis: 'ATTENDANCE_CAPPED' },
                 bpjs: { timing: 'EVERY_WEEK' },
                 rounding: { unit: 1000, direction: 'UP' },
             }),

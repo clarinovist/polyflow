@@ -2,9 +2,13 @@
  * Lembur mode MANUAL: jam lembur yang disetujui HRD per tanggal dibagikan ke record
  * absensi tanggal itu. Modul murni tanpa akses DB.
  *
- * Jam dibayar per record = min(sisa jam disetujui tanggal itu, jam lembur absensi
- * record). Upahnya diskalakan dari upah lembur tersimpan record, jadi tarifnya sama
- * persis dengan mode AUTO dan hasil MANUAL tidak pernah melebihi AUTO.
+ * Dua dasar hitung (ManualOvertimeBasis):
+ * - ATTENDANCE_CAPPED (bawaan): jam dibayar per record = min(sisa jam disetujui
+ *   tanggal itu, jam lembur absensi record). Upahnya diskalakan dari upah lembur
+ *   tersimpan record, jadi tarifnya sama persis dengan mode AUTO dan hasil MANUAL
+ *   tidak pernah melebihi AUTO.
+ * - APPROVED_HOURS: seluruh jam disetujui tanggal itu dibayar penuh ke SATU record
+ *   (yang hadir dan bertarif lembur), tanpa melihat jam lembur absensi.
  * Urutan pemakaian dalam satu tanggal: shift pertama dulu, lalu sesi kedua
  * (isOvertimeShift), masing-masing menurut jam masuk.
  *
@@ -12,6 +16,7 @@
  */
 
 import { round2 } from './payroll-monthly-math';
+import type { ManualOvertimeBasis } from './weekly-payroll-policy';
 
 export interface OvertimeAllocationRecord {
     /** Tanggal kerja 'YYYY-MM-DD'. */
@@ -22,6 +27,10 @@ export interface OvertimeAllocationRecord {
     overtimeHours: number;
     /** Upah lembur tersimpan untuk jam lembur di atas. */
     overtimeEarnings: number;
+    /** Record berstatus PRESENT. Hanya record hadir yang dibayar pada APPROVED_HOURS. */
+    isPresent: boolean;
+    /** Tarif lembur per jam record, sudah di-resolve pemanggil (snapshot atau bawaan). */
+    overtimeRate: number;
 }
 
 export interface ManualOvertimePay {
@@ -65,6 +74,41 @@ function payFor(
     };
 }
 
+function sortedWithIndex(
+    records: readonly OvertimeAllocationRecord[],
+): { record: OvertimeAllocationRecord; index: number }[] {
+    return records
+        .map((record, index) => ({ record, index }))
+        .sort((a, b) => compareRecords(a.record, b.record));
+}
+
+function canReceiveApprovedHours(record: OvertimeAllocationRecord): boolean {
+    return record.isPresent && record.overtimeRate > 0;
+}
+
+/** Semua jam disetujui tiap tanggal ke satu record penerima pertama; lainnya 0. */
+function allocateApprovedHours(
+    records: readonly OvertimeAllocationRecord[],
+    approvedHoursByDate: ReadonlyMap<string, number>,
+): ManualOvertimePay[] {
+    const paidDates = new Set<string>();
+    const payByIndex = new Map<number, ManualOvertimePay>();
+    for (const { record, index } of sortedWithIndex(records)) {
+        const hours = round2(approvedHoursByDate.get(record.dateKey) ?? 0);
+        const isPayable =
+            hours > 0 &&
+            !paidDates.has(record.dateKey) &&
+            canReceiveApprovedHours(record);
+        if (!isPayable) continue;
+        paidDates.add(record.dateKey);
+        payByIndex.set(index, {
+            hours,
+            earnings: round2(hours * record.overtimeRate),
+        });
+    }
+    return records.map((_, index) => payByIndex.get(index) ?? NO_OVERTIME_PAY);
+}
+
 /**
  * Upah lembur MANUAL per record, sejajar dengan urutan `records`.
  * Tanggal tanpa jam disetujui menghasilkan 0.
@@ -72,10 +116,12 @@ function payFor(
 export function allocateManualOvertime(
     records: readonly OvertimeAllocationRecord[],
     approvedHoursByDate: ReadonlyMap<string, number>,
+    basis: ManualOvertimeBasis = 'ATTENDANCE_CAPPED',
 ): ManualOvertimePay[] {
-    const order = records
-        .map((record, index) => ({ record, index }))
-        .sort((a, b) => compareRecords(a.record, b.record));
+    if (basis === 'APPROVED_HOURS') {
+        return allocateApprovedHours(records, approvedHoursByDate);
+    }
+    const order = sortedWithIndex(records);
 
     const usedByDate = new Map<string, number>();
     const payByIndex = new Map<number, ManualOvertimePay>();

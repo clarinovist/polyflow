@@ -15,7 +15,10 @@ import {
 } from '@/components/ui/table';
 import { formatOvertimeHours } from '@/lib/hrd/overtime-presets';
 import { cn } from '@/lib/utils/utils';
-import type { OvertimeSource } from '@/services/hrd/weekly-payroll-policy';
+import type {
+    ManualOvertimeBasis,
+    OvertimeSource,
+} from '@/services/hrd/weekly-payroll-policy';
 import {
     OvertimeActionDialog,
     type OvertimeAction,
@@ -24,12 +27,13 @@ import {
 import { OvertimeRecordDialog } from './OvertimeRecordDialog';
 import {
     OVERTIME_FILTERS,
-    OVERTIME_POLICY_NOTE,
     OVERTIME_SOURCE_LABEL,
     OVERTIME_STATUS_BADGE,
     OVERTIME_STATUS_LABEL,
     type OvertimeRequestSourceLabel,
     type OvertimeStatus,
+    overtimePolicyNote,
+    paysApprovedHoursInFull,
 } from './overtime-labels';
 
 export interface OvertimeRow {
@@ -51,6 +55,7 @@ interface Props {
     employees: ReadonlyArray<{ id: string; code: string; name: string }>;
     today: string;
     overtimeSource: OvertimeSource;
+    manualOvertimeBasis: ManualOvertimeBasis;
     canEdit: boolean;
     activeFilter: OvertimeStatus | 'ALL';
 }
@@ -69,8 +74,9 @@ function summaryOf(row: OvertimeRow): string {
     return `${row.employeeCode} — ${row.employeeName}, ${formatDate(row.workDate)}, ${formatOvertimeHours(row.hours)}`;
 }
 
-/** Jam yang akan dibayar pada mode MANUAL: dibatasi jam lembur absensi. */
-function paidHoursHint(row: OvertimeRow): string | null {
+/** Jam yang akan dibayar pada mode MANUAL dasar absensi: dibatasi jam lembur absensi. */
+function paidHoursHint(row: OvertimeRow, isPaidInFull: boolean): string | null {
+    if (isPaidInFull) return null;
     if (row.status !== 'APPROVED' && row.status !== 'PENDING') return null;
     if (row.attendanceOvertimeHours >= row.hours) return null;
     return `Absensi hanya mencatat ${formatOvertimeHours(row.attendanceOvertimeHours)} lebih dari jam shift`;
@@ -120,13 +126,18 @@ export function OvertimeRequestsManager({
     employees,
     today,
     overtimeSource,
+    manualOvertimeBasis,
     canEdit,
     activeFilter,
 }: Props) {
     const router = useRouter();
     const [action, setAction] = useState<OvertimeAction | null>(null);
     const [target, setTarget] = useState<OvertimeActionTarget | null>(null);
-    const note = OVERTIME_POLICY_NOTE[overtimeSource];
+    const note = overtimePolicyNote(overtimeSource, manualOvertimeBasis);
+    const isPaidInFull = paysApprovedHoursInFull(
+        overtimeSource,
+        manualOvertimeBasis,
+    );
 
     const openAction = (next: OvertimeAction, row: OvertimeRow) => {
         setAction(next);
@@ -216,7 +227,7 @@ export function OvertimeRequestsManager({
                     </TableHeader>
                     <TableBody>
                         {requests.map((row) => {
-                            const hint = paidHoursHint(row);
+                            const hint = paidHoursHint(row, isPaidInFull);
                             return (
                                 <TableRow key={row.id}>
                                     <TableCell className="whitespace-nowrap">

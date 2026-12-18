@@ -18,6 +18,14 @@ export const WEEKLY_PAYROLL_POLICY_KEY = 'payroll.weeklyRules';
 export const DAILY_WAGE_MODES = ['PRORATA', 'TOLERANCE', 'FULL_DAY'] as const;
 /** MANUAL: hanya jam lembur yang disetujui HRD (OvertimeRequest), lihat manual-overtime.ts. */
 export const OVERTIME_SOURCES = ['AUTO', 'NONE', 'MANUAL'] as const;
+/**
+ * Dasar jam yang dibayar pada sumber MANUAL. ATTENDANCE_CAPPED: paling banyak
+ * sebesar jam lembur di absensi. APPROVED_HOURS: sesuai jam yang disetujui.
+ */
+export const MANUAL_OVERTIME_BASES = [
+    'ATTENDANCE_CAPPED',
+    'APPROVED_HOURS',
+] as const;
 export const BONUS_LEAVE_RULES = [
     'STRICT',
     'PAID_LEAVE_COUNTS',
@@ -58,6 +66,8 @@ export const weeklyPayrollPolicySchema = z.object({
     }),
     overtime: z.object({
         source: z.enum(OVERTIME_SOURCES),
+        /** Aturan tersimpan lama tanpa kunci ini tetap valid dan memakai bawaan. */
+        manualBasis: z.enum(MANUAL_OVERTIME_BASES).default('ATTENDANCE_CAPPED'),
     }),
     attendanceBonus: z.object({
         enabled: z.boolean(),
@@ -85,6 +95,7 @@ export type WeeklyPayrollPolicy = z.infer<typeof weeklyPayrollPolicySchema>;
 export type WeeklyPayrollPolicySection = keyof WeeklyPayrollPolicy;
 export type DailyWageMode = (typeof DAILY_WAGE_MODES)[number];
 export type OvertimeSource = (typeof OVERTIME_SOURCES)[number];
+export type ManualOvertimeBasis = (typeof MANUAL_OVERTIME_BASES)[number];
 export type BonusLeaveRule = (typeof BONUS_LEAVE_RULES)[number];
 export type BpjsTiming = (typeof BPJS_TIMINGS)[number];
 export type RoundingDirection = (typeof ROUNDING_DIRECTIONS)[number];
@@ -101,7 +112,7 @@ function deepFreeze<T>(value: T): T {
 export const DEFAULT_WEEKLY_PAYROLL_POLICY: WeeklyPayrollPolicy = deepFreeze({
     weekStartDay: 1,
     dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
-    overtime: { source: 'AUTO' },
+    overtime: { source: 'AUTO', manualBasis: 'ATTENDANCE_CAPPED' },
     attendanceBonus: {
         enabled: false,
         defaultAmount: 0,
@@ -423,6 +434,15 @@ function describeDailyWage(rule: WeeklyPayrollPolicy['dailyWage']): string {
     return 'Upah harian dihitung sesuai jam kerja';
 }
 
+function describeOvertime(rule: WeeklyPayrollPolicy['overtime']): string {
+    if (rule.source === 'NONE') return 'Lembur tidak dihitung otomatis';
+    if (rule.source === 'AUTO')
+        return 'Lembur dihitung otomatis dari jam absensi';
+    return rule.manualBasis === 'APPROVED_HOURS'
+        ? 'Lembur dibayar sesuai jam yang disetujui HRD'
+        : 'Lembur hanya yang disetujui HRD, paling banyak sebesar jam lembur di absensi';
+}
+
 function describeAttendanceBonus(
     rule: WeeklyPayrollPolicy['attendanceBonus'],
 ): string {
@@ -490,9 +510,7 @@ export function describeWeeklyPayrollPolicy(
     return [
         `Minggu gajian ${describePayWeek(policy.weekStartDay)}`,
         describeDailyWage(policy.dailyWage),
-        policy.overtime.source === 'NONE'
-            ? 'Lembur tidak dihitung otomatis'
-            : 'Lembur dihitung otomatis dari jam absensi',
+        describeOvertime(policy.overtime),
         describeAttendanceBonus(policy.attendanceBonus),
         describeBpjsTiming(policy.bpjs.timing),
         describeRounding(policy.rounding),

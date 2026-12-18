@@ -6,6 +6,7 @@ import type {
     BonusLeaveRule,
     BpjsTiming,
     DailyWageMode,
+    ManualOvertimeBasis,
     OvertimeSource,
     RoundingDirection,
     WeeklyPayrollPolicy,
@@ -60,7 +61,7 @@ export const OVERTIME_OPTIONS: readonly RuleOption<OvertimeSource>[] = [
         value: 'MANUAL',
         label: 'Hanya lembur yang disetujui',
         description:
-            'Lembur dibayar bila sudah disetujui atau dicatat HRD di halaman Lembur, paling banyak sebesar jam lembur di absensi tanggal itu.',
+            'Lembur dibayar bila sudah disetujui atau dicatat HRD di halaman Lembur.',
     },
     {
         value: 'NONE',
@@ -69,6 +70,22 @@ export const OVERTIME_OPTIONS: readonly RuleOption<OvertimeSource>[] = [
             'Lembur tidak dibayar di rekap ini (misalnya dibayar terpisah di luar sistem).',
     },
 ];
+
+export const MANUAL_OVERTIME_BASIS_OPTIONS: readonly RuleOption<ManualOvertimeBasis>[] =
+    [
+        {
+            value: 'ATTENDANCE_CAPPED',
+            label: 'Paling banyak sebesar jam lebih di absensi',
+            description:
+                'Jam disetujui dibayar hanya sampai jam kerja yang melebihi jam shift di absensi tanggal itu. Pilihan bawaan.',
+        },
+        {
+            value: 'APPROVED_HOURS',
+            label: 'Sesuai jam yang disetujui',
+            description:
+                'Jam yang disetujui dibayar penuh dengan tarif lembur karyawan, selama karyawan hadir di tanggal itu, walau absensi tidak mencatat jam lebih.',
+        },
+    ];
 
 export const BONUS_LEAVE_OPTIONS: readonly RuleOption<BonusLeaveRule>[] = [
     {

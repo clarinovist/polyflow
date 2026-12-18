@@ -5,6 +5,7 @@ const DEFAULT_SHIFT_HOURS = 8;
 const WIB_OFFSET_HOURS = 7;
 const WIB_OFFSET_MS = WIB_OFFSET_HOURS * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const OVERTIME_MULTIPLIER = 1.5;
 
 /**
  * Shift window utilities for attendance.
@@ -20,6 +21,18 @@ function parseTime(time: string): number {
 /** Check if a shift crosses midnight (e.g. 22:00 → 06:00). */
 export function isOvernightShift(startTime: string, endTime: string): boolean {
     return parseTime(startTime) > parseTime(endTime);
+}
+
+/** Tarif lembur per jam bawaan: upah per jam standar × pengali lembur. */
+export function defaultOvertimeHourlyRate(
+    dailyRate: number,
+    standardDayHours: number,
+): number {
+    if (standardDayHours <= 0) return 0;
+    return (
+        Math.round((dailyRate / standardDayHours) * OVERTIME_MULTIPLIER * 100) /
+        100
+    );
 }
 
 /** Compare a recorded clock-in with its canonical shift start in WIB. */

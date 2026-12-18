@@ -3,6 +3,8 @@ import { PayrollService } from '../payroll-service';
 import {
     DEFAULT_WEEKLY_PAYROLL_POLICY,
     WEEKLY_PAYROLL_POLICY_KEY,
+    type ManualOvertimeBasis,
+    type OvertimeSource,
     type WeeklyPayrollPolicy,
 } from '../weekly-payroll-policy';
 
@@ -72,10 +74,12 @@ function attendance(date: string, overrides: Record<string, unknown> = {}) {
     };
 }
 
-function storeRules(
-    overrides: Partial<WeeklyPayrollPolicy>,
-    lateGraceMinutes?: number,
-) {
+/** Aturan tersimpan: lembur boleh tanpa manualBasis, seperti data dari build lama. */
+type StoredRules = Partial<Omit<WeeklyPayrollPolicy, 'overtime'>> & {
+    overtime?: { source: OvertimeSource; manualBasis?: ManualOvertimeBasis };
+};
+
+function storeRules(overrides: StoredRules, lateGraceMinutes?: number) {
     mockDb.appSetting.findMany.mockResolvedValue([
         {
             key: WEEKLY_PAYROLL_POLICY_KEY,
@@ -782,6 +786,108 @@ describe('PayrollService by date — overtime MANUAL', () => {
         mockDb.overtimeRequest.findMany.mockResolvedValue([
             { employeeId: 'emp-1', workDate: utc('2026-07-15'), hours: dec(2) },
         ]);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.totalEarnings).toBe(0);
+    });
+});
+
+describe('PayrollService by date — overtime MANUAL, approved hours basis', () => {
+    const eightHourDay = (overrides: Record<string, unknown> = {}) =>
+        attendance('2026-07-15', {
+            overtimeHours: dec(0),
+            overtimeEarnings: dec(0),
+            ...overrides,
+        });
+    const approve = (hours: number) =>
+        mockDb.overtimeRequest.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', workDate: IN_WEEK, hours: dec(hours) },
+        ]);
+    const storeApprovedHours = () =>
+        storeRules({
+            overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+        });
+
+    it('pays the approved hour although attendance shows no overtime', async () => {
+        storeApprovedHours();
+        mockDb.attendanceRecord.findMany.mockResolvedValue([eightHourDay()]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeEarnings).toBe(16500);
+        expect(result.records[0].overtimeHours).toBe(1);
+        expect(result.totalOvertimeHours).toBe(1);
+        expect(result.totalOvertimeEarnings).toBe(16500);
+        expect(result.days.find((d) => d.date === '2026-07-15')?.amount).toBe(
+            88000 + 16500,
+        );
+    });
+
+    it('keeps the attendance-capped result when the stored rule has no basis', async () => {
+        storeRules({ overtime: { source: 'MANUAL' } });
+        mockDb.attendanceRecord.findMany.mockResolvedValue([eightHourDay()]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeHours).toBe(0);
+        expect(result.totalOvertimeEarnings).toBe(0);
+    });
+
+    it('uses the default overtime rate when the snapshot rate is zero', async () => {
+        storeApprovedHours();
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            eightHourDay({
+                dailyRateSnapshot: dec(96000),
+                overtimeRateSnapshot: dec(0),
+            }),
+        ]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeEarnings).toBe(18000);
+    });
+
+    it('assumes an eight hour day for the default rate when the standard hours are missing', async () => {
+        storeApprovedHours();
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            eightHourDay({
+                dailyRateSnapshot: dec(96000),
+                overtimeRateSnapshot: dec(0),
+                standardDayHours: dec(0),
+            }),
+        ]);
+        approve(2);
+
+        const result = await byDate();
+
+        expect(result.records[0].overtimeEarnings).toBe(36000);
+    });
+
+    it('pays nothing on a date where the employee was not present', async () => {
+        storeApprovedHours();
+        mockDb.attendanceRecord.findMany.mockResolvedValue([
+            eightHourDay({ status: 'ABSENT' }),
+        ]);
+        approve(1);
+
+        const result = await byDate();
+
+        expect(result.totalOvertimeEarnings).toBe(0);
+        expect(result.totalOvertimeHours).toBe(0);
+    });
+
+    it('does not apply approved hours to a piece worker', async () => {
+        storeApprovedHours();
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({ payType: 'PIECE' }),
+        );
+        mockDb.attendanceRecord.findMany.mockResolvedValue([eightHourDay()]);
+        approve(1);
 
         const result = await byDate();
 

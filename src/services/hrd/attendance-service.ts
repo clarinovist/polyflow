@@ -25,7 +25,11 @@ import {
 } from './attendance-location';
 import { serializeGeofenceForStorage } from './attendance-location-storage';
 import { isValidCoordinate } from '@/lib/utils/geo';
-import { wibDateFrom, wibDateStringFrom } from './shift-window';
+import {
+    defaultOvertimeHourlyRate,
+    wibDateFrom,
+    wibDateStringFrom,
+} from './shift-window';
 import { isStaleOpenSession } from './stale-session';
 
 // ─── Input types ───
@@ -288,18 +292,6 @@ function computeEarnings(
         overtimeEarnings,
         totalEarnings: dailyEarnings + overtimeEarnings,
     };
-}
-
-const OVERTIME_MULTIPLIER = 1.5;
-function defaultOvertimeHourlyRate(
-    dailyRate: number,
-    standardDayHours: number,
-): number {
-    if (standardDayHours <= 0) return 0;
-    return (
-        Math.round((dailyRate / standardDayHours) * OVERTIME_MULTIPLIER * 100) /
-        100
-    );
 }
 
 function buildRecordResult(

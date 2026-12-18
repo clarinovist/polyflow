@@ -84,6 +84,7 @@ export const getOvertimeOverview = withTenant(
                 employees,
                 today,
                 overtimeSource: parsed.policy.overtime.source,
+                manualOvertimeBasis: parsed.policy.overtime.manualBasis,
                 canEdit: hasAnyRole(session.user, ['ADMIN', 'HRD']),
             };
         });

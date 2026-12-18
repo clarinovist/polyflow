@@ -9,8 +9,12 @@ import {
     allocateManualOvertime,
     NO_OVERTIME_PAY,
     type ManualOvertimePay,
+    type OvertimeAllocationRecord,
 } from '@/services/hrd/manual-overtime';
-import { wibDateStringFrom } from '@/services/hrd/shift-window';
+import {
+    defaultOvertimeHourlyRate,
+    wibDateStringFrom,
+} from '@/services/hrd/shift-window';
 import { weekQueryRange } from '@/services/hrd/week-range';
 import {
     buildWeeklyDays,
@@ -186,6 +190,31 @@ function defaultContext(): WeeklyPayrollContext {
     };
 }
 
+const FALLBACK_STANDARD_DAY_HOURS = 8;
+
+/** Tarif lembur per jam record: snapshot, atau bawaan bila snapshot kosong (sama dengan absensi). */
+function overtimeRateOf(r: AttendanceWithShift): number {
+    const snapshot = toNum(r.overtimeRateSnapshot);
+    if (snapshot > 0) return snapshot;
+    const standardDayHours = toNum(r.standardDayHours);
+    return defaultOvertimeHourlyRate(
+        toNum(r.dailyRateSnapshot),
+        standardDayHours > 0 ? standardDayHours : FALLBACK_STANDARD_DAY_HOURS,
+    );
+}
+
+function toAllocationRecord(r: AttendanceWithShift): OvertimeAllocationRecord {
+    return {
+        dateKey: dateKeyFromWorkDate(r.workDate),
+        isOvertimeShift: r.isOvertimeShift,
+        clockInAt: r.clockInAt,
+        overtimeHours: toNum(r.overtimeHours),
+        overtimeEarnings: toNum(r.overtimeEarnings),
+        isPresent: r.status === 'PRESENT',
+        overtimeRate: overtimeRateOf(r),
+    };
+}
+
 /** Jam dan upah lembur menurut aturan: AUTO/NONE dari record, MANUAL dari alokasi. */
 function resolveRecordOvertime(
     r: AttendanceWithShift,
@@ -345,15 +374,10 @@ export const PayrollService = {
         const manualOvertime =
             wageRules.overtime.source === 'MANUAL'
                 ? allocateManualOvertime(
-                      attendance.map((r) => ({
-                          dateKey: dateKeyFromWorkDate(r.workDate),
-                          isOvertimeShift: r.isOvertimeShift,
-                          clockInAt: r.clockInAt,
-                          overtimeHours: toNum(r.overtimeHours),
-                          overtimeEarnings: toNum(r.overtimeEarnings),
-                      })),
+                      attendance.map(toAllocationRecord),
                       sources.approvedOvertimeByEmployee.get(employee.id) ??
                           new Map<string, number>(),
+                      wageRules.overtime.manualBasis,
                   )
                 : [];
 

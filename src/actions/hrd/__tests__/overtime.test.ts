@@ -51,7 +51,9 @@ describe('getOvertimeOverview', () => {
     it('returns requests, employees and the tenant overtime rule', async () => {
         vi.mocked(OvertimeRequestService.list).mockResolvedValue([]);
         vi.mocked(readWeeklyPayrollPolicy).mockResolvedValue({
-            policy: { overtime: { source: 'MANUAL' } },
+            policy: {
+                overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+            },
             invalidSections: [],
         } as never);
         vi.mocked(prisma.employee.findMany).mockResolvedValue([]);
@@ -60,6 +62,9 @@ describe('getOvertimeOverview', () => {
 
         expect(res.success).toBe(true);
         expect(res.success && res.data.overtimeSource).toBe('MANUAL');
+        expect(res.success && res.data.manualOvertimeBasis).toBe(
+            'APPROVED_HOURS',
+        );
         expect(OvertimeRequestService.list).toHaveBeenCalledWith(prisma, {
             status: 'PENDING',
             from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
@@ -69,7 +74,9 @@ describe('getOvertimeOverview', () => {
     it('ignores an unknown status filter', async () => {
         vi.mocked(OvertimeRequestService.list).mockResolvedValue([]);
         vi.mocked(readWeeklyPayrollPolicy).mockResolvedValue({
-            policy: { overtime: { source: 'AUTO' } },
+            policy: {
+                overtime: { source: 'AUTO', manualBasis: 'ATTENDANCE_CAPPED' },
+            },
             invalidSections: [],
         } as never);
         vi.mocked(prisma.employee.findMany).mockResolvedValue([]);

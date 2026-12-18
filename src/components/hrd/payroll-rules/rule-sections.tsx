@@ -25,6 +25,7 @@ import {
     BONUS_LEAVE_OPTIONS,
     BPJS_TIMING_OPTIONS,
     DAILY_WAGE_OPTIONS,
+    MANUAL_OVERTIME_BASIS_OPTIONS,
     OVERTIME_OPTIONS,
     ROUNDING_DIRECTION_OPTIONS,
     ROUNDING_KEY_BY_UNIT,
@@ -161,9 +162,25 @@ export function OvertimeSection({
                 legend="Sumber upah lembur"
                 value={value.source}
                 options={OVERTIME_OPTIONS}
-                onChange={(source) => onChange({ source })}
+                onChange={(source) => onChange({ ...value, source })}
                 disabled={disabled}
             />
+            {value.source === 'MANUAL' && (
+                <div className="space-y-2 pl-7">
+                    <p className="text-sm font-medium">
+                        Jam lembur yang dibayar
+                    </p>
+                    <RuleChoice
+                        legend="Jam lembur yang dibayar"
+                        value={value.manualBasis}
+                        options={MANUAL_OVERTIME_BASIS_OPTIONS}
+                        onChange={(manualBasis) =>
+                            onChange({ ...value, manualBasis })
+                        }
+                        disabled={disabled}
+                    />
+                </div>
+            )}
         </RuleSection>
     );
 }

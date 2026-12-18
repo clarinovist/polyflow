@@ -33,7 +33,7 @@ describe('DEFAULT_WEEKLY_PAYROLL_POLICY', () => {
         expect(DEFAULT_WEEKLY_PAYROLL_POLICY).toEqual({
             weekStartDay: 1,
             dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
-            overtime: { source: 'AUTO' },
+            overtime: { source: 'AUTO', manualBasis: 'ATTENDANCE_CAPPED' },
             attendanceBonus: {
                 enabled: false,
                 defaultAmount: 0,
@@ -75,7 +75,7 @@ describe('parseWeeklyPayrollPolicy', () => {
         const custom: WeeklyPayrollPolicy = {
             weekStartDay: 5,
             dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 30 },
-            overtime: { source: 'NONE' },
+            overtime: { source: 'NONE', manualBasis: 'APPROVED_HOURS' },
             attendanceBonus: {
                 enabled: true,
                 defaultAmount: 50000,
@@ -111,8 +111,44 @@ describe('parseWeeklyPayrollPolicy', () => {
             }),
         );
         expect(parsed.policy.weekStartDay).toBe(5);
-        expect(parsed.policy.overtime).toEqual({ source: 'AUTO' });
+        expect(parsed.policy.overtime).toEqual({
+            source: 'AUTO',
+            manualBasis: 'ATTENDANCE_CAPPED',
+        });
         expect(parsed.policy.rounding).toEqual({ unit: 500, direction: 'UP' });
+        expect(parsed.invalidSections).toEqual(['overtime']);
+    });
+
+    it('reads a stored MANUAL rule without a basis as the attendance-capped basis', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({ overtime: { source: 'MANUAL' } }),
+        );
+        expect(parsed.policy.overtime).toEqual({
+            source: 'MANUAL',
+            manualBasis: 'ATTENDANCE_CAPPED',
+        });
+        expect(parsed.invalidSections).toEqual([]);
+    });
+
+    it('keeps a stored approved-hours basis', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({
+                overtime: { source: 'MANUAL', manualBasis: 'APPROVED_HOURS' },
+            }),
+        );
+        expect(parsed.policy.overtime.manualBasis).toBe('APPROVED_HOURS');
+        expect(parsed.invalidSections).toEqual([]);
+    });
+
+    it('flags the overtime section when the stored basis is unknown', () => {
+        const parsed = parseWeeklyPayrollPolicyDetailed(
+            JSON.stringify({
+                overtime: { source: 'MANUAL', manualBasis: 'FROM_A_NEWER_BUILD' },
+            }),
+        );
+        expect(parsed.policy.overtime).toEqual(
+            DEFAULT_WEEKLY_PAYROLL_POLICY.overtime,
+        );
         expect(parsed.invalidSections).toEqual(['overtime']);
     });
 
@@ -305,13 +341,18 @@ describe('resolveDailyWage', () => {
 });
 
 describe('resolveOvertimePay', () => {
+    const rule = (source: 'AUTO' | 'NONE' | 'MANUAL') => ({
+        source,
+        manualBasis: 'ATTENDANCE_CAPPED' as const,
+    });
+
     it('AUTO keeps the stored overtime pay, NONE pays nothing', () => {
-        expect(resolveOvertimePay(6930, { source: 'AUTO' })).toBe(6930);
-        expect(resolveOvertimePay(6930, { source: 'NONE' })).toBe(0);
+        expect(resolveOvertimePay(6930, rule('AUTO'))).toBe(6930);
+        expect(resolveOvertimePay(6930, rule('NONE'))).toBe(0);
     });
 
     it('MANUAL leaves the stored pay to the per-date allocation (0 here)', () => {
-        expect(resolveOvertimePay(6930, { source: 'MANUAL' })).toBe(0);
+        expect(resolveOvertimePay(6930, rule('MANUAL'))).toBe(0);
     });
 });
 
@@ -587,7 +628,7 @@ describe('describeWeeklyPayrollPolicy', () => {
             policyWith({
                 weekStartDay: 5,
                 dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 20 },
-                overtime: { source: 'NONE' },
+                overtime: { source: 'NONE', manualBasis: 'ATTENDANCE_CAPPED' },
                 attendanceBonus: {
                     enabled: true,
                     defaultAmount: 50000,
@@ -607,6 +648,41 @@ describe('describeWeeklyPayrollPolicy', () => {
             'BPJS dipotong seperempat tiap minggu, empat kali sebulan',
             'Total dibulatkan ke bawah ke kelipatan Rp 1.000',
         ]);
+    });
+});
+
+describe('describeWeeklyPayrollPolicy — overtime line', () => {
+    const overtimeLine = (overtime: WeeklyPayrollPolicy['overtime']) =>
+        describeWeeklyPayrollPolicy(policyWith({ overtime }))[2];
+
+    it.each([
+        [
+            'AUTO',
+            'ATTENDANCE_CAPPED',
+            'Lembur dihitung otomatis dari jam absensi',
+        ],
+        [
+            'AUTO',
+            'APPROVED_HOURS',
+            'Lembur dihitung otomatis dari jam absensi',
+        ],
+        [
+            'NONE',
+            'APPROVED_HOURS',
+            'Lembur tidak dihitung otomatis',
+        ],
+        [
+            'MANUAL',
+            'ATTENDANCE_CAPPED',
+            'Lembur hanya yang disetujui HRD, paling banyak sebesar jam lembur di absensi',
+        ],
+        [
+            'MANUAL',
+            'APPROVED_HOURS',
+            'Lembur dibayar sesuai jam yang disetujui HRD',
+        ],
+    ] as const)('%s + %s → %s', (source, manualBasis, expected) => {
+        expect(overtimeLine({ source, manualBasis })).toBe(expected);
     });
 });
 

@@ -1,4 +1,7 @@
-import type { OvertimeSource } from '@/services/hrd/weekly-payroll-policy';
+import type {
+    ManualOvertimeBasis,
+    OvertimeSource,
+} from '@/services/hrd/weekly-payroll-policy';
 
 export type OvertimeStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type OvertimeRequestSourceLabel = 'KIOSK' | 'SELF_SERVICE' | 'HRD';
@@ -53,3 +56,26 @@ export const OVERTIME_POLICY_NOTE: Record<
         text: 'Aturan lembur saat ini: Tidak dihitung. Persetujuan di sini belum memengaruhi gaji. Ubah ke "Manual" di Aturan Gaji Mingguan agar lembur yang disetujui ikut dibayar.',
     },
 };
+
+const APPROVED_HOURS_NOTE = {
+    tone: 'info',
+    text: 'Aturan lembur: Manual. Gaji mingguan karyawan harian membayar lembur yang disetujui di sini sesuai jam yang disetujui, selama karyawan hadir di tanggal itu.',
+} as const;
+
+/** True bila jam disetujui dibayar penuh tanpa batas jam lembur absensi. */
+export function paysApprovedHoursInFull(
+    source: OvertimeSource,
+    basis: ManualOvertimeBasis,
+): boolean {
+    return source === 'MANUAL' && basis === 'APPROVED_HOURS';
+}
+
+/** Keterangan aturan lembur untuk halaman Lembur, mengikuti sumber dan dasar jam. */
+export function overtimePolicyNote(
+    source: OvertimeSource,
+    basis: ManualOvertimeBasis,
+): { tone: 'info' | 'warning'; text: string } {
+    return paysApprovedHoursInFull(source, basis)
+        ? APPROVED_HOURS_NOTE
+        : OVERTIME_POLICY_NOTE[source];
+}

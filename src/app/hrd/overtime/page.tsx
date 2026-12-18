@@ -39,7 +39,14 @@ export default async function OvertimePage({
             </div>
         );
     }
-    const { requests, employees, today, overtimeSource, canEdit } = res.data;
+    const {
+        requests,
+        employees,
+        today,
+        overtimeSource,
+        manualOvertimeBasis,
+        canEdit,
+    } = res.data;
 
     return (
         <div className="space-y-6">
@@ -49,6 +56,7 @@ export default async function OvertimePage({
                 employees={employees}
                 today={today}
                 overtimeSource={overtimeSource}
+                manualOvertimeBasis={manualOvertimeBasis}
                 canEdit={canEdit}
                 activeFilter={status ?? 'ALL'}
             />
