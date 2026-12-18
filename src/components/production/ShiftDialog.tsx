@@ -210,7 +210,7 @@ export function ShiftDialog({
                                             step="0.5"
                                             min="0"
                                             max="24"
-                                            placeholder="auto dari jam mulai-selesai"
+                                            placeholder="otomatis dari jam mulai–selesai"
                                             value={field.value ?? ''}
                                             onChange={(e) => {
                                                 const v = e.target.value;
@@ -223,7 +223,7 @@ export function ShiftDialog({
                                         />
                                     </FormControl>
                                     <p className="text-xs text-muted-foreground">
-                                        Kosongkan untuk auto dari start–end
+                                        Kosongkan agar dihitung otomatis dari jam mulai sampai jam selesai
                                     </p>
                                     <FormMessage />
                                 </FormItem>

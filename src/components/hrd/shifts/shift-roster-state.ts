@@ -89,3 +89,12 @@ export function employeesInColumn(
 ): ShiftRosterEmployee[] {
     return employees.filter((e) => (assignment[e.id] ?? null) === shiftId);
 }
+
+/** Berapa karyawan yang dicentang tetapi sedang tersembunyi oleh pencarian. */
+export function countHiddenSelected(
+    selected: ReadonlySet<string>,
+    visible: readonly ShiftRosterEmployee[],
+): number {
+    const visibleIds = new Set(visible.map((e) => e.id));
+    return [...selected].filter((id) => !visibleIds.has(id)).length;
+}

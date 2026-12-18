@@ -42,8 +42,9 @@ export function dayAfter(date: Date): Date {
     return new Date(date.getTime() + MS_PER_DAY);
 }
 
-function isExactPeriodRow(
-    row: ExistingAssignment,
+/** Baris yang dari/sampainya sama persis dengan periode: baris yang tampil di papan. */
+export function isExactPeriodRow(
+    row: Pick<ExistingAssignment, 'effectiveFrom' | 'effectiveTo'>,
     from: Date,
     to: Date,
 ): boolean {
@@ -54,7 +55,12 @@ function isExactPeriodRow(
     );
 }
 
-function startsInside(row: ExistingAssignment, from: Date, to: Date): boolean {
+/** Baris yang mulainya jatuh di dalam periode (batas ikut dihitung). */
+export function startsInside(
+    row: Pick<ExistingAssignment, 'effectiveFrom'>,
+    from: Date,
+    to: Date,
+): boolean {
     const start = row.effectiveFrom.getTime();
     return start >= from.getTime() && start <= to.getTime();
 }
@@ -156,6 +162,16 @@ export function planShiftRoster(input: PlanShiftRosterInput): ShiftRosterPlan {
     );
 }
 
+/** Baris periode lain (bukan baris periode ini) yang dihapus rencana. */
+export function countRemovedOtherPeriod(
+    plan: ShiftRosterPlan,
+    period: { from: Date; to: Date },
+): number {
+    return plan.remove.filter(
+        (r) => !isExactPeriodRow(r, period.from, period.to),
+    ).length;
+}
+
 export function isEmptyPlan(plan: ShiftRosterPlan): boolean {
     return (
         plan.create.length +
@@ -164,4 +180,137 @@ export function isEmptyPlan(plan: ShiftRosterPlan): boolean {
             plan.moveStart.length ===
         0
     );
+}
+
+// ── Pratinjau dampak yang tidak terlihat di papan ──
+
+/**
+ * REMOVED = jadwal periode lain dihapus; REMOVED_INACTIVE_SHIFT / REMOVED_INACTIVE_EMPLOYEE =
+ * baris periode ini yang tidak punya kolom di papan; RESTARTED = baris yang mulai
+ * di dalam periode digeser ke hari setelah periode.
+ */
+export type ShiftRosterImpactKind =
+    | 'REMOVED'
+    | 'REMOVED_INACTIVE_SHIFT'
+    | 'REMOVED_INACTIVE_EMPLOYEE'
+    | 'RESTARTED';
+
+export interface ShiftRosterImpact {
+    kind: ShiftRosterImpactKind;
+    employeeId: string;
+    employeeCode: string;
+    employeeName: string;
+    shiftName: string;
+    /** Periode baris lama, 'YYYY-MM-DD'; to null = tanpa tanggal akhir (shift tetap). */
+    from: string;
+    to: string | null;
+    /** Hanya untuk RESTARTED: tanggal mulai baru. */
+    newFrom: string | null;
+}
+
+export interface ShiftRosterPreview {
+    impacts: ShiftRosterImpact[];
+    /** Jadwal periode lain yang dihapus. */
+    removedCount: number;
+    /** Baris yang mulainya digeser ke setelah periode. */
+    shortenedCount: number;
+    /** Baris periode ini yang dihapus karena shift atau karyawannya nonaktif. */
+    hiddenCount: number;
+}
+
+export interface ImpactLookups {
+    shifts: ReadonlyMap<string, { name: string; isActive: boolean }>;
+    employees: ReadonlyMap<
+        string,
+        { code: string; name: string; isActive: boolean }
+    >;
+}
+
+const UNKNOWN_SHIFT_NAME = 'Shift tidak dikenal';
+const UNKNOWN_EMPLOYEE_NAME = 'Karyawan tidak dikenal';
+
+const dateOnly = (date: Date): string => date.toISOString().slice(0, 10);
+
+/** Jenis dampak baris yang dihapus; null = tampil di papan, jadi bukan kejutan. */
+function removalKind(
+    row: ExistingAssignment,
+    period: { from: Date; to: Date },
+    lookups: ImpactLookups,
+): ShiftRosterImpactKind | null {
+    if (!isExactPeriodRow(row, period.from, period.to)) return 'REMOVED';
+    if (!lookups.shifts.get(row.workShiftId)?.isActive) {
+        return 'REMOVED_INACTIVE_SHIFT';
+    }
+    if (!lookups.employees.get(row.employeeId)?.isActive) {
+        return 'REMOVED_INACTIVE_EMPLOYEE';
+    }
+    return null;
+}
+
+function toImpact(
+    kind: ShiftRosterImpactKind,
+    row: ExistingAssignment,
+    newFrom: Date | null,
+    lookups: ImpactLookups,
+): ShiftRosterImpact {
+    const employee = lookups.employees.get(row.employeeId);
+    return {
+        kind,
+        employeeId: row.employeeId,
+        employeeCode: employee?.code ?? '',
+        employeeName: employee?.name ?? UNKNOWN_EMPLOYEE_NAME,
+        shiftName:
+            lookups.shifts.get(row.workShiftId)?.name ?? UNKNOWN_SHIFT_NAME,
+        from: dateOnly(row.effectiveFrom),
+        to: row.effectiveTo ? dateOnly(row.effectiveTo) : null,
+        newFrom: newFrom ? dateOnly(newFrom) : null,
+    };
+}
+
+function compareImpacts(a: ShiftRosterImpact, b: ShiftRosterImpact): number {
+    return (
+        a.employeeName.localeCompare(b.employeeName) ||
+        a.from.localeCompare(b.from) ||
+        a.kind.localeCompare(b.kind)
+    );
+}
+
+/**
+ * Dari rencana simpan, ambil perubahan yang TIDAK terlihat di papan: jadwal periode
+ * lain yang dihapus atau digeser, dan baris periode ini tanpa kolom (shift atau
+ * karyawan nonaktif). Murni dan read-only; rencananya sama dengan yang dipakai simpan.
+ */
+export function buildShiftRosterPreview(input: {
+    plan: ShiftRosterPlan;
+    existing: readonly ExistingAssignment[];
+    period: { from: Date; to: Date };
+    lookups: ImpactLookups;
+}): ShiftRosterPreview {
+    const { plan, existing, period, lookups } = input;
+    const byId = new Map(existing.map((r) => [r.id, r]));
+
+    const removals = plan.remove.flatMap((row) => {
+        const kind = removalKind(row, period, lookups);
+        return kind ? [toImpact(kind, row, null, lookups)] : [];
+    });
+    const restarts = plan.moveStart.flatMap((move) => {
+        const row = byId.get(move.id);
+        return row
+            ? [toImpact('RESTARTED', row, move.effectiveFrom, lookups)]
+            : [];
+    });
+    const impacts = [...removals, ...restarts].sort(compareImpacts);
+    const count = (pick: (i: ShiftRosterImpact) => boolean) =>
+        impacts.filter(pick).length;
+
+    return {
+        impacts,
+        removedCount: count((i) => i.kind === 'REMOVED'),
+        shortenedCount: count((i) => i.kind === 'RESTARTED'),
+        hiddenCount: count(
+            (i) =>
+                i.kind === 'REMOVED_INACTIVE_SHIFT' ||
+                i.kind === 'REMOVED_INACTIVE_EMPLOYEE',
+        ),
+    };
 }

@@ -15,6 +15,7 @@ vi.mock('@/services/hrd/shift-roster-service', async (importOriginal) => ({
         typeof import('@/services/hrd/shift-roster-service')
     >()),
     loadShiftRoster: vi.fn(),
+    previewShiftRoster: vi.fn(),
     saveShiftRoster: vi.fn(),
 }));
 
@@ -25,9 +26,14 @@ import { hasAnyRole } from '@/lib/auth/roles';
 import { AuthorizationError, BusinessRuleError } from '@/lib/errors/errors';
 import {
     loadShiftRoster,
+    previewShiftRoster as previewShiftRosterService,
     saveShiftRoster,
 } from '@/services/hrd/shift-roster-service';
-import { getShiftRoster, saveShiftRosterAction } from '../shift-roster';
+import {
+    getShiftRoster,
+    previewShiftRoster,
+    saveShiftRosterAction,
+} from '../shift-roster';
 
 const session = { user: { id: 'user-hrd', role: 'HRD' } };
 const roster = {
@@ -94,7 +100,14 @@ describe('saveShiftRosterAction', () => {
         to: '2026-12-27',
         groups: [{ workShiftId: 's-1', employeeIds: ['e-1'] }],
     };
-    const saved = { total: 1, created: 1, updated: 0, removed: 0, moved: 0 };
+    const saved = {
+        total: 1,
+        created: 1,
+        updated: 0,
+        removed: 0,
+        removedOtherPeriod: 0,
+        moved: 0,
+    };
 
     it('saves with the approver as actor and refreshes the affected pages', async () => {
         vi.mocked(saveShiftRoster).mockResolvedValue(saved);
@@ -127,5 +140,59 @@ describe('saveShiftRosterAction', () => {
         expect(res.success).toBe(false);
         expect(!res.success && res.error).toBe('Shift nonaktif');
         expect(revalidatePath).not.toHaveBeenCalled();
+    });
+});
+
+describe('previewShiftRoster', () => {
+    const input = {
+        from: '2026-12-21',
+        to: '2026-12-27',
+        groups: [{ workShiftId: 's-1', employeeIds: ['e-1'] }],
+    };
+    const preview = {
+        impacts: [],
+        removedCount: 0,
+        shortenedCount: 0,
+        hiddenCount: 0,
+    };
+
+    it('returns the preview for the same input the save takes, with the approver guard', async () => {
+        vi.mocked(previewShiftRosterService).mockResolvedValue(preview);
+
+        const res = await previewShiftRoster(input);
+
+        expect(res).toEqual({ success: true, data: preview });
+        expect(requireHrdApprover).toHaveBeenCalledTimes(1);
+        expect(previewShiftRosterService).toHaveBeenCalledWith(prisma, input);
+    });
+
+    it('never writes: no save, no audit path, no revalidation', async () => {
+        vi.mocked(previewShiftRosterService).mockResolvedValue(preview);
+
+        await previewShiftRoster(input);
+
+        expect(saveShiftRoster).not.toHaveBeenCalled();
+        expect(revalidatePath).not.toHaveBeenCalled();
+    });
+
+    it('is blocked for a user who may not approve, without reading anything', async () => {
+        vi.mocked(requireHrdApprover).mockRejectedValue(new AuthorizationError('Tidak berhak'));
+
+        const res = await previewShiftRoster(input);
+
+        expect(res.success).toBe(false);
+        expect(previewShiftRosterService).not.toHaveBeenCalled();
+        expect(saveShiftRoster).not.toHaveBeenCalled();
+    });
+
+    it('passes a service rejection on to the caller', async () => {
+        vi.mocked(previewShiftRosterService).mockRejectedValue(
+            new BusinessRuleError('Shift nonaktif'),
+        );
+
+        const res = await previewShiftRoster(input);
+
+        expect(res.success).toBe(false);
+        expect(!res.success && res.error).toBe('Shift nonaktif');
     });
 });

@@ -5,6 +5,7 @@ import {
     loadShiftRoster,
     MAX_SHIFT_ROSTER_EMPLOYEES,
     parseShiftRosterPeriod,
+    previewShiftRoster,
     saveShiftRoster,
     SHIFT_ROSTER_AUDIT_ACTION,
 } from '../shift-roster-service';
@@ -197,6 +198,7 @@ describe('saveShiftRoster writes', () => {
             created: 3,
             updated: 0,
             removed: 0,
+            removedOtherPeriod: 0,
             moved: 0,
         });
         expect(tx.employeeShiftAssignment.createMany).toHaveBeenCalledWith({
@@ -255,6 +257,7 @@ describe('saveShiftRoster writes', () => {
             created: 2,
             updated: 1,
             removed: 2,
+            removedOtherPeriod: 1,
             moved: 1,
         });
         expect(tx.employeeShiftAssignment.deleteMany).toHaveBeenCalledWith({
@@ -317,7 +320,14 @@ describe('saveShiftRoster writes', () => {
 
         const result = await save();
 
-        expect(result).toEqual({ total: 3, created: 0, updated: 0, removed: 0, moved: 0 });
+        expect(result).toEqual({
+            total: 3,
+            created: 0,
+            updated: 0,
+            removed: 0,
+            removedOtherPeriod: 0,
+            moved: 0,
+        });
         expect(tx.employeeShiftAssignment.deleteMany).not.toHaveBeenCalled();
         expect(tx.employeeShiftAssignment.createMany).not.toHaveBeenCalled();
         expect(tx.employeeShiftAssignment.updateMany).not.toHaveBeenCalled();
@@ -333,7 +343,14 @@ describe('saveShiftRoster writes', () => {
 
         const result = await save({ ...validInput, groups: [] });
 
-        expect(result).toEqual({ total: 0, created: 0, updated: 0, removed: 1, moved: 0 });
+        expect(result).toEqual({
+            total: 0,
+            created: 0,
+            updated: 0,
+            removed: 1,
+            removedOtherPeriod: 0,
+            moved: 0,
+        });
         expect(tx.workShift.findMany).not.toHaveBeenCalled();
         expect(tx.employee.findMany).not.toHaveBeenCalled();
         expect(tx.employeeShiftAssignment.deleteMany).toHaveBeenCalledWith({
@@ -373,12 +390,68 @@ describe('loadShiftRoster', () => {
         const roster = await loadShiftRoster(client, FROM, TO);
 
         expect(roster.shifts).toEqual(shiftRows);
-        expect(roster.employees).toEqual([
-            { id: 'e-1', code: 'EMP-1', name: 'Ali', rosterShiftId: 's-sore', currentShiftName: 'Sore' },
-            { id: 'e-2', code: 'EMP-2', name: 'Budi', rosterShiftId: null, currentShiftName: 'Pagi' },
-            { id: 'e-3', code: 'EMP-3', name: 'Citra', rosterShiftId: null, currentShiftName: 'Sore' },
-            { id: 'e-4', code: 'EMP-4', name: 'Dewi', rosterShiftId: null, currentShiftName: 'Lama' },
+        expect(
+            roster.employees.map(({ id, rosterShiftId, currentShiftName }) => ({
+                id,
+                rosterShiftId,
+                currentShiftName,
+            })),
+        ).toEqual([
+            { id: 'e-1', rosterShiftId: 's-sore', currentShiftName: 'Sore' },
+            { id: 'e-2', rosterShiftId: null, currentShiftName: 'Pagi' },
+            { id: 'e-3', rosterShiftId: null, currentShiftName: 'Sore' },
+            { id: 'e-4', rosterShiftId: null, currentShiftName: 'Lama' },
         ]);
+        expect(roster.employees[0]).toEqual(
+            expect.objectContaining({ code: 'EMP-1', name: 'Ali' }),
+        );
+    });
+
+    it('tells where each current shift comes from: fixed shift or a period schedule', async () => {
+        const roster = await loadShiftRoster(client, FROM, TO);
+
+        expect(roster.employees.map((e) => e.currentShiftPeriod)).toEqual([
+            { from: '2026-12-21', to: '2026-12-27' },
+            null,
+            { from: '2026-12-21', to: '2026-12-31' },
+            { from: '2026-12-21', to: '2026-12-27' },
+        ]);
+    });
+
+    it('flags a current schedule that points to an inactive shift', async () => {
+        const roster = await loadShiftRoster(client, FROM, TO);
+
+        expect(roster.employees.map((e) => e.hasInactiveShift)).toEqual([
+            false,
+            false,
+            false,
+            true,
+        ]);
+    });
+
+    it('flags another overlapping period schedule or a row starting inside the period, but not the fixed shift or the exact row', async () => {
+        db.employeeShiftAssignment.findMany.mockResolvedValue([
+            // e-1: only the exact row and an older fixed shift -> nothing else to warn about
+            { employeeId: 'e-1', workShiftId: 's-sore', effectiveFrom: FROM, effectiveTo: TO, workShift: { name: 'Sore' } },
+            { employeeId: 'e-1', workShiftId: 's-pagi', effectiveFrom: day('2026-01-01'), effectiveTo: null, workShift: { name: 'Pagi' } },
+            // e-2: an open row that starts inside the period -> would be restarted
+            { employeeId: 'e-2', workShiftId: 's-sore', effectiveFrom: day('2026-12-24'), effectiveTo: null, workShift: { name: 'Sore' } },
+            { employeeId: 'e-2', workShiftId: 's-pagi', effectiveFrom: day('2026-01-01'), effectiveTo: null, workShift: { name: 'Pagi' } },
+            // e-3: a period schedule that began earlier and overlaps
+            { employeeId: 'e-3', workShiftId: 's-sore', effectiveFrom: day('2026-12-14'), effectiveTo: day('2026-12-22'), workShift: { name: 'Sore' } },
+        ]);
+
+        const roster = await loadShiftRoster(client, FROM, TO);
+
+        expect(roster.employees.map((e) => e.hasOtherPeriodSchedule)).toEqual([
+            false,
+            true,
+            true,
+            false,
+        ]);
+        // the row that starts after "from" is not the one in effect on "from"
+        expect(roster.employees[1].currentShiftName).toBe('Pagi');
+        expect(roster.employees[1].currentShiftPeriod).toBeNull();
     });
 
     it('uses a fixed number of queries and the active/ordering filters', async () => {
@@ -403,11 +476,148 @@ describe('loadShiftRoster', () => {
             expect.objectContaining({
                 where: {
                     employee: { status: 'ACTIVE' },
-                    effectiveFrom: { lte: FROM },
+                    effectiveFrom: { lte: TO },
                     OR: [{ effectiveTo: null }, { effectiveTo: { gte: FROM } }],
                 },
                 orderBy: { effectiveFrom: 'desc' },
             }),
         );
+    });
+});
+
+describe('previewShiftRoster', () => {
+    const inside = {
+        id: 'r2',
+        employeeId: 'e-2',
+        workShiftId: 's-pagi',
+        effectiveFrom: day('2026-12-23'),
+        effectiveTo: null,
+    };
+    const closed = {
+        id: 'r3',
+        employeeId: 'e-3',
+        workShiftId: 's-pagi',
+        effectiveFrom: day('2026-12-22'),
+        effectiveTo: day('2026-12-24'),
+    };
+    const oldShiftRow = {
+        id: 'r4',
+        employeeId: 'e-9',
+        workShiftId: 's-lama',
+        effectiveFrom: FROM,
+        effectiveTo: TO,
+    };
+    const rows = [inside, closed, oldShiftRow];
+
+    beforeEach(() => {
+        for (const store of [tx, db]) {
+            store.workShift.findMany.mockImplementation(
+                async ({ where }: { where: { id: { in: string[] } } }) =>
+                    [
+                        ...SHIFTS,
+                        { id: 's-lama', name: 'Lama', status: 'INACTIVE' },
+                    ].filter((s) => where.id.in.includes(s.id)),
+            );
+            store.employee.findMany.mockImplementation(
+                async ({ where }: { where: { id: { in: string[] } } }) =>
+                    [
+                        ...EMPLOYEES.map((e) => ({ ...e, code: `C-${e.id}` })),
+                        { id: 'e-9', code: 'C-e-9', name: 'Eko', status: 'ACTIVE' },
+                    ].filter((e) => where.id.in.includes(e.id)),
+            );
+            store.employeeShiftAssignment.findMany.mockResolvedValue(rows);
+        }
+    });
+
+    it('lists what the save would delete or restart that the board does not show', async () => {
+        const preview = await previewShiftRoster(client, validInput);
+
+        expect(preview.impacts.map((i) => [i.employeeName, i.kind])).toEqual([
+            ['Budi', 'RESTARTED'],
+            ['Citra', 'REMOVED'],
+            ['Eko', 'REMOVED_INACTIVE_SHIFT'],
+        ]);
+        expect(preview).toEqual(
+            expect.objectContaining({
+                removedCount: 1,
+                shortenedCount: 1,
+                hiddenCount: 1,
+            }),
+        );
+        expect(preview.impacts[0]).toEqual(
+            expect.objectContaining({
+                employeeCode: 'C-e-2',
+                shiftName: 'Pagi',
+                from: '2026-12-23',
+                to: null,
+                newFrom: '2026-12-28',
+            }),
+        );
+    });
+
+    it('is built from the same plan as the save: same rows removed and moved', async () => {
+        const preview = await previewShiftRoster(client, validInput);
+        const saved = await save();
+
+        const reported = preview.removedCount + preview.hiddenCount;
+        expect(reported).toBe(saved.removed);
+        expect(preview.shortenedCount).toBe(saved.moved);
+        expect(saved.removedOtherPeriod).toBe(preview.removedCount);
+        const removeCall = tx.employeeShiftAssignment.deleteMany.mock.calls[0][0];
+        expect(removeCall.where.id.in.sort()).toEqual(['r3', 'r4']);
+    });
+
+    it('reads with the same row query as the save and writes nothing', async () => {
+        await previewShiftRoster(client, validInput);
+
+        expect(db.employeeShiftAssignment.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: {
+                    effectiveFrom: { gte: FROM, lte: TO },
+                    OR: [
+                        { employeeId: { in: ['e-1', 'e-2', 'e-3'] } },
+                        { effectiveFrom: FROM, effectiveTo: TO },
+                    ],
+                },
+            }),
+        );
+        expect(db.$transaction).not.toHaveBeenCalled();
+        expect(logActivity).not.toHaveBeenCalled();
+        const writes = Object.values(tx.employeeShiftAssignment).filter(
+            (fn) => fn !== tx.employeeShiftAssignment.findMany,
+        );
+        writes.forEach((fn) => expect(fn).not.toHaveBeenCalled());
+    });
+
+    it('returns an empty preview when nothing outside the board changes', async () => {
+        db.employeeShiftAssignment.findMany.mockResolvedValue([]);
+
+        const preview = await previewShiftRoster(client, validInput);
+
+        expect(preview).toEqual({
+            impacts: [],
+            removedCount: 0,
+            shortenedCount: 0,
+            hiddenCount: 0,
+        });
+    });
+
+    it('rejects invalid input the same way as the save', async () => {
+        await expect(
+            previewShiftRoster(client, { ...validInput, from: '21-12-2026' }),
+        ).rejects.toThrow(ValidationError);
+        await expect(previewShiftRoster(client, null)).rejects.toThrow(
+            'Jadwal shift tidak valid',
+        );
+        expect(db.employeeShiftAssignment.findMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive target shift like the save does', async () => {
+        await expect(
+            previewShiftRoster(client, {
+                ...validInput,
+                groups: [{ workShiftId: 's-lama', employeeIds: ['e-1'] }],
+            }),
+        ).rejects.toThrow(BusinessRuleError);
     });
 });

@@ -2,7 +2,7 @@
 
 /**
  * Jadwal shift per periode (daftar karyawan per shift).
- * Baca: ADMIN/FINANCE/HRD. Simpan: ADMIN/HRD. Validasi dan audit ada di service.
+ * Baca: ADMIN/FINANCE/HRD. Pratinjau dan simpan: ADMIN/HRD. Validasi dan audit ada di service.
  */
 
 import { revalidatePath } from 'next/cache';
@@ -14,6 +14,7 @@ import { hasAnyRole } from '@/lib/auth/roles';
 import {
     loadShiftRoster,
     parseShiftRosterPeriod,
+    previewShiftRoster as previewShiftRosterService,
     saveShiftRoster,
 } from '@/services/hrd/shift-roster-service';
 
@@ -32,6 +33,19 @@ export const getShiftRoster = withTenant(async function getShiftRoster(
             ...roster,
             canEdit: hasAnyRole(session.user, ['ADMIN', 'HRD']),
         };
+    });
+});
+
+/**
+ * Pratinjau simpan (read-only): jadwal periode lain yang akan dihapus/digeser.
+ * Izin dan input sama dengan simpan; tidak menulis, tidak audit, tanpa revalidate.
+ */
+export const previewShiftRoster = withTenant(async function previewShiftRoster(
+    input: unknown,
+) {
+    return safeAction(async () => {
+        await requireHrdApprover();
+        return previewShiftRosterService(prisma, input);
     });
 });
 

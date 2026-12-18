@@ -11,10 +11,22 @@ import { BusinessRuleError, ValidationError } from '@/lib/errors/errors';
 import { logActivity } from '@/lib/tools/audit';
 import { parseRosterDate } from './attendance-roster-service';
 import {
+    buildShiftRosterPreview,
+    countRemovedOtherPeriod,
     isEmptyPlan,
+    isExactPeriodRow,
     planShiftRoster,
+    startsInside,
     type ExistingAssignment,
+    type ImpactLookups,
     type ShiftRosterPlan,
+    type ShiftRosterPreview,
+} from './shift-roster-plan';
+
+export type {
+    ShiftRosterImpact,
+    ShiftRosterImpactKind,
+    ShiftRosterPreview,
 } from './shift-roster-plan';
 
 export const SHIFT_ROSTER_AUDIT_ACTION = 'SHIFT_ROSTER_SAVED';
@@ -59,6 +71,12 @@ export interface ShiftRosterEmployee {
     rosterShiftId: string | null;
     /** Shift yang berlaku pada tanggal "dari" (penugasan terbaru yang mencakupnya). */
     currentShiftName: string | null;
+    /** Periode baris yang berlaku pada tanggal "dari"; null = shift tetap (tanpa tanggal akhir). */
+    currentShiftPeriod: { from: string; to: string } | null;
+    /** Shift yang berlaku sekarang sudah nonaktif, jadi tidak punya kolom di papan. */
+    hasInactiveShift: boolean;
+    /** Ada jadwal periode lain yang beririsan dengan periode ini (sebagian di antaranya bisa dihapus/digeser saat simpan). */
+    hasOtherPeriodSchedule: boolean;
 }
 
 export interface ShiftRoster {
@@ -71,6 +89,8 @@ export interface ShiftRosterSaveResult {
     created: number;
     updated: number;
     removed: number;
+    /** Dari removed: baris jadwal periode lain (bukan baris periode ini yang sengaja dikosongkan). */
+    removedOtherPeriod: number;
     moved: number;
 }
 
@@ -110,7 +130,7 @@ interface RosterAssignmentRow {
     workShift: { name: string };
 }
 
-function fetchRosterSources(db: PrismaClient, from: Date) {
+function fetchRosterSources(db: PrismaClient, from: Date, to: Date) {
     return Promise.all([
         db.workShift.findMany({
             where: { status: 'ACTIVE' },
@@ -125,7 +145,7 @@ function fetchRosterSources(db: PrismaClient, from: Date) {
         db.employeeShiftAssignment.findMany({
             where: {
                 employee: { status: 'ACTIVE' },
-                effectiveFrom: { lte: from },
+                effectiveFrom: { lte: to },
                 OR: [{ effectiveTo: null }, { effectiveTo: { gte: from } }],
             },
             orderBy: { effectiveFrom: 'desc' },
@@ -140,10 +160,12 @@ function fetchRosterSources(db: PrismaClient, from: Date) {
     ]);
 }
 
-function isExactPeriodRow(row: RosterAssignmentRow, period: ShiftRosterPeriod) {
+/** Baris yang mencakup tanggal "dari" (query mengambil semua yang beririsan dengan periode). */
+function coversDate(row: RosterAssignmentRow, date: Date): boolean {
     return (
-        row.effectiveFrom.getTime() === period.from.getTime() &&
-        row.effectiveTo?.getTime() === period.to.getTime()
+        row.effectiveFrom.getTime() <= date.getTime() &&
+        (row.effectiveTo === null ||
+            row.effectiveTo.getTime() >= date.getTime())
     );
 }
 
@@ -159,35 +181,73 @@ function firstPerEmployee(
     return byEmployee;
 }
 
+/**
+ * Ada jadwal lain yang beririsan dengan periode: baris periode (ada tanggal akhir),
+ * atau baris apa pun yang mulai di dalam periode (yang ini bisa dihapus/digeser saat
+ * simpan). Shift tetap yang sudah berjalan sebelum periode tidak dihitung.
+ */
+function hasOtherPeriodSchedule(
+    rows: readonly RosterAssignmentRow[],
+    { from, to }: ShiftRosterPeriod,
+): boolean {
+    return rows.some(
+        (row) =>
+            !isExactPeriodRow(row, from, to) &&
+            (row.effectiveTo !== null || startsInside(row, from, to)),
+    );
+}
+
 function toRosterEmployees(
     employees: readonly { id: string; code: string; name: string }[],
     assignments: readonly RosterAssignmentRow[],
     activeShiftIds: ReadonlySet<string>,
     period: ShiftRosterPeriod,
 ): ShiftRosterEmployee[] {
-    const latest = firstPerEmployee(assignments);
+    const covering = assignments.filter((a) => coversDate(a, period.from));
+    const latest = firstPerEmployee(covering);
     // Baris persis milik shift yang sudah nonaktif tidak punya kolom, jadi dianggap belum diatur.
     const exact = firstPerEmployee(
-        assignments.filter(
+        covering.filter(
             (a) =>
-                isExactPeriodRow(a, period) &&
+                isExactPeriodRow(a, period.from, period.to) &&
                 activeShiftIds.has(a.workShiftId),
         ),
     );
-    return employees.map((e) => ({
-        ...e,
-        rosterShiftId: exact.get(e.id)?.workShiftId ?? null,
-        currentShiftName: latest.get(e.id)?.workShift.name ?? null,
-    }));
+    const rowsByEmployee = Map.groupBy(assignments, (a) => a.employeeId);
+    return employees.map((e) => {
+        const current = latest.get(e.id);
+        return {
+            ...e,
+            rosterShiftId: exact.get(e.id)?.workShiftId ?? null,
+            currentShiftName: current?.workShift.name ?? null,
+            currentShiftPeriod: current?.effectiveTo
+                ? {
+                      from: dateOnly(current.effectiveFrom),
+                      to: dateOnly(current.effectiveTo),
+                  }
+                : null,
+            hasInactiveShift: current
+                ? !activeShiftIds.has(current.workShiftId)
+                : false,
+            hasOtherPeriodSchedule: hasOtherPeriodSchedule(
+                rowsByEmployee.get(e.id) ?? [],
+                period,
+            ),
+        };
+    });
 }
 
-/** Tiga query tetap: shift aktif, karyawan aktif, dan penugasan yang mencakup tanggal "dari". */
+/** Tiga query tetap: shift aktif, karyawan aktif, dan penugasan yang beririsan dengan periode. */
 export async function loadShiftRoster(
     db: PrismaClient,
     from: Date,
     to: Date,
 ): Promise<ShiftRoster> {
-    const [shifts, employees, assignments] = await fetchRosterSources(db, from);
+    const [shifts, employees, assignments] = await fetchRosterSources(
+        db,
+        from,
+        to,
+    );
     const activeShiftIds = new Set(shifts.map((s) => s.id));
     return {
         shifts,
@@ -412,6 +472,95 @@ function describePlan(
 }
 
 /**
+ * Validasi shift/karyawan lalu hitung rencana. Satu-satunya jalan menuju rencana,
+ * dipakai simpan dan pratinjau supaya keduanya selalu sama.
+ */
+async function buildRosterPlan(
+    db: Prisma.TransactionClient,
+    roster: ParsedRoster,
+): Promise<{
+    shiftNames: Map<string, string>;
+    existing: ExistingAssignment[];
+    plan: ShiftRosterPlan;
+}> {
+    const shiftIds = [...new Set(roster.targets.values())];
+    const shiftNames = await loadActiveShiftNames(db, shiftIds);
+    await assertActiveEmployees(db, [...roster.targets.keys()]);
+
+    const existing = await loadExistingRows(db, roster);
+    const plan = planShiftRoster({ ...roster, existing });
+    return { shiftNames, existing, plan };
+}
+
+/** Id shift dan karyawan dari baris yang disentuh rencana (dihapus atau digeser). */
+function touchedIds(
+    plan: ShiftRosterPlan,
+    existing: readonly ExistingAssignment[],
+): { shiftIds: string[]; employeeIds: string[] } {
+    const moved = new Set(plan.moveStart.map((m) => m.id));
+    const rows = [...plan.remove, ...existing.filter((r) => moved.has(r.id))];
+    return {
+        shiftIds: [...new Set(rows.map((r) => r.workShiftId))],
+        employeeIds: [...new Set(rows.map((r) => r.employeeId))],
+    };
+}
+
+/** Dua query (shift dan karyawan) untuk nama dan status baris yang disentuh. */
+async function loadImpactLookups(
+    db: Prisma.TransactionClient,
+    plan: ShiftRosterPlan,
+    existing: readonly ExistingAssignment[],
+): Promise<ImpactLookups> {
+    const { shiftIds, employeeIds } = touchedIds(plan, existing);
+    const [shifts, employees] = await Promise.all([
+        shiftIds.length === 0
+            ? []
+            : db.workShift.findMany({
+                  where: { id: { in: shiftIds } },
+                  select: { id: true, name: true, status: true },
+              }),
+        employeeIds.length === 0
+            ? []
+            : db.employee.findMany({
+                  where: { id: { in: employeeIds } },
+                  select: { id: true, code: true, name: true, status: true },
+              }),
+    ]);
+    return {
+        shifts: new Map(
+            shifts.map((s) => [
+                s.id,
+                { name: s.name, isActive: s.status === 'ACTIVE' },
+            ]),
+        ),
+        employees: new Map(
+            employees.map((e) => [
+                e.id,
+                {
+                    code: e.code,
+                    name: e.name,
+                    isActive: e.status === 'ACTIVE',
+                },
+            ]),
+        ),
+    };
+}
+
+/**
+ * Pratinjau simpan (read-only): rencana yang sama dengan simpan, dipilah menjadi
+ * perubahan yang tidak terlihat di papan. Tidak menulis dan tidak membuat audit.
+ */
+export async function previewShiftRoster(
+    db: PrismaClient,
+    input: unknown,
+): Promise<ShiftRosterPreview> {
+    const roster = parseRosterInput(input);
+    const { existing, plan } = await buildRosterPlan(db, roster);
+    const lookups = await loadImpactLookups(db, plan, existing);
+    return buildShiftRosterPreview({ plan, existing, period: roster, lookups });
+}
+
+/**
  * Ganti jadwal shift satu periode dengan daftar karyawan per shift. Tanpa
  * perubahan nyata → tidak menulis apa pun dan tidak membuat audit.
  */
@@ -421,19 +570,18 @@ export async function saveShiftRoster(
     userId: string,
 ): Promise<ShiftRosterSaveResult> {
     const roster = parseRosterInput(input);
-    const shiftIds = [...new Set(roster.targets.values())];
 
     return db.$transaction(async (tx) => {
-        const shiftNames = await loadActiveShiftNames(tx, shiftIds);
-        await assertActiveEmployees(tx, [...roster.targets.keys()]);
-
-        const existing = await loadExistingRows(tx, roster);
-        const plan = planShiftRoster({ ...roster, existing });
+        const { shiftNames, existing, plan } = await buildRosterPlan(
+            tx,
+            roster,
+        );
         const result: ShiftRosterSaveResult = {
             total: roster.targets.size,
             created: plan.create.length,
             updated: plan.updateShift.length,
             removed: plan.remove.length,
+            removedOtherPeriod: countRemovedOtherPeriod(plan, roster),
             moved: plan.moveStart.length,
         };
         if (isEmptyPlan(plan)) return result;

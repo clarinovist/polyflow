@@ -89,7 +89,7 @@ export function ShiftList({ shifts }: ShiftListProps) {
                                         <Edit className="h-5 w-5 text-muted-foreground" />
                                     </div>
                                     <p className="text-base font-medium text-foreground">
-                                        Tidak ada shift ditemukan
+                                        Belum ada shift
                                     </p>
                                     <p className="text-sm text-muted-foreground">
                                         Tambahkan shift baru untuk menentukan

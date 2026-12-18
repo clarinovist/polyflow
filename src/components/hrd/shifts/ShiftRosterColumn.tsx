@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { ShiftRosterEmployee } from '@/services/hrd/shift-roster-service';
+import { describeShiftSource } from './shift-roster-format';
 
 interface RosterRowProps {
     employee: ShiftRosterEmployee;
@@ -41,7 +42,17 @@ const RosterRow = memo(function RosterRow({
                 </span>
                 {showCurrentShift && employee.currentShiftName && (
                     <span className="block text-xs text-muted-foreground">
-                        Shift sekarang: {employee.currentShiftName}
+                        {`Shift sekarang: ${employee.currentShiftName} (${describeShiftSource(employee.currentShiftPeriod)})`}
+                    </span>
+                )}
+                {employee.hasOtherPeriodSchedule && (
+                    <span className="block text-xs text-amber-700">
+                        Ada jadwal periode lain
+                    </span>
+                )}
+                {employee.hasInactiveShift && (
+                    <span className="block text-xs text-amber-700">
+                        Jadwalnya memakai shift nonaktif
                     </span>
                 )}
             </label>
