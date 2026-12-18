@@ -166,7 +166,7 @@ export function OvertimeSection({
     return (
         <RuleSection
             title={WEEKLY_PAYROLL_SECTION_LABELS.overtime}
-            description="Sumber upah lembur karyawan harian."
+            description="Sumber upah lembur karyawan harian, dan cara menghitung jam lembur dari absensi."
         >
             <RuleChoice
                 legend="Sumber upah lembur"
