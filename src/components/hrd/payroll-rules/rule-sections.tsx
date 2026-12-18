@@ -31,7 +31,7 @@ import {
     PIECE_WORK_OPTIONS,
     pieceWorkChoiceOf,
     pieceWorkRuleOf,
-    ROUNDING_DIRECTION_OPTIONS,
+    roundingDirectionOptions,
     ROUNDING_KEY_BY_UNIT,
     ROUNDING_UNIT_BY_KEY,
     ROUNDING_UNIT_OPTIONS,
@@ -127,7 +127,7 @@ export function DailyWageSection({
             />
             {value.mode === 'TOLERANCE' && (
                 <div className="space-y-2 pl-7">
-                    <Label htmlFor={id}>Toleransi kekurangan jam (menit)</Label>
+                    <Label htmlFor={id}>Toleransi upah harian (menit)</Label>
                     <Input
                         id={id}
                         type="number"
@@ -141,6 +141,9 @@ export function DailyWageSection({
                             onToleranceMinutesChange(e.target.value)
                         }
                     />
+                    <p className="text-xs text-muted-foreground">
+                        Kekurangan jam sampai sekian menit tetap dibayar penuh.
+                    </p>
                 </div>
             )}
             <p className="text-xs text-muted-foreground">
@@ -192,9 +195,7 @@ export function OvertimeSection({
                 </div>
             )}
             <div className="space-y-2">
-                <Label htmlFor={toleranceId}>
-                    Lembur sampai sekian menit tidak dihitung
-                </Label>
+                <Label htmlFor={toleranceId}>Toleransi lembur (menit)</Label>
                 <Input
                     id={toleranceId}
                     type="number"
@@ -207,14 +208,13 @@ export function OvertimeSection({
                     onChange={(e) => onToleranceMinutesChange(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                    Contoh 10: pulang 10 menit lewat jadwal tidak dihitung
-                    lembur; lebih dari 10 menit dihitung penuh. 0 = semua
-                    kelebihan jam dihitung.
+                    Mis. 15: lembur 15 menit tidak dihitung, 16 menit dihitung
+                    penuh 16 menit. 0 = semua kelebihan jam dihitung.
                 </p>
             </div>
             <SwitchRow
                 label="Datang lebih awal dihitung lembur"
-                hint="Bila Tidak, menit sebelum jam mulai shift tidak ikut dihitung lembur."
+                hint="Aktif: menit sebelum jam mulai shift ikut dihitung lembur. Mati: menit sebelum jam mulai shift tidak dihitung lembur."
                 checked={value.earlyArrivalCountsAsOvertime}
                 onChange={(earlyArrivalCountsAsOvertime) =>
                     onChange({ ...value, earlyArrivalCountsAsOvertime })
@@ -354,7 +354,7 @@ export function AttendanceBonusSection({
                         hint={
                             'Telat = absen masuk melewati jam mulai shift lebih dari ' +
                             lateGraceMinutes +
-                            ' menit (toleransi telat di pengaturan absensi).'
+                            ' menit. Angka ini adalah Toleransi telat (menit) di pengaturan absensi.'
                         }
                         checked={value.lateForfeits}
                         onChange={(lateForfeits) =>
@@ -440,7 +440,7 @@ export function RoundingSection({
                     <RuleChoice
                         legend="Arah pembulatan"
                         value={value.direction}
-                        options={ROUNDING_DIRECTION_OPTIONS}
+                        options={roundingDirectionOptions(value.unit)}
                         onChange={(direction) =>
                             onChange({ ...value, direction })
                         }

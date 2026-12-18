@@ -71,7 +71,7 @@ export function policyFromDraft(draft: RulesDraft): DraftResult {
     if (overtimeToleranceMinutes === null) {
         return {
             ok: false,
-            error: `Isi batas lembur yang tidak dihitung dengan angka ${MIN_OVERTIME_TOLERANCE_MINUTES}–${MAX_OVERTIME_TOLERANCE_MINUTES} menit`,
+            error: `Isi toleransi lembur dengan angka ${MIN_OVERTIME_TOLERANCE_MINUTES}–${MAX_OVERTIME_TOLERANCE_MINUTES} menit`,
         };
     }
     const minDaysPresent = parseIntegerInRange(
@@ -114,45 +114,107 @@ export function isDraftChanged(
     return JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
 }
 
+const RECALCULATED_NOTE = 'termasuk di minggu yang sudah dibayar';
+
+type Policy = WeeklyPayrollPolicy;
+
+/** Apakah cara hitung lembur dari absensi (toleransi, datang awal) berubah. */
+function isOvertimeHoursRuleChanged(saved: Policy, next: Policy): boolean {
+    return (
+        saved.overtime.toleranceMinutes !== next.overtime.toleranceMinutes ||
+        saved.overtime.earlyArrivalCountsAsOvertime !==
+            next.overtime.earlyArrivalCountsAsOvertime
+    );
+}
+
+/** Dasar MANUAL hanya berarti bila sumber lembur MANUAL. */
+function isOvertimeSourceChanged(saved: Policy, next: Policy): boolean {
+    if (saved.overtime.source !== next.overtime.source) return true;
+    return (
+        next.overtime.source === 'MANUAL' &&
+        saved.overtime.manualBasis !== next.overtime.manualBasis
+    );
+}
+
+/** Toleransi hanya berarti pada mode TOLERANCE. */
+function isDailyWageChanged(saved: Policy, next: Policy): boolean {
+    if (saved.dailyWage.mode !== next.dailyWage.mode) return true;
+    return (
+        next.dailyWage.mode === 'TOLERANCE' &&
+        saved.dailyWage.toleranceMinutes !== next.dailyWage.toleranceMinutes
+    );
+}
+
+/** Pilihan di bawah saklar "aktif" hanya berarti bila premi hadir aktif. */
+function isAttendanceBonusChanged(saved: Policy, next: Policy): boolean {
+    const before = saved.attendanceBonus;
+    const after = next.attendanceBonus;
+    if (before.enabled !== after.enabled) return true;
+    if (!after.enabled) return false;
+    return (
+        before.defaultAmount !== after.defaultAmount ||
+        before.minDaysPresent !== after.minDaysPresent ||
+        before.leaveRule !== after.leaveRule ||
+        before.lateForfeits !== after.lateForfeits
+    );
+}
+
+/** Arah pembulatan hanya berarti bila total dibulatkan. */
+function isRoundingChanged(saved: Policy, next: Policy): boolean {
+    if (saved.rounding.unit !== next.rounding.unit) return true;
+    return (
+        next.rounding.unit !== 0 &&
+        saved.rounding.direction !== next.rounding.direction
+    );
+}
+
+function lineWhen(isChanged: boolean, line: string): string[] {
+    return isChanged ? [line] : [];
+}
+
 /**
- * Perubahan yang menggeser batas minggu atau jadwal potongan, sehingga minggu
- * yang sudah dibayar ikut terhitung ulang. Dipakai untuk meminta konfirmasi
- * sebelum menyimpan; kosong bila tidak ada perubahan semacam itu.
+ * Dampak perubahan aturan pada minggu yang sudah dibayar. Aturan dipakai di semua
+ * rekap yang dibuka, jadi setiap bagian yang berubah menghasilkan satu baris
+ * (lembur bisa dua: sumber/dasar upah, dan cara hitung jam). Dipakai untuk meminta
+ * konfirmasi sebelum menyimpan; kosong bila tidak ada bagian yang berubah.
  */
 export function describeRetroactiveChanges(
-    saved: WeeklyPayrollPolicy,
-    next: WeeklyPayrollPolicy,
+    saved: Policy,
+    next: Policy,
 ): string[] {
-    const weekChange =
-        next.weekStartDay === saved.weekStartDay
-            ? []
-            : [
-                  `Minggu gajian berubah dari ${describePayWeek(saved.weekStartDay)} menjadi ${describePayWeek(next.weekStartDay)}. Hari yang sudah dibayar di minggu lama bisa terhitung lagi di minggu baru.`,
-              ];
-    const bpjsChange =
-        next.bpjs.timing === saved.bpjs.timing
-            ? []
-            : [
-                  'Waktu potong BPJS berubah. Potongan bulan berjalan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
-              ];
-    const pieceWorkChange =
-        next.pieceWork.requireAttendance === saved.pieceWork.requireAttendance
-            ? []
-            : [
-                  'Aturan upah borongan berubah. Upah borongan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
-              ];
-    const overtimeChange =
-        next.overtime.toleranceMinutes === saved.overtime.toleranceMinutes &&
-        next.overtime.earlyArrivalCountsAsOvertime ===
-            saved.overtime.earlyArrivalCountsAsOvertime
-            ? []
-            : [
-                  'Aturan hitung lembur berubah. Jam lembur di rekap absensi dan upah lembur (aturan Otomatis / batas jam absensi) dihitung ulang, termasuk di minggu yang sudah dibayar.',
-              ];
     return [
-        ...weekChange,
-        ...bpjsChange,
-        ...pieceWorkChange,
-        ...overtimeChange,
+        ...lineWhen(
+            next.weekStartDay !== saved.weekStartDay,
+            `Minggu gajian berubah dari ${describePayWeek(saved.weekStartDay)} menjadi ${describePayWeek(next.weekStartDay)}. Hari yang sudah dibayar di minggu lama bisa terhitung lagi di minggu baru.`,
+        ),
+        ...lineWhen(
+            next.bpjs.timing !== saved.bpjs.timing,
+            'Waktu potong BPJS berubah. Potongan bulan berjalan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
+        ),
+        ...lineWhen(
+            next.pieceWork.requireAttendance !==
+                saved.pieceWork.requireAttendance,
+            'Aturan upah borongan berubah. Upah borongan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
+        ),
+        ...lineWhen(
+            isOvertimeHoursRuleChanged(saved, next),
+            'Aturan hitung lembur berubah. Jam lembur di rekap absensi dan upah lembur (aturan Otomatis / batas jam absensi) dihitung ulang, termasuk di minggu yang sudah dibayar.',
+        ),
+        ...lineWhen(
+            isOvertimeSourceChanged(saved, next),
+            `Sumber atau dasar upah lembur berubah. Upah lembur dihitung ulang dengan cara baru, ${RECALCULATED_NOTE}.`,
+        ),
+        ...lineWhen(
+            isDailyWageChanged(saved, next),
+            `Cara hitung upah harian berubah. Upah harian dihitung ulang dengan cara baru, ${RECALCULATED_NOTE}.`,
+        ),
+        ...lineWhen(
+            isAttendanceBonusChanged(saved, next),
+            `Aturan premi hadir berubah. Premi hadir dihitung ulang dengan cara baru, ${RECALCULATED_NOTE}.`,
+        ),
+        ...lineWhen(
+            isRoundingChanged(saved, next),
+            'Aturan pembulatan berubah. Gaji minggu yang sudah dibayar ikut dihitung ulang.',
+        ),
     ];
 }

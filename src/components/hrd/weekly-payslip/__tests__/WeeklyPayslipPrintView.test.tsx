@@ -77,10 +77,10 @@ describe('WeeklyPayslipPrintView', () => {
             within(card)
                 .getAllByRole('columnheader')
                 .map((th) => th.textContent),
-        ).toEqual(['Hari', 'Tanggal', 'Perhari', 'Lembur', 'Nominal']);
+        ).toEqual(['Hari', 'Tanggal', 'Per hari', 'Lembur', 'Nominal']);
         expect(within(card).getByText('Senin')).toBeTruthy();
         expect(within(card).getByText('14/12/2026')).toBeTruthy();
-        // Tiga hari: kolom Perhari dan Nominal masing-masing 88.000.
+        // Tiga hari: kolom Per hari dan Nominal masing-masing 88.000.
         expect(within(card).getAllByText('88.000')).toHaveLength(6);
         expect(
             within(card).getByText('PREMI HADIR').closest('tr')?.textContent,
@@ -307,7 +307,7 @@ describe('WeeklyPayslipPrintView', () => {
 
         const text = screen.getByRole('article').textContent ?? '';
         expect(text).toMatch(
-            /Pot\. BPJS.*Pot\. Kas Bon100\.000.*Gaji yang diterimaRp 214\.000.*Sisa kas bon400\.000/,
+            /Pot\. BPJS.*Pot\. Kasbon100\.000.*Gaji yang diterimaRp 214\.000.*Sisa kasbon400\.000/,
         );
         expect(screen.queryByText(/belum dicatat/)).toBeNull();
     });
@@ -322,8 +322,8 @@ describe('WeeklyPayslipPrintView', () => {
         );
 
         const text = screen.getByRole('article').textContent ?? '';
-        expect(text).toContain('Pot. Kas Bon–');
-        expect(text).not.toContain('Sisa kas bon');
+        expect(text).toContain('Pot. Kasbon–');
+        expect(text).not.toContain('Sisa kasbon');
     });
 
     it('names employees whose kasbon is not recorded yet, outside the printed area', () => {

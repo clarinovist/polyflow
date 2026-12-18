@@ -16,6 +16,8 @@ const tolerancePolicy: WeeklyPayrollPolicy = {
     ...base,
     dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 15 },
 };
+const structuredCloneLike = (policy: WeeklyPayrollPolicy): WeeklyPayrollPolicy =>
+    JSON.parse(JSON.stringify(policy));
 const bonusPolicy: WeeklyPayrollPolicy = {
     ...base,
     attendanceBonus: { ...base.attendanceBonus, enabled: true },
@@ -179,7 +181,7 @@ describe('policyFromDraft', () => {
 
             expect(result).toEqual({
                 ok: false,
-                error: 'Isi batas lembur yang tidak dihitung dengan angka 0–120 menit',
+                error: 'Isi toleransi lembur dengan angka 0–120 menit',
             });
         },
     );
@@ -195,15 +197,123 @@ describe('policyFromDraft', () => {
 });
 
 describe('describeRetroactiveChanges', () => {
-    it('has nothing to confirm when only pay rules of a week change', () => {
-        expect(describeRetroactiveChanges(base, tolerancePolicy)).toEqual([]);
-        expect(describeRetroactiveChanges(base, bonusPolicy)).toEqual([]);
+    it('returns nothing when no section changed', () => {
+        expect(describeRetroactiveChanges(base, base)).toEqual([]);
         expect(
-            describeRetroactiveChanges(base, {
-                ...base,
-                rounding: { unit: 1000, direction: 'UP' },
-            }),
+            describeRetroactiveChanges(base, structuredCloneLike(base)),
         ).toEqual([]);
+    });
+
+    it.each([
+        [
+            'daily wage mode',
+            { ...base, dailyWage: { ...base.dailyWage, mode: 'FULL_DAY' } },
+            'Cara hitung upah harian berubah',
+        ],
+        [
+            'daily wage tolerance while that mode is used',
+            {
+                ...tolerancePolicy,
+                dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 30 },
+            },
+            'Cara hitung upah harian berubah',
+            tolerancePolicy,
+        ],
+        [
+            'overtime source',
+            { ...base, overtime: { ...base.overtime, source: 'NONE' } },
+            'Sumber atau dasar upah lembur berubah',
+        ],
+        [
+            'attendance bonus switch',
+            bonusPolicy,
+            'Aturan premi hadir berubah',
+        ],
+        [
+            'rounding unit',
+            { ...base, rounding: { unit: 1000, direction: 'NEAREST' } },
+            'Aturan pembulatan berubah',
+        ],
+    ] as [string, WeeklyPayrollPolicy, string, WeeklyPayrollPolicy?][])(
+        'gives one line when the %s changes',
+        (_name, next, expected, from = base) => {
+            const changes = describeRetroactiveChanges(from, next);
+
+            expect(changes).toHaveLength(1);
+            expect(changes[0]).toContain(expected);
+        },
+    );
+
+    it('gives a line for every attendance bonus field while the bonus is on', () => {
+        const fields: Partial<WeeklyPayrollPolicy['attendanceBonus']>[] = [
+            { defaultAmount: 50_000 },
+            { minDaysPresent: 5 },
+            { leaveRule: 'PAID_LEAVE_COUNTS' },
+            { lateForfeits: true },
+        ];
+
+        fields.forEach((patch) => {
+            const next = {
+                ...bonusPolicy,
+                attendanceBonus: { ...bonusPolicy.attendanceBonus, ...patch },
+            };
+
+            expect(describeRetroactiveChanges(bonusPolicy, next)).toEqual([
+                'Aturan premi hadir berubah. Premi hadir dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',
+            ]);
+        });
+    });
+
+    it('gives a line for the manual overtime basis only under the manual source', () => {
+        const manual: WeeklyPayrollPolicy = {
+            ...base,
+            overtime: { ...base.overtime, source: 'MANUAL' },
+        };
+        const approved: WeeklyPayrollPolicy = {
+            ...manual,
+            overtime: { ...manual.overtime, manualBasis: 'APPROVED_HOURS' },
+        };
+        const hiddenBasis: WeeklyPayrollPolicy = {
+            ...base,
+            overtime: { ...base.overtime, manualBasis: 'APPROVED_HOURS' },
+        };
+
+        expect(describeRetroactiveChanges(manual, approved)).toHaveLength(1);
+        expect(describeRetroactiveChanges(base, hiddenBasis)).toEqual([]);
+    });
+
+    it('ignores values of options that are switched off', () => {
+        const hiddenTolerance: WeeklyPayrollPolicy = {
+            ...base,
+            dailyWage: { ...base.dailyWage, toleranceMinutes: 45 },
+        };
+        const hiddenBonus: WeeklyPayrollPolicy = {
+            ...base,
+            attendanceBonus: { ...base.attendanceBonus, defaultAmount: 9_000 },
+        };
+        const hiddenDirection: WeeklyPayrollPolicy = {
+            ...base,
+            rounding: { unit: 0, direction: 'UP' },
+        };
+
+        expect(describeRetroactiveChanges(base, hiddenTolerance)).toEqual([]);
+        expect(describeRetroactiveChanges(base, hiddenBonus)).toEqual([]);
+        expect(describeRetroactiveChanges(base, hiddenDirection)).toEqual([]);
+    });
+
+    it('gives a line for the rounding direction once the total is rounded', () => {
+        const nearest: WeeklyPayrollPolicy = {
+            ...base,
+            rounding: { unit: 500, direction: 'NEAREST' },
+        };
+        const up: WeeklyPayrollPolicy = {
+            ...nearest,
+            rounding: { unit: 500, direction: 'UP' },
+        };
+
+        expect(describeRetroactiveChanges(nearest, up)).toEqual([
+            'Aturan pembulatan berubah. Gaji minggu yang sudah dibayar ikut dihitung ulang.',
+        ]);
     });
 
     it('names the old and the new pay week when the first day changes', () => {
@@ -279,13 +389,17 @@ describe('describeRetroactiveChanges', () => {
         ]);
     });
 
-    it('stays quiet when only the overtime source changes', () => {
-        expect(
-            describeRetroactiveChanges(base, {
-                ...base,
-                overtime: { ...base.overtime, source: 'NONE' },
-            }),
-        ).toEqual([]);
+    it('gives two lines when overtime hours and overtime source both change', () => {
+        const changes = describeRetroactiveChanges(base, {
+            ...base,
+            overtime: {
+                ...base.overtime,
+                source: 'NONE',
+                toleranceMinutes: 10,
+            },
+        });
+
+        expect(changes).toHaveLength(2);
     });
 
     it('lists both changes, pay week first', () => {

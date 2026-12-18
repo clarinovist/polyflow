@@ -75,15 +75,15 @@ export const MANUAL_OVERTIME_BASIS_OPTIONS: readonly RuleOption<ManualOvertimeBa
     [
         {
             value: 'ATTENDANCE_CAPPED',
-            label: 'Paling banyak sebesar jam lebih di absensi',
+            label: 'Dibayar sebatas jam lembur di absensi',
             description:
-                'Jam disetujui dibayar hanya sampai jam kerja yang melebihi jam shift di absensi tanggal itu. Pilihan bawaan.',
+                'Jam disetujui dibayar hanya sampai jam kerja yang melebihi jam shift di absensi tanggal itu. Contoh: disetujui 3 jam, absensi mencatat 1 jam lebih → dibayar 1 jam. Pilihan bawaan.',
         },
         {
             value: 'APPROVED_HOURS',
             label: 'Sesuai jam yang disetujui',
             description:
-                'Jam yang disetujui dibayar penuh dengan tarif lembur karyawan, selama karyawan hadir di tanggal itu, walau absensi tidak mencatat jam lebih.',
+                'Jam yang disetujui dibayar penuh dengan tarif lembur karyawan, selama karyawan hadir di tanggal itu. Contoh: disetujui 3 jam, absensi mencatat 1 jam lebih → dibayar 3 jam (asal hadir hari itu).',
         },
     ];
 
@@ -181,24 +181,60 @@ export const ROUNDING_UNIT_OPTIONS: readonly RuleOption<RoundingUnitKey>[] = [
     { value: '1000', label: 'Kelipatan Rp 1.000' },
 ];
 
-export const ROUNDING_DIRECTION_OPTIONS: readonly RuleOption<RoundingDirection>[] =
-    [
+export type RoundingStep = Exclude<RoundingUnit, 0>;
+
+/** Dasar contoh pembulatan: kelipatan semua pilihan, jadi hasilnya mudah dibandingkan. */
+const ROUNDING_EXAMPLE_BASE = 314_000;
+const PERCENT_DENOMINATOR = 10;
+const NEAREST_DOWN_TENTHS = 4;
+const NEAREST_UP_TENTHS = 5;
+const UP_TENTHS = 1;
+const DOWN_TENTHS = 9;
+
+function formatRupiah(amount: number): string {
+    return 'Rp ' + String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function exampleAmount(step: RoundingStep, tenths: number): number {
+    return ROUNDING_EXAMPLE_BASE + (step / PERCENT_DENOMINATOR) * tenths;
+}
+
+function roundingExample(
+    step: RoundingStep,
+    tenths: number,
+    result: number,
+): string {
+    return `${formatRupiah(exampleAmount(step, tenths))} menjadi ${formatRupiah(result)}`;
+}
+
+/** Contoh pembulatan mengikuti kelipatan yang dipilih. */
+export function roundingDirectionOptions(
+    step: RoundingStep,
+): readonly RuleOption<RoundingDirection>[] {
+    const base = ROUNDING_EXAMPLE_BASE;
+    const prefix = `Contoh kelipatan ${formatRupiah(step)}: `;
+    return [
         {
             value: 'NEAREST',
             label: 'Ke kelipatan terdekat',
             description:
-                'Contoh kelipatan Rp 1.000: Rp 314.400 menjadi Rp 314.000, Rp 314.500 menjadi Rp 315.000.',
+                prefix +
+                roundingExample(step, NEAREST_DOWN_TENTHS, base) +
+                ', ' +
+                roundingExample(step, NEAREST_UP_TENTHS, base + step) +
+                '.',
         },
         {
             value: 'UP',
             label: 'Selalu ke atas',
             description:
-                'Contoh kelipatan Rp 1.000: Rp 314.100 menjadi Rp 315.000.',
+                prefix + roundingExample(step, UP_TENTHS, base + step) + '.',
         },
         {
             value: 'DOWN',
             label: 'Selalu ke bawah',
             description:
-                'Contoh kelipatan Rp 1.000: Rp 314.900 menjadi Rp 314.000.',
+                prefix + roundingExample(step, DOWN_TENTHS, base) + '.',
         },
     ];
+}

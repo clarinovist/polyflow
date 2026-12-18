@@ -50,6 +50,17 @@ const summaryLines = () =>
         screen.getByRole('list', { name: 'Ringkasan pilihan' }).children,
     ).map((li) => li.textContent);
 
+const CONFIRM_LABEL = 'Simpan & hitung ulang';
+const confirmButton = () => screen.findByRole('button', { name: CONFIRM_LABEL });
+const dialogText = () =>
+    screen.getByRole('alertdialog').textContent ?? '';
+
+/** Simpan, lalu setujui dialog "berlaku mundur". */
+async function saveAndConfirm() {
+    fireEvent.click(saveButton());
+    fireEvent.click(await confirmButton());
+}
+
 /** RupiahInput meneruskan nilai saat kolom ditinggalkan. */
 function typeRupiah(label: string, text: string) {
     const input = screen.getByLabelText(label);
@@ -65,7 +76,6 @@ describe('WeeklyPayrollRulesForm', () => {
             success: true,
             data: { policy },
         }));
-        vi.spyOn(window, 'confirm').mockReturnValue(true);
     });
 
     afterEach(cleanup);
@@ -105,7 +115,10 @@ describe('WeeklyPayrollRulesForm', () => {
 
         await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(base));
         await waitFor(() => expect(saveButton().disabled).toBe(true));
-        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByRole('status').textContent).toBe(
+            'Semua perubahan tersimpan',
+        );
+        expect(screen.queryByRole('alertdialog')).toBeNull();
     });
 
     it('keeps the repair save available when saving it fails', async () => {
@@ -138,7 +151,7 @@ describe('WeeklyPayrollRulesForm', () => {
 
         fireEvent.click(radio('Selalu penuh selama hadir'));
         expect(saveButton().disabled).toBe(false);
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -152,20 +165,20 @@ describe('WeeklyPayrollRulesForm', () => {
             ),
         );
         await waitFor(() => expect(saveButton().disabled).toBe(true));
-        expect(window.confirm).not.toHaveBeenCalled();
+        expect(screen.queryByRole('alertdialog')).toBeNull();
     });
 
     it('asks for the tolerance only when that choice is picked and refuses an empty value', async () => {
         renderForm();
         expect(
-            screen.queryByLabelText('Toleransi kekurangan jam (menit)'),
+            screen.queryByLabelText('Toleransi upah harian (menit)'),
         ).toBeNull();
 
         fireEvent.click(
             radio('Penuh bila kekurangan jam masih dalam toleransi'),
         );
         const tolerance = screen.getByLabelText(
-            'Toleransi kekurangan jam (menit)',
+            'Toleransi upah harian (menit)',
         ) as HTMLInputElement;
         expect(tolerance.value).toBe('15');
 
@@ -177,7 +190,7 @@ describe('WeeklyPayrollRulesForm', () => {
         expect(mocks.save).not.toHaveBeenCalled();
 
         fireEvent.change(tolerance, { target: { value: '20' } });
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
                 ...base,
@@ -194,7 +207,7 @@ describe('WeeklyPayrollRulesForm', () => {
         fireEvent.click(radio('Hanya lembur yang disetujui'));
         expect(radio(basisLabel).getAttribute('aria-checked')).toBe('false');
         expect(
-            radio('Paling banyak sebesar jam lebih di absensi').getAttribute(
+            radio('Dibayar sebatas jam lembur di absensi').getAttribute(
                 'aria-checked',
             ),
         ).toBe('true');
@@ -211,7 +224,7 @@ describe('WeeklyPayrollRulesForm', () => {
         expect(summaryLines()[2]).toBe(
             'Lembur dibayar sesuai jam yang disetujui HRD',
         );
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -229,7 +242,7 @@ describe('WeeklyPayrollRulesForm', () => {
         renderForm();
 
         fireEvent.change(
-            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+            screen.getByLabelText('Toleransi lembur (menit)'),
             { target: { value: '10' } },
         );
         fireEvent.click(
@@ -239,6 +252,8 @@ describe('WeeklyPayrollRulesForm', () => {
             'Lembur dihitung otomatis dari jam absensi; lembur sampai 10 menit tidak dihitung; datang lebih awal tidak dihitung lembur',
         );
         fireEvent.click(saveButton());
+        expect(dialogText()).toContain('Aturan hitung lembur berubah');
+        fireEvent.click(await confirmButton());
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -250,8 +265,6 @@ describe('WeeklyPayrollRulesForm', () => {
                 },
             }),
         );
-        const [question] = vi.mocked(window.confirm).mock.calls[0];
-        expect(question).toContain('Aturan hitung lembur berubah');
     });
 
     it('shows the overtime tolerance whatever the overtime source is', () => {
@@ -261,7 +274,7 @@ describe('WeeklyPayrollRulesForm', () => {
         });
 
         expect(
-            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+            screen.getByLabelText('Toleransi lembur (menit)'),
         ).toBeTruthy();
         expect(
             screen
@@ -274,13 +287,13 @@ describe('WeeklyPayrollRulesForm', () => {
         renderForm();
 
         fireEvent.change(
-            screen.getByLabelText('Lembur sampai sekian menit tidak dihitung'),
+            screen.getByLabelText('Toleransi lembur (menit)'),
             { target: { value: '121' } },
         );
         fireEvent.click(saveButton());
 
         expect(mocks.toastError).toHaveBeenCalledWith(
-            'Isi batas lembur yang tidak dihitung dengan angka 0–120 menit',
+            'Isi toleransi lembur dengan angka 0–120 menit',
         );
         expect(mocks.save).not.toHaveBeenCalled();
     });
@@ -303,7 +316,7 @@ describe('WeeklyPayrollRulesForm', () => {
         fireEvent.click(
             screen.getByRole('switch', { name: 'Telat menghanguskan premi' }),
         );
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -359,6 +372,16 @@ describe('WeeklyPayrollRulesForm', () => {
         fireEvent.click(radio('Selalu ke atas'));
         fireEvent.click(saveButton());
 
+        // Batas minggu dan jadwal potong BPJS menghitung ulang minggu lama: wajib dikonfirmasi.
+        const text = dialogText();
+        expect(text).toContain('Perubahan ini berlaku mundur');
+        expect(text).toContain('dari Senin–Minggu menjadi Sabtu–Jumat');
+        expect(text).toContain('Waktu potong BPJS berubah');
+        expect(text).toContain('Aturan pembulatan berubah');
+        expect(text).toContain('Periksa minggu peralihan secara manual');
+        expect(mocks.save).not.toHaveBeenCalled();
+        fireEvent.click(await confirmButton());
+
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
                 ...base,
@@ -368,12 +391,6 @@ describe('WeeklyPayrollRulesForm', () => {
                 rounding: { unit: 1000, direction: 'UP' },
             }),
         );
-        // Batas minggu dan jadwal potong BPJS menghitung ulang minggu lama: wajib dikonfirmasi.
-        expect(window.confirm).toHaveBeenCalledTimes(1);
-        const [question] = vi.mocked(window.confirm).mock.calls[0];
-        expect(question).toContain('dari Senin–Minggu menjadi Sabtu–Jumat');
-        expect(question).toContain('Waktu potong BPJS berubah');
-        expect(question).toContain('Lanjutkan menyimpan?');
     });
 
     it('saves the piece work rule that pays without looking at attendance, after confirming', async () => {
@@ -386,6 +403,8 @@ describe('WeeklyPayrollRulesForm', () => {
             'Borongan dibayar sesuai hasil produksi, tanpa melihat absensi',
         );
         fireEvent.click(saveButton());
+        expect(dialogText()).toContain('Aturan upah borongan berubah');
+        fireEvent.click(await confirmButton());
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -393,9 +412,6 @@ describe('WeeklyPayrollRulesForm', () => {
                 pieceWork: { requireAttendance: false },
             }),
         );
-        expect(window.confirm).toHaveBeenCalledTimes(1);
-        const [question] = vi.mocked(window.confirm).mock.calls[0];
-        expect(question).toContain('Aturan upah borongan berubah');
         await waitFor(() => expect(saveButton().disabled).toBe(true));
     });
 
@@ -409,7 +425,7 @@ describe('WeeklyPayrollRulesForm', () => {
         ).toBe('true');
 
         fireEvent.click(radio('Hanya bila ada absensi hadir'));
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
 
         await waitFor(() =>
             expect(mocks.save).toHaveBeenCalledWith({
@@ -419,8 +435,7 @@ describe('WeeklyPayrollRulesForm', () => {
         );
     });
 
-    it('saves nothing and keeps the choices when the pay week change is not confirmed', () => {
-        vi.mocked(window.confirm).mockReturnValue(false);
+    it('saves nothing and keeps the choices when the pay week change is not confirmed', async () => {
         renderForm();
 
         fireEvent.change(
@@ -428,11 +443,56 @@ describe('WeeklyPayrollRulesForm', () => {
             { target: { value: '6' } },
         );
         fireEvent.click(saveButton());
+        fireEvent.click(await screen.findByRole('button', { name: 'Batal' }));
 
-        expect(window.confirm).toHaveBeenCalledTimes(1);
+        await waitFor(() =>
+            expect(screen.queryByRole('alertdialog')).toBeNull(),
+        );
         expect(mocks.save).not.toHaveBeenCalled();
         expect(summaryLines()[0]).toBe('Minggu gajian Sabtu–Jumat');
         expect(saveButton().disabled).toBe(false);
+    });
+
+    it('asks to check the transition week only when the first day of the week changes', () => {
+        renderForm();
+
+        fireEvent.click(radio('Selalu penuh selama hadir'));
+        fireEvent.click(saveButton());
+
+        expect(dialogText()).toContain('Perubahan ini berlaku mundur');
+        expect(dialogText()).toContain('Cara hitung upah harian berubah');
+        expect(dialogText()).not.toContain('minggu peralihan');
+    });
+
+    it('shows rounding examples that follow the chosen multiple', () => {
+        renderForm();
+
+        fireEvent.click(radio('Kelipatan Rp 500'));
+
+        expect(
+            screen.getByText(/Contoh kelipatan Rp 500: Rp 314\.050 menjadi Rp 314\.500/),
+        ).toBeTruthy();
+        fireEvent.click(radio('Kelipatan Rp 100'));
+        expect(
+            screen.getByText(/Contoh kelipatan Rp 100: Rp 314\.010 menjadi Rp 314\.100/),
+        ).toBeTruthy();
+    });
+
+    it('guards the page against leaving only while there are unsaved changes', () => {
+        renderForm();
+        const leave = () => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+
+        expect(leave()).toBe(false);
+        fireEvent.click(radio('Selalu penuh selama hadir'));
+        expect(leave()).toBe(true);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Batalkan perubahan' }),
+        );
+        expect(leave()).toBe(false);
     });
 
     it('hides the rounding direction while the total is not rounded', () => {
@@ -456,7 +516,9 @@ describe('WeeklyPayrollRulesForm', () => {
             'true',
         );
         expect(saveButton().disabled).toBe(true);
-        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByRole('status').textContent).toBe(
+            'Semua perubahan tersimpan',
+        );
     });
 
     it('reports the server message and keeps the changes when saving fails', async () => {
@@ -467,7 +529,7 @@ describe('WeeklyPayrollRulesForm', () => {
         renderForm();
 
         fireEvent.click(radio('Selalu penuh selama hadir'));
-        fireEvent.click(saveButton());
+        await saveAndConfirm();
 
         await waitFor(() =>
             expect(mocks.toastError).toHaveBeenCalledWith(

@@ -170,7 +170,7 @@ function PayslipCard({
                     <tr>
                         <th className={CELL + ' text-left'}>Hari</th>
                         <th className={CELL + ' text-left'}>Tanggal</th>
-                        <th className={CELL + ' text-right'}>Perhari</th>
+                        <th className={CELL + ' text-right'}>Per hari</th>
                         <th className={CELL + ' text-right'}>Lembur</th>
                         <th className={CELL + ' text-right'}>Nominal</th>
                     </tr>
@@ -233,7 +233,7 @@ function PayslipCard({
                     }
                 />
                 <SummaryLine
-                    label="Pot. Kas Bon"
+                    label="Pot. Kasbon"
                     value={
                         slip.loanDeduction !== 0
                             ? money(slip.loanDeduction)
@@ -247,7 +247,7 @@ function PayslipCard({
                 />
                 {slip.loanBalance !== null && (
                     <SummaryLine
-                        label="Sisa kas bon"
+                        label="Sisa kasbon"
                         value={money(slip.loanBalance)}
                     />
                 )}

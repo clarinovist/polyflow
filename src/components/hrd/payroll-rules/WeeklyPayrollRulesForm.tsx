@@ -4,11 +4,18 @@ import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { saveWeeklyPayrollRules } from '@/actions/hrd/payroll-rules';
 import { Button } from '@/components/ui/button';
+import { StickySaveBar } from '@/components/shared/StickySaveBar';
+import { UnsavedChangesDialog } from '@/components/shared/UnsavedChangesDialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useUnsavedChanges } from '@/hooks/use-unsaved-changes';
 import {
     describeWeeklyPayrollPolicy,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
+import {
+    RetroactiveConfirmDialog,
+    type RetroactivePrompt,
+} from './RetroactiveConfirmDialog';
 import {
     AttendanceBonusSection,
     BpjsSection,
@@ -42,8 +49,19 @@ interface WeeklyPayrollRulesFormProps {
 
 const CARD_CLASS =
     'bg-background/40 backdrop-blur-xl border-white/10 shadow-xl border-0';
-const RETROACTIVE_CONFIRM_QUESTION =
-    'Periksa minggu peralihan secara manual. Lanjutkan menyimpan?';
+const REPAIR_STATUS = 'Simpan untuk memperbaiki aturan yang tidak terbaca';
+const DIRTY_STATUS = 'Ada perubahan yang belum disimpan';
+const SAVED_STATUS = 'Semua perubahan tersimpan';
+
+interface PendingSave {
+    policy: WeeklyPayrollPolicy;
+    prompt: RetroactivePrompt;
+}
+
+function statusOf(isChanged: boolean, isRepairPending: boolean): string {
+    if (isChanged) return DIRTY_STATUS;
+    return isRepairPending ? REPAIR_STATUS : SAVED_STATUS;
+}
 
 export function WeeklyPayrollRulesForm({
     initialPolicy,
@@ -56,12 +74,14 @@ export function WeeklyPayrollRulesForm({
     const [draft, setDraft] = useState<RulesDraft>(() =>
         toDraft(initialPolicy),
     );
+    const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
     const [isSaving, startTransition] = useTransition();
 
     const disabled = !canEdit || isSaving;
     const isChanged = isDraftChanged(draft, saved);
     const canSave = isChanged || isRepairPending;
     const preview = policyFromDraft(draft);
+    const unsaved = useUnsavedChanges(canEdit && isChanged);
 
     const setSection = <K extends keyof WeeklyPayrollPolicy>(
         key: K,
@@ -72,20 +92,9 @@ export function WeeklyPayrollRulesForm({
             policy: { ...prev.policy, [key]: value },
         }));
 
-    const save = () => {
-        if (!preview.ok) {
-            toast.error(preview.error);
-            return;
-        }
-        const warnings = describeRetroactiveChanges(saved, preview.policy);
-        const isConfirmed =
-            warnings.length === 0 ||
-            window.confirm(
-                [...warnings, RETROACTIVE_CONFIRM_QUESTION].join('\n\n'),
-            );
-        if (!isConfirmed) return;
+    const persist = (policy: WeeklyPayrollPolicy) => {
         startTransition(async () => {
-            const res = await saveWeeklyPayrollRules(preview.policy);
+            const res = await saveWeeklyPayrollRules(policy);
             if (res.success && res.data) {
                 setSaved(res.data.policy);
                 setDraft(toDraft(res.data.policy));
@@ -98,6 +107,32 @@ export function WeeklyPayrollRulesForm({
                 );
             }
         });
+    };
+
+    const save = () => {
+        if (!preview.ok) {
+            toast.error(preview.error);
+            return;
+        }
+        const lines = describeRetroactiveChanges(saved, preview.policy);
+        if (lines.length === 0) {
+            persist(preview.policy);
+            return;
+        }
+        setPendingSave({
+            policy: preview.policy,
+            prompt: {
+                lines,
+                isWeekStartChanged:
+                    saved.weekStartDay !== preview.policy.weekStartDay,
+            },
+        });
+    };
+
+    const confirmSave = () => {
+        if (!pendingSave) return;
+        setPendingSave(null);
+        persist(pendingSave.policy);
     };
 
     return (
@@ -168,43 +203,23 @@ export function WeeklyPayrollRulesForm({
                             <li key={line}>{line}</li>
                         ))}
                     </ul>
-                    <p className="text-xs text-muted-foreground">
-                        Aturan berlaku untuk karyawan harian dan borongan, dan
-                        langsung dipakai di semua rekap gaji mingguan yang
-                        dibuka, termasuk minggu yang sudah lewat. Unduh atau
-                        cetak rekap minggu berjalan sebelum mengubah aturan.
-                        Bila hari awal minggu diubah, hari yang sudah dibayar di
-                        minggu lama bisa muncul lagi di minggu baru: periksa
-                        minggu peralihan secara manual. Waktu potong BPJS
-                        sebaiknya diubah di awal bulan.
-                    </p>
-                    {canEdit ? (
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Button
-                                onClick={save}
-                                disabled={disabled || !canSave}
-                            >
-                                {isSaving ? 'Menyimpan…' : 'Simpan aturan'}
-                            </Button>
-                            <Button
-                                variant="outline"
-                                onClick={() => setDraft(toDraft(saved))}
-                                disabled={disabled || !isChanged}
-                            >
-                                Batalkan perubahan
-                            </Button>
-                            {canSave && (
-                                <span
-                                    role="status"
-                                    className="text-xs text-amber-700"
-                                >
-                                    {isChanged
-                                        ? 'Ada perubahan yang belum disimpan'
-                                        : 'Simpan untuk memperbaiki aturan yang tidak terbaca'}
-                                </span>
-                            )}
-                        </div>
-                    ) : (
+                    <div
+                        role="note"
+                        className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                    >
+                        <p className="font-medium">
+                            Aturan berlaku juga ke minggu yang sudah lewat
+                        </p>
+                        <p>
+                            Aturan berlaku untuk karyawan harian dan borongan,
+                            dan langsung dipakai di semua rekap gaji mingguan
+                            yang dibuka, termasuk minggu yang sudah lewat. Unduh
+                            atau cetak rekap minggu berjalan sebelum mengubah
+                            aturan. Waktu potong BPJS sebaiknya diubah di awal
+                            bulan.
+                        </p>
+                    </div>
+                    {!canEdit && (
                         <p className="text-sm text-muted-foreground">
                             Anda hanya dapat melihat aturan. Perubahan dilakukan
                             oleh admin atau HRD.
@@ -212,6 +227,35 @@ export function WeeklyPayrollRulesForm({
                     )}
                 </CardContent>
             </Card>
+
+            {canEdit && (
+                <StickySaveBar
+                    status={statusOf(isChanged, isRepairPending)}
+                    isHighlighted={canSave}
+                >
+                    <Button
+                        variant="outline"
+                        onClick={() => setDraft(toDraft(saved))}
+                        disabled={disabled || !isChanged}
+                    >
+                        Batalkan perubahan
+                    </Button>
+                    <Button onClick={save} disabled={disabled || !canSave}>
+                        {isSaving ? 'Menyimpan…' : 'Simpan aturan'}
+                    </Button>
+                </StickySaveBar>
+            )}
+
+            <RetroactiveConfirmDialog
+                prompt={pendingSave?.prompt ?? null}
+                onCancel={() => setPendingSave(null)}
+                onConfirm={confirmSave}
+            />
+            <UnsavedChangesDialog
+                prompt={unsaved.prompt}
+                onCancel={unsaved.cancel}
+                onConfirm={unsaved.confirm}
+            />
         </div>
     );
 }
