@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import pg from 'pg';
 
-if (process.env.CI !== 'true') throw new Error('This fixture is CI-only');
+// CI service container, or the local no-Docker runner (scripts/test-postgres-local.sh).
+// Host/port/database allowlists below still apply in both cases.
+if (process.env.CI !== 'true' && process.env.POLYFLOW_LOCAL_PG_CONTRACT !== '1')
+    throw new Error('This fixture is CI-only (or POLYFLOW_LOCAL_PG_CONTRACT=1 locally)');
 const connection = process.env.RETURN_CREDIT_TEST_DATABASE_URL;
 if (!connection) throw new Error('Explicit disposable connection required');
 const url = new URL(connection);

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${CI:-}" != "true" ]]; then
-  echo "PostgreSQL contract runner is CI-only." >&2
+# CI service container, or the local no-Docker runner (scripts/test-postgres-local.sh).
+if [[ "${CI:-}" != "true" && "${POLYFLOW_LOCAL_PG_CONTRACT:-}" != "1" ]]; then
+  echo "PostgreSQL contract runner is CI-only (or POLYFLOW_LOCAL_PG_CONTRACT=1 locally)." >&2
   exit 1
 fi
 

@@ -62,24 +62,25 @@ App available at `http://localhost:3000`.
 
 ## Available Scripts
 
-| Command                     | Description                                                      |
-| --------------------------- | ---------------------------------------------------------------- |
-| `npm run dev`               | Start dev server (syncs prod DB, generates client, runs Next.js) |
-| `npm run dev:db`            | Start only PostgreSQL via Docker Compose                         |
-| `npm run dev:up`            | Start full dev stack (app + DB) in Docker                        |
-| `npm run dev:up:build`      | Rebuild and start full dev stack                                 |
-| `npm run dev:down`          | Stop dev Docker Compose services                                 |
-| `npm run db:generate`       | Regenerate Prisma Client                                         |
-| `npm run db:migrate:deploy` | Apply pending migrations to database                             |
-| `npm run db:migrate:status` | Check migration status                                           |
-| `npm run db:seed`           | Seed database with initial data                                  |
-| `npm run build`             | Production build (Next.js)                                       |
-| `npm run start`             | Start production server                                          |
-| `npm run lint`              | Run ESLint                                                       |
-| `npm run test`              | Run Vitest test suite                                            |
-| `npm run test:watch`        | Run tests in watch mode                                          |
-| `npm run test:run`          | Run tests (single pass)                                          |
-| `npm run test:coverage`     | Run tests with coverage report                                   |
+| Command                        | Description                                                      |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `npm run dev`                  | Start dev server (syncs prod DB, generates client, runs Next.js) |
+| `npm run dev:db`               | Start only PostgreSQL via Docker Compose                         |
+| `npm run dev:up`               | Start full dev stack (app + DB) in Docker                        |
+| `npm run dev:up:build`         | Rebuild and start full dev stack                                 |
+| `npm run dev:down`             | Stop dev Docker Compose services                                 |
+| `npm run db:generate`          | Regenerate Prisma Client                                         |
+| `npm run db:migrate:deploy`    | Apply pending migrations to database                             |
+| `npm run db:migrate:status`    | Check migration status                                           |
+| `npm run db:seed`              | Seed database with initial data                                  |
+| `npm run build`                | Production build (Next.js)                                       |
+| `npm run start`                | Start production server                                          |
+| `npm run lint`                 | Run ESLint                                                       |
+| `npm run test`                 | Run Vitest test suite                                            |
+| `npm run test:watch`           | Run tests in watch mode                                          |
+| `npm run test:run`             | Run tests (single pass)                                          |
+| `npm run test:coverage`        | Run tests with coverage report                                   |
+| `npm run test:contracts:local` | PostgreSQL contracts from Full Test, locally without Docker      |
 
 ## Testing
 
@@ -102,6 +103,22 @@ npm run test:watch
 # With coverage
 npm run test:coverage
 ```
+
+#### PostgreSQL contracts locally (no Docker)
+
+The `postgres-contract` and `assistant-contract` jobs of `full-test.yml` can run
+on a throwaway native PostgreSQL 15 cluster instead of a service container:
+
+```bash
+brew install postgresql@15          # once; keg-only, never started as a service
+npm run test:contracts:local        # or: bash scripts/test-postgres-local.sh postgres|assistant
+```
+
+The runner creates a temporary cluster on `127.0.0.1:55439` / `55440` (the CI
+ports), uses the same setup scripts and file lists as CI with `TZ=UTC`, runs
+everything under `nice -n 10`, waits until the 1-minute load average is below
+`MAX_LOAD` (default 5) before each heavy step, and deletes the cluster on exit.
+It refuses to start if either port is already in use.
 
 ### Test Structure
 

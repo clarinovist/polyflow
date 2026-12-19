@@ -184,12 +184,7 @@ jobs:
       - run: npx prisma generate
       - run: node scripts/ci/setup-assistant-test-dbs.mjs
       - name: Validate worker contracts, migrations, and crash recovery
-        run: >-
-          npx vitest run --maxWorkers=1 --no-file-parallelism
-          src/lib/bot/durable/__tests__
-          src/lib/bot/recipes/__tests__/recipe-executor-postgres.test.ts
-          src/services/admin/__tests__/product-learning-postgres.test.ts
-          src/services/admin/__tests__/owner-learning-postgres.test.ts
+        run: bash scripts/ci/run-assistant-contracts.sh
       - name: Build worker artifact
         run: npm run typecheck:assistant-worker && npm run build:assistant-worker
       - name: Smoke worker health and graceful shutdown

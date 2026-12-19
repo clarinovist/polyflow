@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 
-if (process.env.CI !== 'true') throw new Error('This fixture is CI-only');
+// CI service container, or the local no-Docker runner (scripts/test-postgres-local.sh).
+// Host/port/database allowlists below still apply in both cases.
+if (process.env.CI !== 'true' && process.env.POLYFLOW_LOCAL_PG_CONTRACT !== '1')
+    throw new Error('This fixture is CI-only (or POLYFLOW_LOCAL_PG_CONTRACT=1 locally)');
 const raw = process.env.CENTRAL_IDENTITY_TEST_ADMIN_URL;
 if (!raw) throw new Error('CENTRAL_IDENTITY_TEST_ADMIN_URL is required');
 const adminUrl = new URL(raw);

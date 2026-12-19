@@ -162,3 +162,6 @@ melindo-supplier-payments.sql
 
 # TLS live certs (privkey!) — never track
 /certs/
+
+# Assistant worker/broker bundle (npm run build:assistant-worker)
+/dist/
