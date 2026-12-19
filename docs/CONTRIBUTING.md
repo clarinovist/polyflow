@@ -117,15 +117,15 @@ npm run test:contracts:local        # or: bash scripts/test-postgres-local.sh po
 The runner creates a temporary cluster on `127.0.0.1:55439` / `55440` (the CI
 ports), uses the same setup scripts and file lists as CI with `TZ=UTC`, runs
 everything under `nice -n 10`, waits until the 1-minute load average is below
-`MAX_LOAD` (default 4, leaving headroom under the hard limit of 5 because a test
-step adds about 1 to the lagging load average) before each heavy step, and deletes the cluster on exit.
+`MAX_LOAD` (default 3, leaving headroom under the hard limit of 5 because a
+vitest + PostgreSQL step adds up to about 2.5 to the lagging load average) before each heavy step, and deletes the cluster on exit.
 It refuses to start if either port is already in use.
 
 The `feature` phase (local only, port `55469`) runs the suites that each own a
 dedicated database (barter, rounding, snapshot, bill sync, GR valuation, PO
 close, delivery revision, shipment reversal, finance dry-run, ...). Its template
-is the full migration history, and setup fails if `schema.prisma` declares a
-column, table, type or enum value that no migration creates
+is the full migration history, and setup fails if `prisma migrate diff`
+between that template and `schema.prisma` is not empty
 (`scripts/ci/setup-feature-test-dbs.mjs`).
 
 ### Test Structure

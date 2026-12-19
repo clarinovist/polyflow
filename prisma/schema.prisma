@@ -102,6 +102,8 @@ model User {
   // ── Fase 5 ──
   loansApproved                  EmployeeLoan[]                   @relation("LoanApprover")
   customersCreated               Customer[]
+  customersVerified              Customer[]                       @relation("CustomerVerifier")
+  payrollPeriodsClosed           PayrollPeriod[]                  @relation("PayrollPeriodCloser")
   warehouseAttachments           WarehouseOperationalAttachment[] @relation("WarehouseAttachmentUploader")
   stockOpnameEntries             StockOpnameEntry[]
   salesTargets                   SalesTarget[]
@@ -452,9 +454,12 @@ model Customer {
   lifecycleStatus    CustomerLifecycleStatus   @default(ACTIVE)
   createdById        String?
   createdBy          User?                     @relation(fields: [createdById], references: [id])
-  verifiedAt         DateTime?
+  verifiedAt         DateTime?                 @db.Timestamptz(6)
   verifiedById       String?
   mergedIntoId       String?
+  verifiedBy         User?                     @relation("CustomerVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  mergedInto         Customer?                 @relation("CustomerMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedCustomers    Customer[]                @relation("CustomerMerge")
   source             String?
   createdAt          DateTime                  @default(now())
   updatedAt          DateTime                  @updatedAt
@@ -526,6 +531,7 @@ model Location {
   routeStepsOutput                   ProductionRouteStep[]  @relation("RouteStepOutputLocation")
   productionOrderSource              ProductionOrder[]      @relation("ProductionOrderSourceLocation")
   productionOrderMaterialConsumption ProductionOrder[]      @relation("ProductionOrderMaterialConsumptionLocation")
+  maintenanceSparePartNeeds MaintenanceSparePartNeed[] @relation("MaintenanceSparePartSource")
 }
 
 // ==========================================
@@ -2308,6 +2314,10 @@ model FixedAsset {
   assetAccount                     Account     @relation("AssetAccount", fields: [assetAccountId], references: [id])
   depreciationExpenseAccount       Account     @relation("DeprExpenseAccount", fields: [depreciationAccountId], references: [id])
   location                         Location?   @relation(fields: [locationId], references: [id])
+
+  @@index([productVariantId])
+  @@index([purchaseOrderId])
+  @@index([goodsReceiptId])
 }
 
 model Budget {
@@ -2469,10 +2479,10 @@ model DeliveryScheduleVehicle {
   distanceLegs      Json? // ordered address + road-distance snapshots; never per DO
   mileage           VehicleTripMileage?
   createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  updatedAt        DateTime      @default(now()) @updatedAt
 
   schedule DeliverySchedule        @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
-  vehicle  Vehicle?                @relation(fields: [vehicleId], references: [id])
+  vehicle  Vehicle?                @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   orders   DeliveryScheduleOrder[]
 
   @@index([scheduleId])
@@ -2562,11 +2572,11 @@ model DeliveryScheduleOrder {
   activityLabel     String? // e.g. "Muat customer ABC", "Backhaul dari X"
   activityCustomer  String? // customer name for non-delivery activities (no SO required)
   createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  updatedAt         DateTime           @default(now()) @updatedAt
 
   scheduleVehicle DeliveryScheduleVehicle     @relation(fields: [scheduleVehicleId], references: [id], onDelete: Cascade)
   salesOrder      SalesOrder?                 @relation(fields: [salesOrderId], references: [id])
-  deliveryOrder   DeliveryOrder?              @relation(fields: [deliveryOrderId], references: [id])
+  deliveryOrder   DeliveryOrder?              @relation(fields: [deliveryOrderId], references: [id], onDelete: Restrict)
   plannedItems    DeliveryScheduleOrderItem[]
 
   @@index([scheduleVehicleId])
@@ -3305,10 +3315,10 @@ model ReturnCreditRecovery {
   journalId        String @unique
   actorUserId      String
   createdAt        DateTime @default(now())
-  originalCredit   SalesReturnCredit @relation(fields: [originalCreditId], references: [id], onDelete: Restrict)
-  journal          JournalEntry @relation(fields: [journalId], references: [id], onDelete: Restrict)
-  actor            User @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
-  compensates      ReturnCreditRecovery? @relation("RecoveryCompensation", fields: [compensatesId], references: [id], onDelete: Restrict)
+  originalCredit   SalesReturnCredit @relation(fields: [originalCreditId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  journal          JournalEntry @relation(fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor            User @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  compensates      ReturnCreditRecovery? @relation("RecoveryCompensation", fields: [compensatesId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   compensation     ReturnCreditRecovery? @relation("RecoveryCompensation")
 
   @@unique([originalCreditId, kind])
@@ -3362,15 +3372,15 @@ model CustomerCreditNote {
   reversedById String?
   reversalReason String?
   reversalJournalId String? @unique
-  salesReturn SalesReturn @relation(fields: [salesReturnId], references: [id], onDelete: Restrict)
-  sourceInvoice Invoice @relation(fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  sourceJournal JournalEntry @relation("CustomerCreditSourceJournal", fields: [sourceJournalId], references: [id], onDelete: Restrict)
-  journal JournalEntry @relation("CustomerCreditJournal", fields: [journalId], references: [id], onDelete: Restrict)
-  reversalJournal JournalEntry? @relation("CustomerCreditReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
-  liabilityAccount Account @relation(fields: [liabilityAccountId], references: [id], onDelete: Restrict)
-  createdBy User @relation("CustomerCreditIssuer", fields: [createdById], references: [id], onDelete: Restrict)
-  reversedBy User? @relation("CustomerCreditReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  salesReturn SalesReturn @relation(fields: [salesReturnId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceInvoice Invoice @relation(fields: [sourceInvoiceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceJournal JournalEntry @relation("CustomerCreditSourceJournal", fields: [sourceJournalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  journal JournalEntry @relation("CustomerCreditJournal", fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversalJournal JournalEntry? @relation("CustomerCreditReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  liabilityAccount Account @relation(fields: [liabilityAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdBy User @relation("CustomerCreditIssuer", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversedBy User? @relation("CustomerCreditReverser", fields: [reversedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   applications CustomerCreditApplication[]
   @@index([customerId, postingDate])
   @@index([sourceInvoiceId])
@@ -3388,11 +3398,11 @@ model CustomerCreditLink {
   revokedAt DateTime?
   revokedById String?
   revokeReason String?
-  fromCustomer Customer @relation("CreditLinkFrom", fields: [fromCustomerId], references: [id], onDelete: Restrict)
-  toCustomer Customer @relation("CreditLinkTo", fields: [toCustomerId], references: [id], onDelete: Restrict)
+  fromCustomer Customer @relation("CreditLinkFrom", fields: [fromCustomerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  toCustomer Customer @relation("CreditLinkTo", fields: [toCustomerId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   applications CustomerCreditApplication[]
-  createdBy User @relation("CustomerCreditLinkActor", fields: [createdById], references: [id], onDelete: Restrict)
-  revokedBy User? @relation("CustomerCreditLinkRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+  createdBy User @relation("CustomerCreditLinkActor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  revokedBy User? @relation("CustomerCreditLinkRevoker", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([fromCustomerId, toCustomerId])
 }
 
@@ -3415,14 +3425,14 @@ model CustomerCreditApplication {
   reversedById String?
   reversalReason String?
   reversalJournalId String? @unique
-  note CustomerCreditNote @relation(fields: [noteId], references: [id], onDelete: Restrict)
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  customerLink CustomerCreditLink? @relation(fields: [customerLinkId], references: [id], onDelete: Restrict)
-  sourceJournal JournalEntry @relation("CustomerCreditApplicationSourceJournal", fields: [sourceJournalId], references: [id], onDelete: Restrict)
-  journal JournalEntry @relation("CustomerCreditApplicationJournal", fields: [journalId], references: [id], onDelete: Restrict)
-  reversalJournal JournalEntry? @relation("CustomerCreditApplicationReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict)
-  createdBy User @relation("CustomerCreditApplicationActor", fields: [createdById], references: [id], onDelete: Restrict)
-  reversedBy User? @relation("CustomerCreditApplicationReverser", fields: [reversedById], references: [id], onDelete: Restrict)
+  note CustomerCreditNote @relation(fields: [noteId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  customerLink CustomerCreditLink? @relation(fields: [customerLinkId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceJournal JournalEntry @relation("CustomerCreditApplicationSourceJournal", fields: [sourceJournalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  journal JournalEntry @relation("CustomerCreditApplicationJournal", fields: [journalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversalJournal JournalEntry? @relation("CustomerCreditApplicationReversalJournal", fields: [reversalJournalId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  createdBy User @relation("CustomerCreditApplicationActor", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reversedBy User? @relation("CustomerCreditApplicationReverser", fields: [reversedById], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([noteId, postingDate])
   @@index([invoiceId])
 }
@@ -4275,13 +4285,13 @@ model CustomerSalesAssignment {
   userId       String
   user         User      @relation("CustomerSalesAssignee", fields: [userId], references: [id])
   isPrimary    Boolean   @default(true)
-  assignedAt   DateTime  @default(now())
-  unassignedAt DateTime?
+  assignedAt   DateTime  @default(now()) @db.Timestamptz(6)
+  unassignedAt DateTime? @db.Timestamptz(6)
   assignedById String
   assignedBy   User      @relation("CustomerSalesAssignmentCreator", fields: [assignedById], references: [id])
   notes        String?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
 
   @@index([userId, unassignedAt])
   @@index([customerId, unassignedAt])
@@ -4577,6 +4587,7 @@ model PayrollPeriod {
   createdAt  DateTime            @default(now())
 
   payslips Payslip[]
+  closedBy User?    @relation("PayrollPeriodCloser", fields: [closedById], references: [id], onDelete: SetNull)
 
   @@unique([year, month])
 }
@@ -4895,7 +4906,7 @@ model HelpConversation {
   workContextKey  String?
   durableVersion  Int?
   createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
+  updatedAt       DateTime               @default(now()) @updatedAt
 
   messages       HelpMessage[]
   toolExecutions HelpToolExecution[]
@@ -5020,7 +5031,7 @@ model HelpToolExecution {
   durableTaskId      String?
   durableCallId      String?
   createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  updatedAt          DateTime @default(now()) @updatedAt
 
   conversation HelpConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
@@ -5056,17 +5067,17 @@ model TenantKnowledgeArticle {
   summary          String                     @default("")
   bodyMd           String                     @db.Text
   status           TenantKnowledgeStatus      @default(DRAFT)
-  modules          String[]
-  tags             String[]
+  modules          String[] @default([])
+  tags             String[] @default([])
   sensitivity      TenantKnowledgeSensitivity @default(INTERNAL)
-  allowedResources String[]
+  allowedResources String[] @default([])
   source           TenantKnowledgeSource      @default(HUMAN)
   version          Int                        @default(1)
   publishedAt      DateTime?
   createdBy        String?
   updatedBy        String?
   createdAt        DateTime                   @default(now())
-  updatedAt        DateTime                   @updatedAt
+  updatedAt        DateTime                   @default(now()) @updatedAt
 
   @@unique([tenantId, slug])
   @@index([tenantId, status, updatedAt(sort: Desc)])
@@ -5077,7 +5088,7 @@ model TenantAlias {
   id        String   @id @default(cuid())
   tenantId  String
   term      String
-  aliases   String[]
+  aliases   String[] @default([])
   createdAt DateTime @default(now())
 
   @@unique([tenantId, term])
@@ -5382,6 +5393,8 @@ model MaintenanceSparePartNeed {
 
   request MaintenanceRequest @relation(fields: [maintenanceRequestId], references: [id], onDelete: Cascade)
   productVariant ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: SetNull)
+  sourceLocation Location?       @relation("MaintenanceSparePartSource", fields: [sourceLocationId], references: [id], onDelete: NoAction)
 
   @@index([maintenanceRequestId])
+  @@index([productVariantId])
 }

@@ -51,8 +51,6 @@ const MARKERS = {
         ['ReturnCreditDisposableMarker', 'return-credit-synthetic-only'],
     ],
 };
-const ADDITIVE = /ADD COLUMN|CREATE TABLE|CREATE TYPE|ADD VALUE/;
-
 const dbUrl = (name) => {
     const url = new URL(adminUrl);
     url.pathname = `/${name}`;
@@ -74,11 +72,12 @@ async function withClient(name, fn) {
 }
 
 function assertNoSchemaGap() {
-    // Drift guard: schema.prisma must not declare objects that no migration
-    // creates (tenants are provisioned with `migrate deploy` only).
-    const missing = schemaGap().split('\n').filter((line) => ADDITIVE.test(line));
-    if (missing.length)
-        throw new Error(`schema.prisma declares objects no migration creates:\n${missing.join('\n')}`);
+    // Drift guard: the migration history must produce exactly schema.prisma
+    // (tenants are provisioned with `migrate deploy` only). Any difference,
+    // additive or not, means a schema change shipped without its migration.
+    const statements = schemaGap().split('\n').filter((line) => line.trim() && !line.startsWith('--'));
+    if (statements.length)
+        throw new Error(`schema.prisma and prisma/migrations disagree:\n${statements.join('\n')}`);
 }
 
 await withClient('postgres', async (admin) => {
