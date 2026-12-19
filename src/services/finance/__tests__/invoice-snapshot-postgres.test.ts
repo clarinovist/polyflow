@@ -77,7 +77,7 @@ describe.skipIf(!process.env.SNAPSHOT_TEST_DATABASE_URL)('durable invoice snapsh
             const rows = await db.deliveryOrderItem.findMany({ where: { deliveryOrderId: next.id } });
             await changeDeliveryLoad(next.id, actor, { kind: 'verify', items: rows.map(row => ({ id: row.id, verifiedQuantity: Number(row.quantity) })) });
             await changeDeliveryLoad(next.id, actor, { kind: 'lock' });
-            await commitDeliveryShipment(next.id, actor);
+            await commitDeliveryShipment(next.id, actor, { actualShipmentDate: date });
             const second = await db.invoice.findFirstOrThrow({ where: { salesOrderId: 'so', id: { not: first.id } } });
             expect(readInvoiceSnapshot(second.commercialSnapshot)?.items.map(i => [i.productVariantId, i.quantity])).toEqual([['b', 20]]);
             expect(Number((await db.inventory.findFirstOrThrow({ where: { productVariantId: 'b' } })).quantity)).toBe(180);

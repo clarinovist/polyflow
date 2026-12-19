@@ -21,11 +21,16 @@ import { commitDeliveryShipment, createDeliveryOrderFromSalesOrder } from '../de
 import { receiveDelivery } from '../delivery-receiving-service';
 import { changeDeliveryLoad } from '../delivery-load-service';
 import { calculateSalesInvoiceTotalFromDelivered } from '@/services/finance/invoice-lifecycle-service';
+import { currentWibMonth } from '../../finance/__tests__/finance-dry-run-postgres-fixture';
 const actor = 'so-revision-actor';
+// Shipment now requires an explicit actual handover date.
+const shipOpts = { actualShipmentDate: new Date() };
 async function seed() {
     const [identity] = await db.$queryRaw<{ name: string }[]>`SELECT current_database() name`;
     expect(identity.name).toBe('polyflow_so_revision_test');
-    await db.$executeRaw`TRUNCATE "AuditLog", "StockReservation", "StockMovement", "Inventory", "DeliveryOrderItem", "DeliveryOrder", "SalesOrderItem", "SalesOrder", "Customer", "ProductVariant", "Product", "Location", "User" CASCADE`;
+    await db.$executeRaw`TRUNCATE "AuditLog", "StockReservation", "StockMovement", "Inventory", "DeliveryOrderItem", "DeliveryOrder", "SalesOrderItem", "SalesOrder", "Customer", "ProductVariant", "Product", "Location", "User", "FiscalPeriod" CASCADE`;
+    // Shipment checks the journal period of the actual handover date (today).
+    await db.fiscalPeriod.create({ data: { name: 'Current month', status: 'OPEN', ...currentWibMonth() } });
     await db.user.create({ data: { id: actor, email: 'revision@example.invalid', password: 'test-only', role: 'SALES' } });
     await db.customer.create({ data: { id: 'customer', name: 'Synthetic customer' } });
     await db.location.create({ data: { id: 'location', name: 'Synthetic warehouse', slug: 'revision-test' } });
@@ -59,15 +64,15 @@ describe.skipIf(!process.env.SO_REVISION_TEST_DATABASE_URL)('delivery revision o
     afterAll(async () => { await db.$disconnect(); });
     it('partial ship -> receive -> second ship preserves demand, stock and delivered invoice total', async () => {
         await reviseDelivery(await payload(), actor);
-        await expect(commitDeliveryShipment('do', actor)).rejects.toThrow(/Verifikasi/);
-        await verify(); await commitDeliveryShipment('do', actor);
+        await expect(commitDeliveryShipment('do', actor, shipOpts)).rejects.toThrow(/Verifikasi/);
+        await verify(); await commitDeliveryShipment('do', actor, shipOpts);
         expect((await db.salesOrder.findUniqueOrThrow({ where: { id: 'so' } })).status).toBe('READY_TO_SHIP');
         expect(await calculateSalesInvoiceTotalFromDelivered('so')).toBe(800);
         await receiveDelivery('do', actor);
         expect((await db.salesOrder.findUniqueOrThrow({ where: { id: 'so' } })).status).toBe('READY_TO_SHIP');
         const next = await createDeliveryOrderFromSalesOrder({ salesOrderId: 'so', sourceLocationId: 'location', userId: actor });
         expect(Number((await db.deliveryOrderItem.findFirstOrThrow({ where: { deliveryOrderId: next.id } })).quantity)).toBe(20);
-        await verify(next.id); await commitDeliveryShipment(next.id, actor); await receiveDelivery(next.id, actor);
+        await verify(next.id); await commitDeliveryShipment(next.id, actor, shipOpts); await receiveDelivery(next.id, actor);
         expect((await db.salesOrder.findUniqueOrThrow({ where: { id: 'so' } })).status).toBe('DELIVERED');
         expect(Number((await db.inventory.findFirstOrThrow({ where: { productVariantId: 'a' } })).quantity)).toBe(100);
         expect(await calculateSalesInvoiceTotalFromDelivered('so')).toBe(1000);
@@ -77,7 +82,7 @@ describe.skipIf(!process.env.SO_REVISION_TEST_DATABASE_URL)('delivery revision o
         expect(await db.stockMovement.count()).toBe(0);
         expect(Number((await db.salesOrder.findUniqueOrThrow({ where: { id: 'so' } })).totalAmount)).toBe(1100);
         expect(await db.auditLog.count({ where: { action: 'REVISE_DELIVERY_LOAD' } })).toBe(2);
-        await verify(); await commitDeliveryShipment('do', actor);
+        await verify(); await commitDeliveryShipment('do', actor, shipOpts);
         expect(Number((await db.inventory.findFirstOrThrow({ where: { productVariantId: 'a' } })).quantity)).toBe(120);
         expect(Number((await db.inventory.findFirstOrThrow({ where: { productVariantId: 'b' } })).quantity)).toBe(180);
         expect(await calculateSalesInvoiceTotalFromDelivered('so')).toBe(1100);
@@ -96,7 +101,7 @@ describe.skipIf(!process.env.SO_REVISION_TEST_DATABASE_URL)('delivery revision o
     it('warehouse cannot approve a stale verification or mutate after shipment', async () => {
         await reviseDelivery(await payload(), actor);
         await expect(changeDeliveryLoad('do', actor, { kind: 'verify', items: [{ id: 'doi', verifiedQuantity: 100 }] })).rejects.toThrow(/berubah/);
-        await verify(); await commitDeliveryShipment('do', actor);
+        await verify(); await commitDeliveryShipment('do', actor, shipOpts);
         const item = await db.deliveryOrderItem.findFirstOrThrow({ where: { deliveryOrderId: 'do' } });
         await expect(changeDeliveryLoad('do', actor, { kind: 'quantity', items: [{ id: item.id, quantity: 70 }] })).rejects.toThrow(/PENDING/);
         expect(Number((await db.deliveryOrderItem.findUniqueOrThrow({ where: { id: item.id } })).quantity)).toBe(80);
@@ -104,13 +109,13 @@ describe.skipIf(!process.env.SO_REVISION_TEST_DATABASE_URL)('delivery revision o
     it('shipping charges include prior partial DOs in transit', async () => {
         await reviseDelivery(await payload(), actor);
         await db.deliveryOrder.update({ where: { id: 'do' }, data: { totalCharge: 50 } });
-        await verify(); await commitDeliveryShipment('do', actor);
+        await verify(); await commitDeliveryShipment('do', actor, shipOpts);
         await db.deliveryOrder.update({ where: { id: 'do' }, data: { status: 'IN_TRANSIT' } });
         expect(await calculateSalesInvoiceTotalFromDelivered('so')).toBe(850);
     });
     it('revision racing shipment either invalidates verification or rejects; cannot alter shipped items', async () => {
         const data = await payload();
-        const results = await Promise.allSettled([reviseDelivery(data, actor), commitDeliveryShipment('do', actor)]);
+        const results = await Promise.allSettled([reviseDelivery(data, actor), commitDeliveryShipment('do', actor, shipOpts)]);
         expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
         const row = await db.deliveryOrder.findUniqueOrThrow({ where: { id: 'do' }, include: { items: true } });
         if (row.status === 'SHIPPED') expect(Number(row.items[0].quantity)).toBe(100);

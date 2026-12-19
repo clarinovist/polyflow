@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Run the PostgreSQL contracts from .github/workflows/full-test.yml locally,
 # without Docker: a throwaway native PostgreSQL 15 cluster per phase, on the
-# same 127.0.0.1 ports the CI service containers use (55439, 55440).
+# same 127.0.0.1 ports the CI service containers use (55439, 55440), plus
+# 55469 for the feature contracts that each own a database (local-only phase).
 #
-#   bash scripts/test-postgres-local.sh [all|postgres|assistant]
+#   bash scripts/test-postgres-local.sh [all|postgres|assistant|feature]
 #
 # Needs: brew install postgresql@15 (keg-only; never started as a service).
 # Load guard: each heavy step waits until the 1-minute load average is below
@@ -58,7 +59,7 @@ cleanup() {
 trap cleanup EXIT
 
 start_pg() {
-  local port="$1"
+  local port="$1" extra="${2:-}"
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     fail "port $port is already in use; refusing to reuse a database not created here"
   fi
@@ -67,7 +68,7 @@ start_pg() {
   "$PG_BIN/initdb" -D "$PG_DATA" -U postgres --auth=trust -E UTF8 --locale=C >/dev/null
   # Disposable cluster: durability off keeps disk I/O and CPU low.
   "$PG_BIN/pg_ctl" -D "$PG_DATA" -l "$WORK_ROOT/postgres-$port.log" -w \
-    -o "-c listen_addresses=127.0.0.1 -p $port -k $WORK_ROOT -c shared_buffers=64MB -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c timezone=UTC" \
+    -o "-c listen_addresses=127.0.0.1 -p $port -k $WORK_ROOT -c shared_buffers=64MB -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c timezone=UTC $extra" \
     start >/dev/null
   echo "== disposable PostgreSQL on 127.0.0.1:$port ($PG_DATA)"
 }
@@ -128,13 +129,23 @@ run_assistant_contracts() {
   stop_pg
 }
 
+run_feature_contracts() {
+  wait_for_load "feature-contract setup"
+  start_pg 55469 "-c shared_preload_libraries=pg_stat_statements"
+  export FEATURE_TEST_ADMIN_URL="postgresql://postgres:$LOCAL_PASSWORD@127.0.0.1:55469/postgres"
+  nice -n 10 bash scripts/ci/run-feature-contracts.sh
+  unset FEATURE_TEST_ADMIN_URL
+  stop_pg
+}
+
 [[ -x "$PG_BIN/initdb" ]] || fail "PostgreSQL 15 not found at $PG_BIN (brew install postgresql@15)"
 cd "$(dirname "$0")/.."
 
 case "$PHASE" in
-  all) run_postgres_contracts; run_assistant_contracts ;;
+  all) run_postgres_contracts; run_assistant_contracts; run_feature_contracts ;;
   postgres) run_postgres_contracts ;;
   assistant) run_assistant_contracts ;;
-  *) fail "unknown phase '$PHASE' (all|postgres|assistant)" ;;
+  feature) run_feature_contracts ;;
+  *) fail "unknown phase '$PHASE' (all|postgres|assistant|feature)" ;;
 esac
 echo "== local PostgreSQL contracts ($PHASE): OK"

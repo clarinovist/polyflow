@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { currentWibMonth } from '../../finance/__tests__/finance-dry-run-postgres-fixture';
 
 export const GR_VALUATION_TEST_DATABASE = 'polyflow_gr_valuation_test';
 
@@ -206,6 +207,14 @@ export async function seedGrValuationBaseline(db: PrismaClient) {
             status: 'OPEN',
         },
     });
+    // GR journals are dated at movement creation (database clock), not at
+    // receivedDate, so the real current WIB month must be open as well.
+    const current = currentWibMonth();
+    if (current.year !== 2026 || current.month !== 9) {
+        await db.fiscalPeriod.create({
+            data: { id: 'gr-period-current', name: 'GR valuation current month', status: 'OPEN', ...current },
+        });
+    }
     await db.systemSequence.create({
         data: { key: 'JOURNAL_ENTRY_2026', value: BigInt(1000) },
     });

@@ -111,7 +111,7 @@ on a throwaway native PostgreSQL 15 cluster instead of a service container:
 
 ```bash
 brew install postgresql@15          # once; keg-only, never started as a service
-npm run test:contracts:local        # or: bash scripts/test-postgres-local.sh postgres|assistant
+npm run test:contracts:local        # or: bash scripts/test-postgres-local.sh postgres|assistant|feature
 ```
 
 The runner creates a temporary cluster on `127.0.0.1:55439` / `55440` (the CI
@@ -119,6 +119,12 @@ ports), uses the same setup scripts and file lists as CI with `TZ=UTC`, runs
 everything under `nice -n 10`, waits until the 1-minute load average is below
 `MAX_LOAD` (default 5) before each heavy step, and deletes the cluster on exit.
 It refuses to start if either port is already in use.
+
+The `feature` phase (local only, port `55469`) runs the suites that each own a
+dedicated database (barter, rounding, snapshot, bill sync, GR valuation, PO
+close, delivery revision, shipment reversal, finance dry-run, ...). Its template
+is the full migration history plus the part of `schema.prisma` that no
+migration creates yet (`scripts/ci/setup-feature-test-dbs.mjs`).
 
 ### Test Structure
 

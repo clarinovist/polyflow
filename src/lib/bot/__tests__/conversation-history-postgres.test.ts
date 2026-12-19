@@ -27,8 +27,8 @@ describe.skipIf(!connection)('conversation history real PostgreSQL isolation', (
     beforeAll(async () => {
         await db.$executeRawUnsafe('CREATE TYPE "HelpConversationStatus" AS ENUM (\'ACTIVE\', \'CLOSED\', \'EXPIRED\')');
         await db.$executeRawUnsafe('CREATE TYPE "HelpMessageRole" AS ENUM (\'USER\', \'ASSISTANT\')');
-        await db.$executeRawUnsafe(`CREATE TABLE "HelpConversation" ("id" TEXT PRIMARY KEY, "tenantId" TEXT NOT NULL, "userId" TEXT NOT NULL, "channel" TEXT NOT NULL DEFAULT 'web', "title" TEXT, "status" "HelpConversationStatus" NOT NULL DEFAULT 'ACTIVE', "lastMessageAt" TIMESTAMP(3) NOT NULL DEFAULT now(), "summary" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT now())`);
-        await db.$executeRawUnsafe(`CREATE TABLE "HelpMessage" ("id" TEXT PRIMARY KEY, "conversationId" TEXT NOT NULL REFERENCES "HelpConversation"("id") ON DELETE CASCADE, "role" "HelpMessageRole" NOT NULL, "content" TEXT NOT NULL, "evidenceJson" JSONB, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT now())`);
+        await db.$executeRawUnsafe(`CREATE TABLE "HelpConversation" ("id" TEXT PRIMARY KEY, "tenantId" TEXT NOT NULL, "userId" TEXT NOT NULL, "channel" TEXT NOT NULL DEFAULT 'web', "title" TEXT, "status" "HelpConversationStatus" NOT NULL DEFAULT 'ACTIVE', "lastMessageAt" TIMESTAMP(3) NOT NULL DEFAULT now(), "summary" TEXT, "assistantRuntime" TEXT, "accessScopeHash" TEXT, "workContextKey" TEXT, "durableVersion" INTEGER, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT now(), "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT now())`);
+        await db.$executeRawUnsafe(`CREATE TABLE "HelpMessage" ("id" TEXT PRIMARY KEY, "conversationId" TEXT NOT NULL REFERENCES "HelpConversation"("id") ON DELETE CASCADE, "role" "HelpMessageRole" NOT NULL, "content" TEXT NOT NULL, "evidenceJson" JSONB, "requestId" TEXT, "durableEntryId" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT now())`);
     });
     beforeEach(async () => { vi.stubEnv('ASSISTANT_CONTEXTUAL_PROFILES', 'true'); await db.helpMessage.deleteMany(); await db.helpConversation.deleteMany(); });
     afterAll(async () => {

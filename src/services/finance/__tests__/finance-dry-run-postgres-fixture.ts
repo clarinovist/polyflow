@@ -3,6 +3,19 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 export const period = { startDate: '2026-08-01', endDate: '2026-08-31' };
 export const target = { tenantId: 'dry-tenant', subdomain: 'dry-fixture', databaseName: 'polyflow_recognition_test' };
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+/** FiscalPeriod fields for the real current WIB month (for code that posts at "now"). */
+export function currentWibMonth() {
+    const wib = new Date(Date.now() + WIB_OFFSET_MS);
+    const year = wib.getUTCFullYear();
+    const month = wib.getUTCMonth() + 1;
+    return {
+        year,
+        month,
+        startDate: new Date(Date.UTC(year, month - 1, 1) - WIB_OFFSET_MS),
+        endDate: new Date(Date.UTC(year, month, 1) - WIB_OFFSET_MS - 1),
+    };
+}
 export function guardedClient(connection: string | undefined, database: string) {
     if (!connection) return undefined;
     const url = new URL(connection);

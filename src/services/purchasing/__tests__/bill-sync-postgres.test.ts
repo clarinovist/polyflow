@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/core/prisma', async () => {
     const { PrismaClient } = await import('@prisma/client');
@@ -49,6 +49,10 @@ async function balances() {
 
 // Opt-in, independent of DATABASE_URL. No application/tenant DB may be used.
 describe.skipIf(!process.env.BILL_SYNC_TEST_DATABASE_URL)('purchase bill sync on isolated PostgreSQL', () => {
+    // Authored when "today" was inside the fixture's only OPEN period (Sept 2026);
+    // bills/GR journals use the current date, so pin Date (timers stay real).
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-10T03:00:00Z') }); });
+    afterEach(() => { vi.useRealTimers(); });
     beforeEach(async () => {
         vi.mocked(resolveAccount).mockImplementation(async role => ({ id: role, code: role, name: role }));
         await seed();
