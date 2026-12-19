@@ -124,8 +124,9 @@ It refuses to start if either port is already in use.
 The `feature` phase (local only, port `55469`) runs the suites that each own a
 dedicated database (barter, rounding, snapshot, bill sync, GR valuation, PO
 close, delivery revision, shipment reversal, finance dry-run, ...). Its template
-is the full migration history plus the part of `schema.prisma` that no
-migration creates yet (`scripts/ci/setup-feature-test-dbs.mjs`).
+is the full migration history, and setup fails if `schema.prisma` declares a
+column, table, type or enum value that no migration creates
+(`scripts/ci/setup-feature-test-dbs.mjs`).
 
 ### Test Structure
 

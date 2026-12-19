@@ -1,7 +1,7 @@
 // Disposable databases for the feature PostgreSQL contracts
 // (scripts/ci/run-feature-contracts.sh). One template = full migration history
-// (SQL triggers/guards) + the additive part of schema.prisma that no migration
-// creates yet, then one database per suite cloned from it.
+// (SQL triggers/guards), checked against schema.prisma for drift, then one
+// database per suite cloned from it.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import pg from 'pg';
@@ -51,8 +51,6 @@ const MARKERS = {
         ['ReturnCreditDisposableMarker', 'return-credit-synthetic-only'],
     ],
 };
-// Re-adding an FK/index the migrations already created under the same name.
-const ALREADY_EXISTS = new Set(['42P07', '42710']);
 const ADDITIVE = /ADD COLUMN|CREATE TABLE|CREATE TYPE|ADD VALUE/;
 
 const dbUrl = (name) => {
@@ -75,23 +73,12 @@ async function withClient(name, fn) {
     }
 }
 
-async function closeSchemaGap() {
-    const statements = schemaGap()
-        .split(/;\s*\n/)
-        .map((statement) => statement.replace(/^(\s*--[^\n]*\n)+/, '').trim())
-        // Keep migration-only FKs/indexes; tests rely on the real constraints.
-        .filter((statement) => statement && !/DROP CONSTRAINT|DROP INDEX/.test(statement));
-    await withClient(TEMPLATE, async (db) => {
-        for (const statement of statements) {
-            try {
-                await db.query(statement);
-            } catch (error) {
-                if (!ALREADY_EXISTS.has(error.code)) throw error;
-            }
-        }
-    });
-    const remaining = schemaGap().split('\n').filter((line) => ADDITIVE.test(line));
-    if (remaining.length) throw new Error(`Template still misses schema objects:\n${remaining.join('\n')}`);
+function assertNoSchemaGap() {
+    // Drift guard: schema.prisma must not declare objects that no migration
+    // creates (tenants are provisioned with `migrate deploy` only).
+    const missing = schemaGap().split('\n').filter((line) => ADDITIVE.test(line));
+    if (missing.length)
+        throw new Error(`schema.prisma declares objects no migration creates:\n${missing.join('\n')}`);
 }
 
 await withClient('postgres', async (admin) => {
@@ -99,7 +86,7 @@ await withClient('postgres', async (admin) => {
     await admin.query(`CREATE DATABASE "${TEMPLATE}"`);
 });
 prisma(['migrate', 'deploy'], { ...process.env, DATABASE_URL: dbUrl(TEMPLATE) });
-await closeSchemaGap();
+assertNoSchemaGap();
 await withClient('postgres', async (admin) => {
     for (const name of FROM_TEMPLATE) await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${TEMPLATE}"`);
     for (const name of EMPTY) await admin.query(`CREATE DATABASE "${name}"`);
