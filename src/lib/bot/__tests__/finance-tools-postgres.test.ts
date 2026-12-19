@@ -51,7 +51,9 @@ async function entry(id: string, accountId: string, net: number, overrides: Part
 describe.skipIf(!process.env.TEST_DATABASE_URL)('finance tools on disposable PostgreSQL', () => {
     beforeEach(async () => {
         expect((await db.$queryRaw<{ db: string }[]>`SELECT current_database() db`)[0].db).toBe('polyflow_recognition_test');
-        await db.$executeRaw`TRUNCATE "JournalLine", "JournalEntry", "Payment", "Invoice", "SalesOrder", "Customer", "Account", "FiscalPeriod" CASCADE`;
+        // Shares polyflow_recognition_test with the inventory/COGS diagnosis suites; clear their products,
+        // locations and stock movements too, so file order cannot change the coverage result.
+        await db.$executeRaw`TRUNCATE "JournalLine", "JournalEntry", "Payment", "Invoice", "SalesOrder", "Customer", "Account", "FiscalPeriod", "Product", "Location", "Supplier" CASCADE`;
         await db.customer.create({ data: { id: 'customer', name: 'Fixture Customer' } });
         await db.salesOrder.create({ data: { id: 'order', orderNumber: 'SO-FINANCE', customerId: 'customer', totalAmount: 100 } });
         await db.invoice.create({ data: { id: 'invoice', invoiceNumber: 'INV-FINANCE', salesOrderId: 'order', totalAmount: 100, invoiceDate: new Date('2026-08-15T00:00:00Z') } });

@@ -7,7 +7,7 @@ interface Step { name?: string; run?: string; uses?: string; env?: Record<string
 interface Job {
     name: string; needs?: string | string[]; if?: string; permissions?: Record<string, string>;
     strategy?: { 'fail-fast': boolean; matrix: { include: { shard: string; artifact: string }[] } };
-    services?: Record<string, unknown>; steps: Step[];
+    services?: Record<string, unknown>; env?: Record<string, string>; steps: Step[];
 }
 const require = createRequire(import.meta.url);
 const { load } = require('js-yaml') as { load(text: string): Workflow };
