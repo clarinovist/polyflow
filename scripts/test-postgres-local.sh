@@ -2,7 +2,8 @@
 # Run the PostgreSQL contracts from .github/workflows/full-test.yml locally,
 # without Docker: a throwaway native PostgreSQL 15 cluster per phase, on the
 # same 127.0.0.1 ports the CI service containers use (55439, 55440), plus
-# 55469 for the feature contracts that each own a database (local-only phase).
+# 55469 for the feature contracts that each own a database (Full Test job
+# feature-contract runs the same script against a postgres:15 container).
 #
 #   bash scripts/test-postgres-local.sh [all|postgres|assistant|feature]
 #

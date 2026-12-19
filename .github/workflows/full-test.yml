@@ -1,8 +1,9 @@
 name: Full Test (manual)
 
 # Full test suite, run by the owner on demand (decision 2026-12-18). Push CI no
-# longer runs tests; this workflow is the only place the coverage shards, both
-# PostgreSQL contracts, the worker smoke and the JEV provider contract run.
+# longer runs tests; this workflow is the only place the coverage shards, the
+# PostgreSQL contracts (release, assistant, feature + schema drift guard), the
+# worker smoke and the JEV provider contract run.
 # It never builds images, publishes release evidence or deploys.
 
 on:
@@ -209,6 +210,43 @@ jobs:
           wait "$pid"
           trap - EXIT
 
+  feature-contract:
+    name: Feature PostgreSQL Contracts
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      FEATURE_TEST_ADMIN_URL: postgresql://postgres:disposable-feature-ci-only@127.0.0.1:55469/postgres
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate
+      # A service container cannot pass server flags; finance-dry-run needs
+      # pg_stat_statements preloaded, so the disposable cluster is started here.
+      - name: Start disposable PostgreSQL with pg_stat_statements
+        run: |
+          set -eu
+          docker run -d --name feature-contract-pg \
+            -e POSTGRES_PASSWORD=disposable-feature-ci-only \
+            -p 127.0.0.1:55469:5432 \
+            postgres:15-alpine -c shared_preload_libraries=pg_stat_statements
+          for attempt in $(seq 1 30); do
+            docker exec feature-contract-pg pg_isready -h 127.0.0.1 -U postgres && exit 0
+            sleep 2
+          done
+          docker logs feature-contract-pg >&2
+          exit 1
+      - name: Run feature PostgreSQL contracts and the schema drift guard
+        run: bash scripts/ci/run-feature-contracts.sh
+
   jev-contract:
     name: JEV Provider Contract
     runs-on: ubuntu-26.04
@@ -231,7 +269,7 @@ jobs:
   status:
     name: Full Test Status
     if: ${{ always() }}
-    needs: [test-shards, test, postgres-contract, assistant-contract, jev-contract]
+    needs: [test-shards, test, postgres-contract, assistant-contract, feature-contract, jev-contract]
     runs-on: ubuntu-26.04
     permissions:
       contents: read

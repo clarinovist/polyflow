@@ -121,7 +121,7 @@ everything under `nice -n 10`, waits until the 1-minute load average is below
 vitest + PostgreSQL step adds up to about 2.5 to the lagging load average) before each heavy step, and deletes the cluster on exit.
 It refuses to start if either port is already in use.
 
-The `feature` phase (local only, port `55469`) runs the suites that each own a
+The `feature` phase (port `55469`; job `feature-contract` in Full Test) runs the suites that each own a
 dedicated database (barter, rounding, snapshot, bill sync, GR valuation, PO
 close, delivery revision, shipment reversal, finance dry-run, ...). Its template
 is the full migration history, and setup fails if `prisma migrate diff`

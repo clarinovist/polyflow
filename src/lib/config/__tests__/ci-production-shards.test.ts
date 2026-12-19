@@ -34,7 +34,7 @@ describe('Full Test (manual) workflow', () => {
     });
     it('never gates a job on a dependency this workflow does not have', () => {
         expect(fullTestText).not.toContain('classify');
-        for (const name of ['test-shards', 'postgres-contract', 'assistant-contract', 'jev-contract']) {
+        for (const name of ['test-shards', 'postgres-contract', 'assistant-contract', 'feature-contract', 'jev-contract']) {
             expect(fullTest.jobs[name].if, name).toBeUndefined();
         }
     });
@@ -58,6 +58,11 @@ describe('Full Test (manual) workflow', () => {
     it('owns both real PostgreSQL contracts and the JEV provider contract', () => {
         expect(fullTest.jobs['postgres-contract'].services?.postgres).toBeDefined();
         expect(fullTest.jobs['assistant-contract'].services?.postgres).toBeDefined();
+        const feature = fullTest.jobs['feature-contract'];
+        expect(feature.env).toEqual({ FEATURE_TEST_ADMIN_URL: 'postgresql://postgres:disposable-feature-ci-only@127.0.0.1:55469/postgres' });
+        expect(step(feature, 'Start disposable PostgreSQL with pg_stat_statements').run).toContain('-p 127.0.0.1:55469:5432');
+        expect(step(feature, 'Start disposable PostgreSQL with pg_stat_statements').run).toContain('shared_preload_libraries=pg_stat_statements');
+        expect(step(feature, 'Run feature PostgreSQL contracts and the schema drift guard').run).toBe('bash scripts/ci/run-feature-contracts.sh');
         const jev = fullTest.jobs['jev-contract'];
         expect(step(jev, 'Verify pinned JEV provider contract').run).toBe('node scripts/smoke-assistant-jev.mjs');
         expect(step(jev, 'Verify pinned JEV provider contract').env).toEqual({ SYSTEMONE_API_KEY: '${{ secrets.SYSTEMONE_API_KEY }}' });
@@ -66,7 +71,7 @@ describe('Full Test (manual) workflow', () => {
         const status = fullTest.jobs.status;
         expect(status.name).toBe('Full Test Status');
         expect(status.if).toBe('${{ always() }}');
-        expect(status.needs).toEqual(['test-shards', 'test', 'postgres-contract', 'assistant-contract', 'jev-contract']);
+        expect(status.needs).toEqual(['test-shards', 'test', 'postgres-contract', 'assistant-contract', 'feature-contract', 'jev-contract']);
         const run = step(status, 'Require every test job to succeed').run!;
         expect(run).not.toContain('${{');
         const results = (override: Record<string, string>) => Object.fromEntries(
