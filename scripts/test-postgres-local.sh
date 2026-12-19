@@ -8,12 +8,15 @@
 #
 # Needs: brew install postgresql@15 (keg-only; never started as a service).
 # Load guard: each heavy step waits until the 1-minute load average is below
-# MAX_LOAD (default 5) and gives up after LOAD_WAIT_TRIES checks.
+# MAX_LOAD (default 4) and gives up after LOAD_WAIT_TRIES checks. The 1-minute
+# load average lags: a test step adds ~1 on top of it, so 4 keeps the machine
+# under the hard limit of 5. It lowers the risk; it cannot guarantee it.
 set -euo pipefail
 
 PHASE="${1:-all}"
 PG_BIN="${PG_BIN:-/opt/homebrew/opt/postgresql@15/bin}"
-MAX_LOAD="${MAX_LOAD:-5}"
+DEFAULT_MAX_LOAD=4
+MAX_LOAD="${MAX_LOAD:-$DEFAULT_MAX_LOAD}"
 LOAD_WAIT_SECONDS=15
 LOAD_WAIT_TRIES=40
 LOCAL_PASSWORD="local-disposable-only"
