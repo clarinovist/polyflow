@@ -63,4 +63,8 @@ npx vitest run --maxWorkers=1 --no-file-parallelism \
   src/lib/ops/__tests__/absorbed-scrap-normalization-postgres.test.ts \
   src/lib/ops/__tests__/operational-opening-attribution-postgres.test.ts \
   src/services/hrd/__tests__/weekly-loan-deduction-postgres.test.ts \
-  src/lib/findings/detectors/__tests__/detectors-postgres.test.ts
+  src/lib/findings/detectors/__tests__/detectors-postgres.test.ts \
+  src/lib/bot/__tests__/finance-tools-postgres.test.ts \
+  src/lib/ops/__tests__/operational-basis-correction-postgres.test.ts \
+  src/services/finance/__tests__/return-credit-issuance-postgres.test.ts \
+  src/services/finance/__tests__/sales-recognition-postgres.test.ts

@@ -78,7 +78,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('finance tools on disposable Pos
         expect(result.cogs.rows.map(r => r.id)).toEqual(['NULL', 'COGS-START', 'COGS-END']);
         const toolResult = await execute('get_finance_reconciliation', period);
         expect(evidenceToText(toolResult)).toContain('1.300,00');
-        expect(toolResult.entities?.map(e => e.id)).toContain('COGS-END');
+        // Aggregate P&L evidence keeps sampled journals in facts, not UI entity chips.
+        expect(toolResult.entities).toEqual([]);
+        expect(toolResult.facts.map(f => f.label)).toContain('COGS COGS-END');
         expect(evidenceToText(toolResult)).toContain('BUKAN tambahan laba');
     });
 
@@ -183,7 +185,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('finance tools on disposable Pos
         });
         const evidence = await execute('diagnose_inventory_economic_completeness', period);
         expect(evidence).toMatchObject({ completeness: 'complete', confidenceCap: 0.9 });
-        expect(evidenceToText(evidence)).toContain('Quantity tidak dijumlahkan lintas variant/unit');
+        expect(evidenceToText(evidence)).toContain('Jumlah barang: Tidak ada pergerakan jumlah barang pada periode ini.');
         expect({
             accounts: await db.account.count(),
             journals: await db.journalEntry.count(),

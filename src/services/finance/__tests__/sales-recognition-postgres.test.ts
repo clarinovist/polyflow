@@ -4,12 +4,14 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/core/prisma', async () => {
     const { PrismaClient } = await import('@prisma/client');
     const connection = process.env.TEST_DATABASE_URL;
-    if (!connection) return { prisma: undefined };
+    if (!connection) return { prisma: undefined, getTenantDbFromContext: () => undefined };
     const url = new URL(connection);
     if (url.hostname !== '127.0.0.1' || url.pathname !== '/polyflow_recognition_test') {
         throw new Error('Integration tests require a disposable localhost polyflow_recognition_test database');
     }
-    return { prisma: new PrismaClient({ datasources: { db: { url: connection } } }) };
+    const client = new PrismaClient({ datasources: { db: { url: connection } } });
+    // Invoice writers resolve the tenant client from context; point it at the disposable DB.
+    return { prisma: client, getTenantDbFromContext: () => client };
 });
 vi.mock('@/services/accounting/account-resolver', () => ({ resolveAccount: vi.fn() }));
 vi.mock('@/services/settings/app-settings-service', () => ({ getPaymentBanksSetting: vi.fn().mockResolvedValue([]) }));

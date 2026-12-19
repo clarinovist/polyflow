@@ -39,7 +39,7 @@ describe.skipIf(!db)('return basis through actual invoice issuance on PostgreSQL
         const first=await tenantContext.run(db!,()=>createInvoice({salesOrderId:'order',invoiceDate:date,termOfPaymentDays:30},actor));
         await db!.salesOrderItem.update({where:{id:'source-item'},data:{deliveredQty:10}});
         await db!.salesOrder.update({where:{id:'order'},data:{totalAmount:1110,taxAmount:110}});
-        const second=await tenantContext.run(db!,()=>createDraftInvoiceFromOrder('order',actor));
+        const second=await tenantContext.run(db!,()=>createDraftInvoiceFromOrder('order',actor,{invoiceDate:date}));
         expect(second?.id).not.toBe(first.id);
         const basis=await db!.invoiceReturnBasisLine.findMany({where:{invoiceId:second!.id}});
         expect(basis).toHaveLength(1);
