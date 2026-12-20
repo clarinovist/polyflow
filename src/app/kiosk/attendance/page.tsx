@@ -2,6 +2,7 @@ import {
     listKioskEmployees,
     getKioskGeofenceMode,
 } from '@/actions/admin/attendance';
+import { getKioskFaceSuggestEnabled } from '@/actions/admin/kiosk-face';
 import { AttendanceKioskForm } from '@/components/hrd/AttendanceKioskForm';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
@@ -11,10 +12,12 @@ import { kioskLabels } from '@/lib/labels';
 export default async function KioskAttendancePage() {
     // Shift tidak lagi diambil di sini: server yang resolve dari
     // EmployeeShiftAssignment saat clock-in.
-    const [employeesResult, geofenceModeResult] = await Promise.all([
-        listKioskEmployees(),
-        getKioskGeofenceMode(),
-    ]);
+    const [employeesResult, geofenceModeResult, faceSuggestResult] =
+        await Promise.all([
+            listKioskEmployees(),
+            getKioskGeofenceMode(),
+            getKioskFaceSuggestEnabled(),
+        ]);
 
     const employees = employeesResult.success
         ? (employeesResult.data ?? [])
@@ -28,6 +31,9 @@ export default async function KioskAttendancePage() {
         ? (geofenceModeResult.data ?? 'off')
         : 'off';
 
+    const faceSuggestEnabled =
+        faceSuggestResult.success && faceSuggestResult.data === true;
+
     return (
         <div className="mx-auto grid h-full max-w-6xl content-start gap-4 p-4 md:p-6">
             <Link
@@ -40,6 +46,7 @@ export default async function KioskAttendancePage() {
                 employees={employees}
                 employeesError={employeesError}
                 geofenceMode={geofenceMode}
+                faceSuggestEnabled={faceSuggestEnabled}
             />
         </div>
     );

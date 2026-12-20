@@ -44,6 +44,7 @@ const GEOFENCE_MODE_OPTIONS = [
 
 const defaultSettings: AttendanceSettings = {
     selfServiceEnabled: false,
+    faceSuggestEnabled: false,
     geofenceMode: 'off',
     latitude: '',
     longitude: '',
@@ -153,6 +154,26 @@ export function AttendanceSettingsPanel() {
                             setSettings((s) => ({
                                 ...s,
                                 selfServiceEnabled: v,
+                            }))
+                        }
+                    />
+                </div>
+
+                <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                        <Label>Saran Nama Lewat Wajah (uji coba)</Label>
+                        <p className="text-sm text-muted-foreground">
+                            Kiosk menampilkan 1-3 kandidat nama dari wajah di
+                            kamera. PIN tetap wajib; wajah hanya saran. Wajah
+                            karyawan disimpan dari absen masuk di kiosk.
+                        </p>
+                    </div>
+                    <Switch
+                        checked={settings.faceSuggestEnabled}
+                        onCheckedChange={(v) =>
+                            setSettings((s) => ({
+                                ...s,
+                                faceSuggestEnabled: v,
                             }))
                         }
                     />

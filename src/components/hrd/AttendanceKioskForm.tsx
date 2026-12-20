@@ -17,6 +17,8 @@ import {
 } from '@/actions/admin/attendance';
 import { EmployeeNameSearch } from '@/components/hrd/EmployeeNameSearch';
 import { LiveSelfieCapture } from '@/components/hrd/LiveSelfieCapture';
+import { KioskFaceSuggestions } from '@/components/hrd/KioskFaceSuggestions';
+import { useKioskFaceSuggestions } from '@/components/hrd/useKioskFaceSuggestions';
 import { kioskButton } from '@/components/kiosk/ui/kiosk-button';
 import { KioskPill } from '@/components/kiosk/ui/KioskPill';
 import { KioskLeaveRequest } from '@/components/hrd/KioskLeaveRequest';
@@ -66,6 +68,8 @@ interface Props {
     geofenceMode: GeofenceMode;
     /** How long a success message stays; defaults to SUCCESS_DISMISS_MS. */
     successDismissMs?: number;
+    /** Saran nama dari wajah (uji coba). Mati = perilaku kiosk lama persis. */
+    faceSuggestEnabled?: boolean;
 }
 
 function nowWIB(): string {
@@ -107,6 +111,7 @@ export function AttendanceKioskForm({
     employeesError,
     geofenceMode,
     successDismissMs = SUCCESS_DISMISS_MS,
+    faceSuggestEnabled = false,
 }: Props) {
     const isLocationRequired = geofenceMode === 'enforce';
     const [selectedEmployee, setSelectedEmployee] =
@@ -120,6 +125,12 @@ export function AttendanceKioskForm({
     const [location, setLocation] = useState<LocationState | null>(null);
     const [locationError, setLocationError] = useState<string | null>(null);
     const [gettingLocation, setGettingLocation] = useState(false);
+    const [shouldFocusPin, setShouldFocusPin] = useState(false);
+    const face = useKioskFaceSuggestions({
+        enabled: faceSuggestEnabled,
+        isPaused: selectedEmployee !== null || loading,
+    });
+    const { captureFaceInput, clearFaceInput, consumeFaceInput } = face;
 
     // Success messages leave by themselves; errors stay until the next try.
     useEffect(() => {
@@ -182,16 +193,44 @@ export function AttendanceKioskForm({
         );
     };
 
+    // Wajah yang diambil milik selfie sebelumnya tidak boleh ikut ke karyawan
+    // lain: ganti karyawan = buang wajah yang sudah diambil.
+    useEffect(() => {
+        clearFaceInput();
+    }, [selectedEmployeeId, clearFaceInput]);
+
+    // Setelah memilih dari saran wajah, kursor langsung ke PIN.
+    useEffect(() => {
+        if (!shouldFocusPin || !selectedEmployeeId) return;
+        document.getElementById('attendance-pin')?.focus();
+        setShouldFocusPin(false);
+    }, [shouldFocusPin, selectedEmployeeId]);
+
     const resetForm = useCallback(() => {
         setSelectedEmployee(null);
         setPin('');
         setSelfieFile(null);
         setSelfieKey((k) => k + 1);
-    }, []);
+        clearFaceInput();
+    }, [clearFaceInput]);
 
-    const handleSelfieCapture = useCallback((file: File | null) => {
-        setSelfieFile(file);
-    }, []);
+    const handleSelfieCapture = useCallback(
+        (file: File | null) => {
+            setSelfieFile(file);
+            if (file) captureFaceInput();
+            else clearFaceInput();
+        },
+        [captureFaceInput, clearFaceInput],
+    );
+
+    const faceCandidates = face.suggestions.flatMap((suggestion) => {
+        const employee = employees.find((e) => e.id === suggestion.employeeId);
+        return employee ? [employee] : [];
+    });
+    const handleFacePick = (employee: KioskEmployeeOption) => {
+        setSelectedEmployee(employee);
+        setShouldFocusPin(true);
+    };
 
     const handleClockIn = async () => {
         if (!selectedEmployee || !pin.trim() || !selfieFile) return;
@@ -219,13 +258,23 @@ export function AttendanceKioskForm({
             // workShiftId sengaja undefined: server resolve dari
             // EmployeeShiftAssignment karyawan (attendance-service.ts), baru
             // fallback ke shift aktif pertama. Kiosk tidak boleh menebak shift.
-            const result = await kioskClockIn(
-                selectedEmployee.code,
-                pin,
-                undefined,
-                photoUrl,
-                location ?? undefined,
-            );
+            const faceInput = await consumeFaceInput();
+            const result = faceInput
+                ? await kioskClockIn(
+                      selectedEmployee.code,
+                      pin,
+                      undefined,
+                      photoUrl,
+                      location ?? undefined,
+                      faceInput,
+                  )
+                : await kioskClockIn(
+                      selectedEmployee.code,
+                      pin,
+                      undefined,
+                      photoUrl,
+                      location ?? undefined,
+                  );
             if (result.success && result.data) {
                 const d = result.data;
                 const shiftName = d.shiftName || '';
@@ -391,6 +440,13 @@ export function AttendanceKioskForm({
                         </p>
                     )}
                     <Step n={1}>
+                        {!selectedEmployee && (
+                            <KioskFaceSuggestions
+                                candidates={faceCandidates}
+                                onPick={handleFacePick}
+                                disabled={loading}
+                            />
+                        )}
                         <EmployeeNameSearch
                             employees={employees}
                             selected={selectedEmployee}
@@ -463,6 +519,7 @@ export function AttendanceKioskForm({
                         <LiveSelfieCapture
                             key={selfieKey}
                             onCapture={handleSelfieCapture}
+                            onVideoElement={face.attachVideo}
                             disabled={loading}
                             label="Selfie (wajib untuk Masuk)"
                         />

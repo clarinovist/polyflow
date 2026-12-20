@@ -23,6 +23,10 @@ vi.mock('@/actions/admin/attendance', () => ({
     kioskClockOut: (...args: unknown[]) => mockKioskClockOut(...args),
 }));
 
+vi.mock('@/actions/admin/kiosk-face', () => ({
+    suggestKioskFaces: vi.fn(),
+}));
+
 vi.mock('@/actions/admin/kiosk-leave', () => ({
     kioskRequestLeave: (...args: unknown[]) => mockKioskRequestLeave(...args),
 }));
@@ -113,6 +117,19 @@ describe('AttendanceKioskForm', () => {
         expect(args[1]).toBe('1234');
         // Third argument is workShiftId. The kiosk must never guess it.
         expect(args[2]).toBeUndefined();
+    });
+
+    it('with the face flag off, clocks in with the original five arguments', async () => {
+        render(
+            <AttendanceKioskForm employees={EMPLOYEES} geofenceMode="off" />,
+        );
+        await fillForm();
+
+        fireEvent.click(screen.getByRole('button', { name: /^MASUK$/i }));
+
+        await waitFor(() => expect(mockKioskClockIn).toHaveBeenCalled());
+        expect(mockKioskClockIn.mock.calls[0]).toHaveLength(5);
+        expect(screen.queryByLabelText('Saran nama dari wajah')).toBeNull();
     });
 
     it('renders no shift selector at all', async () => {

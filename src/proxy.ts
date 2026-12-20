@@ -15,6 +15,7 @@ import { rateLimit } from '@/lib/api/rate-limit';
 import { extractSubdomain } from '@/lib/core/subdomain';
 import { isBlockedScannerProbe } from '@/lib/security/scanner-probes';
 import { retiredFeatureResponse } from '@/lib/navigation/retired-features';
+import { buildContentSecurityPolicy } from '@/lib/security/csp';
 
 const { auth } = NextAuth(authConfig);
 
@@ -124,21 +125,9 @@ const handler = auth((req) => {
         'max-age=31536000; includeSubDomains; preload',
     );
 
-    const csp = `
-		default-src 'self';
-		script-src 'self' 'unsafe-inline';
-		style-src 'self' 'unsafe-inline';
-		img-src 'self' data: https: blob:;
-		font-src 'self' data:;
-		connect-src 'self' https:;
-		object-src 'none';
-		base-uri 'self';
-		form-action 'self';
-	`;
-
     response.headers.set(
         'Content-Security-Policy',
-        csp.replace(/\s{2,}/g, ' ').trim(),
+        buildContentSecurityPolicy(req.nextUrl.pathname),
     );
 
     return response;
@@ -153,7 +142,10 @@ export default function proxy(...args: Parameters<typeof handler>) {
 
 export const config = {
     matcher: [
-        // Intercept everything except static assets and standard bypasses
-        '/((?!_next/static|_next/image|images|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg)$).*)',
+        // Intercept everything except static assets and standard bypasses.
+        // models/face (model ONNX) dan ort (WASM onnxruntime-web) adalah aset
+        // statis publik untuk kiosk absensi yang tidak login; tanpa
+        // pengecualian ini auth mengalihkannya ke /login.
+        '/((?!_next/static|_next/image|images|models/face/|ort/|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg)$).*)',
     ],
 };

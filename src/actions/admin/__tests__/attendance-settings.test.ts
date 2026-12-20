@@ -59,6 +59,7 @@ describe('attendance-settings action', () => {
             if (res.success) {
                 expect(res.data).toEqual({
                     selfServiceEnabled: false,
+                    faceSuggestEnabled: false,
                     geofenceMode: 'off',
                     latitude: '',
                     longitude: '',
@@ -76,6 +77,7 @@ describe('attendance-settings action', () => {
             vi.mocked(isTenantAdmin).mockReturnValue(true);
             vi.mocked(prisma.appSetting.findMany).mockResolvedValue([
                 { key: 'attendance.selfServiceEnabled', value: 'true' },
+                { key: 'attendance.faceSuggestEnabled', value: 'true' },
                 { key: 'attendance.geofenceEnabled', value: 'true' },
                 { key: 'attendance.latitude', value: '-6.123' },
                 { key: 'attendance.longitude', value: '106.123' },
@@ -89,6 +91,7 @@ describe('attendance-settings action', () => {
             if (res.success) {
                 expect(res.data).toEqual({
                     selfServiceEnabled: true,
+                    faceSuggestEnabled: true,
                     geofenceMode: 'enforce',
                     latitude: '-6.123',
                     longitude: '106.123',
@@ -113,6 +116,7 @@ describe('attendance-settings action', () => {
 
             const res = await saveAttendanceSettings({
                 selfServiceEnabled: true,
+                faceSuggestEnabled: false,
                 geofenceMode: 'off',
                 latitude: '',
                 longitude: '',
@@ -125,9 +129,34 @@ describe('attendance-settings action', () => {
             expect(prisma.$transaction).toHaveBeenCalled();
         });
 
+        it('persists the face suggestion flag as a string setting', async () => {
+            vi.mocked(prisma.$transaction).mockResolvedValue([] as any);
+
+            const res = await saveAttendanceSettings({
+                selfServiceEnabled: false,
+                faceSuggestEnabled: true,
+                geofenceMode: 'off',
+                latitude: '',
+                longitude: '',
+                radiusMeters: '',
+                maxAccuracyMeters: '',
+                lateGraceMinutes: '',
+            });
+
+            expect(res.success).toBe(true);
+            expect(prisma.appSetting.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: { key: 'attendance.faceSuggestEnabled' },
+                    create: expect.objectContaining({ value: 'true' }),
+                    update: expect.objectContaining({ value: 'true' }),
+                }),
+            );
+        });
+
         it('fails validation when geofence is enabled but latitude/longitude are empty', async () => {
             const res = await saveAttendanceSettings({
                 selfServiceEnabled: true,
+                faceSuggestEnabled: false,
                 geofenceMode: 'enforce',
                 latitude: '',
                 longitude: '',
@@ -147,6 +176,7 @@ describe('attendance-settings action', () => {
 
             const res = await saveAttendanceSettings({
                 selfServiceEnabled: true,
+                faceSuggestEnabled: false,
                 geofenceMode: 'enforce',
                 latitude: '-6.12345',
                 longitude: '106.12345',
@@ -162,6 +192,7 @@ describe('attendance-settings action', () => {
         it('fails validation when radius is invalid', async () => {
             const res = await saveAttendanceSettings({
                 selfServiceEnabled: false,
+                faceSuggestEnabled: false,
                 geofenceMode: 'off',
                 latitude: '',
                 longitude: '',

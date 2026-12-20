@@ -12,6 +12,8 @@ interface Props {
     disabled?: boolean;
     className?: string;
     label?: string;
+    /** Opsional: dipanggil dengan elemen video kamera (null saat dilepas). */
+    onVideoElement?: (video: HTMLVideoElement | null) => void;
 }
 
 /**
@@ -23,8 +25,16 @@ export function LiveSelfieCapture({
     disabled,
     className,
     label = 'Selfie (wajib)',
+    onVideoElement,
 }: Props) {
-    const videoRef = useRef<HTMLVideoElement>(null);
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const setVideoNode = useCallback(
+        (node: HTMLVideoElement | null) => {
+            videoRef.current = node;
+            onVideoElement?.(node);
+        },
+        [onVideoElement],
+    );
     const streamRef = useRef<MediaStream | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [cameraError, setCameraError] = useState<string | null>(null);
@@ -180,7 +190,7 @@ export function LiveSelfieCapture({
             </label>
             <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border-2 border-dashed border-border bg-black">
                 <video
-                    ref={videoRef}
+                    ref={setVideoNode}
                     playsInline
                     muted
                     autoPlay

@@ -193,6 +193,7 @@ model Employee {
   documents                EmployeeDocument[]
   shiftAssignments         EmployeeShiftAssignment[]
   attendanceBonus          EmployeeAttendanceBonus?
+  faceEmbeddings           EmployeeFaceEmbedding[]
   additionalMaterialRequests AdditionalMaterialRequest[] @relation("AdditionalMaterialRequestOperator")
 }
 
@@ -4532,6 +4533,37 @@ model EmployeeAttendanceBonus {
   updatedAt   DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+/// Embedding wajah SFace (128-d, sudah L2-normal) dari clock-in kiosk yang lolos PIN.
+/// Hanya dipakai untuk MENYARANKAN nama di kiosk; tidak pernah mengotorisasi absen.
+model EmployeeFaceEmbedding {
+  id             String   @id @default(uuid())
+  employeeId     String
+  embedding      Float[]
+  sourcePhotoUrl String   @db.Text
+  modelVersion   String
+  /// Skor deteksi wajah (0..1) dari frame yang dipakai.
+  quality        Float
+  createdAt      DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, sourcePhotoUrl, modelVersion])
+  @@index([employeeId])
+}
+
+/// Log akurasi saran wajah: karyawan sebenarnya (hasil clock-in terverifikasi PIN)
+/// vs. kandidat teratas yang sempat ditampilkan (null = tidak ada saran).
+model KioskFaceSuggestionLog {
+  id                  String   @id @default(uuid())
+  actualEmployeeId    String
+  suggestedEmployeeId String?
+  suggestedScore      Float?
+  modelVersion        String
+  createdAt           DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model EmployeeLoan {

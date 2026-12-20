@@ -14,6 +14,7 @@ import {
 
 const ATTENDANCE_SETTING_KEYS = [
     'attendance.selfServiceEnabled',
+    'attendance.faceSuggestEnabled',
     'attendance.geofenceEnabled',
     'attendance.geofenceMode',
     'attendance.latitude',
@@ -25,6 +26,8 @@ const ATTENDANCE_SETTING_KEYS = [
 
 export interface AttendanceSettings {
     selfServiceEnabled: boolean;
+    /** Kiosk menyarankan nama dari wajah (uji coba; bawaan mati). */
+    faceSuggestEnabled: boolean;
     geofenceMode: GeofenceMode;
     latitude: string;
     longitude: string;
@@ -36,6 +39,7 @@ export interface AttendanceSettings {
 const saveSchema = z
     .object({
         selfServiceEnabled: z.boolean(),
+        faceSuggestEnabled: z.boolean(),
         geofenceMode: z.enum(['off', 'observe', 'enforce']),
         latitude: z.string(),
         longitude: z.string(),
@@ -157,6 +161,8 @@ export const getAttendanceSettings = withTenant(
             return {
                 selfServiceEnabled:
                     get('attendance.selfServiceEnabled') === 'true',
+                faceSuggestEnabled:
+                    get('attendance.faceSuggestEnabled') === 'true',
                 // Same resolver the service uses, so the page can never show a
                 // mode different from the one actually being applied.
                 geofenceMode: resolveGeofenceMode({
@@ -184,6 +190,9 @@ export const saveAttendanceSettings = withTenant(
             const entries: Record<string, string> = {
                 'attendance.selfServiceEnabled': String(
                     parsed.selfServiceEnabled,
+                ),
+                'attendance.faceSuggestEnabled': String(
+                    parsed.faceSuggestEnabled,
                 ),
                 'attendance.geofenceMode': parsed.geofenceMode,
                 // The legacy boolean is kept in sync so that rolling the image

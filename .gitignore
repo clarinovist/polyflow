@@ -157,6 +157,10 @@ melindo-pi-accrual-june.sql
 melindo-pi-june-import.sql
 melindo-supplier-payments.sql
 
+# Aset saran wajah kiosk — diunduh/disalin saat build oleh scripts/fetch-face-assets.mjs
+/public/models/face/
+/public/ort/
+
 # Command Code CLI — settings & taste lokal, bukan konfigurasi bersama.
 /.commandcode/
 

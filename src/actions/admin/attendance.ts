@@ -32,6 +32,12 @@ import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
 import { BusinessRuleError, isNextControlFlowError } from '@/lib/errors/errors';
 import { checkKioskRateLimit } from '@/lib/hrd/kiosk-guard';
+import type { KioskFaceInput } from '@/lib/face/face-input';
+import {
+    getFaceTenantKey,
+    isFaceSuggestEnabled,
+    recordKioskFace,
+} from '@/services/hrd/kiosk-face-service';
 import { logActivity } from '@/lib/tools/audit';
 import { requireHrdApprover, requireHrdFinance } from '@/lib/auth/hrd-access';
 
@@ -510,12 +516,40 @@ export const getKioskGeofenceMode = withTenant(
     },
 );
 
+/**
+ * Simpan wajah SETELAH clock-in berhasil. Gagal menyimpan hanya dicatat:
+ * absen yang sudah sah tidak boleh gagal gara-gara fitur saran wajah.
+ * Karyawan diambil dari hasil clock-in (lolos PIN), bukan dari klien.
+ */
+async function saveFaceAfterClockIn(
+    settings: Record<string, string | null>,
+    attendance: { employeeId: string; clockInPhotoUrl: string | null },
+    fallbackPhotoUrl: string,
+    faceInput: KioskFaceInput | undefined,
+): Promise<void> {
+    if (!faceInput || !isFaceSuggestEnabled(settings)) return;
+    try {
+        await recordKioskFace(db, {
+            tenantKey: getFaceTenantKey(),
+            employeeId: attendance.employeeId,
+            sourcePhotoUrl: attendance.clockInPhotoUrl ?? fallbackPhotoUrl,
+            face: faceInput,
+        });
+    } catch (error) {
+        logger.error('Save kiosk face failed', {
+            error,
+            module: 'AttendanceActions',
+        });
+    }
+}
+
 export const kioskClockIn = withTenant(async function kioskClockIn(
     employeeCode: string,
     pin: string,
     workShiftId: string | undefined,
     clockInPhotoUrl: string,
     locationEvidence?: KioskLocationEvidenceInput,
+    faceInput?: KioskFaceInput,
 ) {
     try {
         if (!(await checkKioskRateLimit(employeeCode))) {
@@ -546,6 +580,12 @@ export const kioskClockIn = withTenant(async function kioskClockIn(
                 locationEvidence: parsedLocation.data,
             },
             settings,
+        );
+        await saveFaceAfterClockIn(
+            settings,
+            result,
+            clockInPhotoUrl.trim(),
+            faceInput,
         );
         revalidatePath('/kiosk/attendance');
         revalidatePath('/hrd/attendance');

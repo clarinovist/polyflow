@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 
 const ATTENDANCE_KEYS = [
     'attendance.selfServiceEnabled',
+    'attendance.faceSuggestEnabled',
     'attendance.geofenceEnabled',
     'attendance.geofenceMode',
     'attendance.latitude',
