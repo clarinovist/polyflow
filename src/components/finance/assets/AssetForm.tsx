@@ -42,6 +42,8 @@ import { cn } from '@/lib/utils/utils';
 import { format } from 'date-fns';
 import { CalendarIcon } from 'lucide-react';
 
+const SAVE_FAILED_MESSAGE = 'Gagal menyimpan aset. Silakan coba lagi.';
+
 // Decimal columns may arrive already serialized to numbers (e.g. from getAssets).
 type ExistingAsset = Omit<FixedAsset, 'purchaseValue' | 'scrapValue'> & {
     purchaseValue: FixedAsset['purchaseValue'] | number;
@@ -92,18 +94,25 @@ export function AssetForm({
 
     const onSubmit = async (data: AssetFormValues) => {
         try {
-            if (existingAsset) {
-                await updateAsset(existingAsset.id, data);
-                toast.success('Aset berhasil diperbarui.');
-            } else {
-                await createAsset(data);
-                toast.success('Aset berhasil dibuat.');
+            // Server actions return { success: false, error } instead of throwing,
+            // so the result must be checked before reporting success.
+            const result = existingAsset
+                ? await updateAsset(existingAsset.id, data)
+                : await createAsset(data);
+            if (!result.success) {
+                toast.error(result.error || SAVE_FAILED_MESSAGE);
+                return;
             }
+            toast.success(
+                existingAsset
+                    ? 'Aset berhasil diperbarui.'
+                    : 'Aset berhasil dibuat.',
+            );
             setOpen(false);
             form.reset();
             onSuccess?.();
         } catch (error) {
-            toast.error('Gagal menyimpan aset');
+            toast.error(SAVE_FAILED_MESSAGE);
             console.error(error);
         }
     };
@@ -113,10 +122,10 @@ export function AssetForm({
             <DialogTrigger asChild>
                 <Button variant={existingAsset ? 'ghost' : 'default'}>
                     {existingAsset ? (
-                        'Edit'
+                        'Ubah'
                     ) : (
                         <>
-                            <Plus className="mr-2 h-4 w-4" /> Add Asset
+                            <Plus className="mr-2 h-4 w-4" /> Tambah Aset
                         </>
                     )}
                 </Button>
@@ -124,7 +133,7 @@ export function AssetForm({
             <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>
-                        {existingAsset ? 'Edit Asset' : 'New Fixed Asset'}
+                        {existingAsset ? 'Ubah Aset' : 'Aset Tetap Baru'}
                     </DialogTitle>
                 </DialogHeader>
                 <Form {...form}>
@@ -138,7 +147,7 @@ export function AssetForm({
                                 name="assetCode"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Asset Code</FormLabel>
+                                        <FormLabel>Kode Aset</FormLabel>
                                         <FormControl>
                                             <Input
                                                 placeholder="AST-001"
@@ -154,10 +163,10 @@ export function AssetForm({
                                 name="name"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Asset Name</FormLabel>
+                                        <FormLabel>Nama Aset</FormLabel>
                                         <FormControl>
                                             <Input
-                                                placeholder="Office Building"
+                                                placeholder="Mesin Extruder 1"
                                                 {...field}
                                             />
                                         </FormControl>
@@ -173,10 +182,10 @@ export function AssetForm({
                                 name="category"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Category</FormLabel>
+                                        <FormLabel>Kategori</FormLabel>
                                         <FormControl>
                                             <Input
-                                                placeholder="Machinery, Building, etc."
+                                                placeholder="Mesin, Bangunan, Kendaraan, dll."
                                                 {...field}
                                             />
                                         </FormControl>
@@ -189,7 +198,7 @@ export function AssetForm({
                                 name="purchaseDate"
                                 render={({ field }) => (
                                     <FormItem className="flex flex-col">
-                                        <FormLabel>Purchase Date</FormLabel>
+                                        <FormLabel>Tanggal Perolehan</FormLabel>
                                         <Popover>
                                             <PopoverTrigger asChild>
                                                 <FormControl>
@@ -208,7 +217,7 @@ export function AssetForm({
                                                             )
                                                         ) : (
                                                             <span>
-                                                                Pick a date
+                                                                Pilih tanggal
                                                             </span>
                                                         )}
                                                         <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
@@ -246,7 +255,7 @@ export function AssetForm({
                                 name="purchaseValue"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Purchase Value</FormLabel>
+                                        <FormLabel>Nilai Perolehan</FormLabel>
                                         <FormControl>
                                             <Input type="number" {...field} />
                                         </FormControl>
@@ -259,7 +268,7 @@ export function AssetForm({
                                 name="scrapValue"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>Scrap Value</FormLabel>
+                                        <FormLabel>Nilai Sisa</FormLabel>
                                         <FormControl>
                                             <Input type="number" {...field} />
                                         </FormControl>
@@ -273,7 +282,7 @@ export function AssetForm({
                                 render={({ field }) => (
                                     <FormItem>
                                         <FormLabel>
-                                            Useful Life (Months)
+                                            Umur Manfaat (bulan)
                                         </FormLabel>
                                         <FormControl>
                                             <Input type="number" {...field} />
@@ -286,7 +295,7 @@ export function AssetForm({
 
                         <div className="border-t pt-4">
                             <h3 className="mb-4 text-sm font-medium text-muted-foreground">
-                                GL Accounts
+                                Akun GL
                             </h3>
                             <div className="grid grid-cols-1 gap-4">
                                 <FormField
@@ -294,14 +303,14 @@ export function AssetForm({
                                     name="assetAccountId"
                                     render={({ field }) => (
                                         <FormItem>
-                                            <FormLabel>Asset Account</FormLabel>
+                                            <FormLabel>Akun Aset</FormLabel>
                                             <Select
                                                 onValueChange={field.onChange}
                                                 defaultValue={field.value}
                                             >
                                                 <FormControl>
                                                     <SelectTrigger>
-                                                        <SelectValue placeholder="Select Asset Account" />
+                                                        <SelectValue placeholder="Pilih akun aset" />
                                                     </SelectTrigger>
                                                 </FormControl>
                                                 <SelectContent>
@@ -326,7 +335,7 @@ export function AssetForm({
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel>
-                                                Depreciation Expense Account
+                                                Akun Biaya Penyusutan
                                             </FormLabel>
                                             <Select
                                                 onValueChange={field.onChange}
@@ -334,7 +343,7 @@ export function AssetForm({
                                             >
                                                 <FormControl>
                                                     <SelectTrigger>
-                                                        <SelectValue placeholder="Select Depre. Expense Account" />
+                                                        <SelectValue placeholder="Pilih akun biaya penyusutan" />
                                                     </SelectTrigger>
                                                 </FormControl>
                                                 <SelectContent>
@@ -359,7 +368,7 @@ export function AssetForm({
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel>
-                                                Accumulated Depreciation Account
+                                                Akun Akumulasi Penyusutan
                                             </FormLabel>
                                             <Select
                                                 onValueChange={field.onChange}
@@ -367,7 +376,7 @@ export function AssetForm({
                                             >
                                                 <FormControl>
                                                     <SelectTrigger>
-                                                        <SelectValue placeholder="Select Accum. Depr. Account" />
+                                                        <SelectValue placeholder="Pilih akun akumulasi penyusutan" />
                                                     </SelectTrigger>
                                                 </FormControl>
                                                 <SelectContent>
@@ -395,9 +404,14 @@ export function AssetForm({
                                 variant="outline"
                                 onClick={() => setOpen(false)}
                             >
-                                Cancel
+                                Batal
                             </Button>
-                            <Button type="submit">Save</Button>
+                            <Button
+                                type="submit"
+                                disabled={form.formState.isSubmitting}
+                            >
+                                Simpan
+                            </Button>
                         </div>
                     </form>
                 </Form>

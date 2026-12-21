@@ -5,13 +5,29 @@ import { prisma as db } from '@/lib/core/prisma';
 import { AssetFormValues, assetSchema } from '@/lib/schemas/finance';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
+import { Prisma } from '@prisma/client';
 import {
     safeAction,
+    ApplicationError,
     BusinessRuleError,
     ValidationError,
 } from '@/lib/errors/errors';
-import { requireFinanceAccess, requireFinanceMutation } from '@/lib/auth/finance-access';
+import {
+    requireFinanceAccess,
+    requireFinanceMutation,
+} from '@/lib/auth/finance-access';
 import { FixedAssetService } from '@/services/finance/fixed-asset-service';
+
+/**
+ * Keep errors the user can act on (validation, permission, duplicate asset
+ * code, missing record) so safeAction can report them; hide anything else
+ * behind a generic message.
+ */
+function toAssetActionError(error: unknown, fallbackMessage: string): unknown {
+    if (error instanceof ApplicationError) return error;
+    if (error instanceof Prisma.PrismaClientKnownRequestError) return error;
+    return new BusinessRuleError(fallbackMessage);
+}
 
 export const getAssets = withTenant(async function getAssets() {
     return safeAction(async () => {
@@ -107,15 +123,15 @@ export const createAsset = withTenant(async function createAsset(
 
             revalidatePath('/finance/assets');
         } catch (error) {
-            // Re-throw known errors
             if (error instanceof ValidationError) throw error;
 
             logger.error('Failed to create asset', {
                 error,
                 module: 'AssetActions',
             });
-            throw new BusinessRuleError(
-                'Failed to create asset. Please verify details.',
+            throw toAssetActionError(
+                error,
+                'Gagal menyimpan aset. Periksa kembali isian.',
             );
         }
     });
@@ -143,8 +159,9 @@ export const updateAsset = withTenant(async function updateAsset(
                 assetId: id,
                 module: 'AssetActions',
             });
-            throw new BusinessRuleError(
-                'Failed to update asset. Please check input.',
+            throw toAssetActionError(
+                error,
+                'Gagal memperbarui aset. Periksa kembali isian.',
             );
         }
     });
@@ -165,7 +182,7 @@ export const deleteAsset = withTenant(async function deleteAsset(id: string) {
                 assetId: id,
                 module: 'AssetActions',
             });
-            throw new BusinessRuleError('Gagal menghapus aset.');
+            throw toAssetActionError(error, 'Gagal menghapus aset.');
         }
     });
 });

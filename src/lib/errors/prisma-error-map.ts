@@ -33,6 +33,7 @@ const FIELD_LABELS: Record<string, string> = {
     name: 'nama',
     phone: 'telepon',
     number: 'nomor',
+    assetCode: 'kode aset',
 };
 
 /**
@@ -88,7 +89,10 @@ function mapCheckConstraintError(error: unknown): ApplicationError | null {
 
     const details = { sqlState: CHECK_VIOLATION_SQLSTATE, constraint };
     if (constraint === 'chk_inventory_no_negative_mixing') {
-        return new InsufficientStockError(CHECK_CONSTRAINT_MESSAGES[constraint], details);
+        return new InsufficientStockError(
+            CHECK_CONSTRAINT_MESSAGES[constraint],
+            details,
+        );
     }
     return new BusinessRuleError(
         CHECK_CONSTRAINT_MESSAGES[constraint] ?? GENERIC_CHECK_MESSAGE,

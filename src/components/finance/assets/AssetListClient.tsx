@@ -79,6 +79,13 @@ export function AssetListClient({
     accounts,
 }: AssetListClientProps) {
     const [data, setData] = useState(initialAssets);
+    // revalidatePath in the asset actions sends fresh server data after a
+    // save; adopt it so new or edited assets show without a full reload.
+    const [syncedAssets, setSyncedAssets] = useState(initialAssets);
+    if (initialAssets !== syncedAssets) {
+        setSyncedAssets(initialAssets);
+        setData(initialAssets);
+    }
     const [search, setSearch] = useState('');
     const [sorting, setSorting] = useState<SortingState>([]);
     const [runningDepr, setRunningDepr] = useState(false);
@@ -134,7 +141,11 @@ export function AssetListClient({
 
     const handleDelete = async (id: string) => {
         try {
-            await deleteAsset(id);
+            const result = await deleteAsset(id);
+            if (!result.success) {
+                toast.error(result.error || 'Gagal menghapus aset');
+                return;
+            }
             setData((prev) => prev.filter((a) => a.id !== id));
             toast.success('Aset berhasil dihapus.');
         } catch (error) {
@@ -174,27 +185,27 @@ export function AssetListClient({
     const columns: ColumnDef<AssetWithAccounts>[] = [
         {
             accessorKey: 'assetCode',
-            header: 'Code',
+            header: 'Kode',
         },
         {
             accessorKey: 'name',
-            header: 'Name',
+            header: 'Nama',
         },
         {
             accessorKey: 'purchaseDate',
-            header: 'Purchase Date',
+            header: 'Tgl Perolehan',
             cell: ({ row }) =>
                 format(new Date(row.getValue('purchaseDate')), 'PP'),
         },
         {
             accessorKey: 'purchaseValue',
-            header: 'Value',
+            header: 'Nilai',
             cell: ({ row }) =>
                 formatRupiah(Number(row.getValue('purchaseValue'))),
         },
         {
             accessorKey: 'usefulLifeMonths',
-            header: 'Life (Mo)',
+            header: 'Umur (bln)',
         },
         {
             accessorKey: 'status',

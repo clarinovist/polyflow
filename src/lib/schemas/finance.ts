@@ -2,30 +2,32 @@ import { z } from 'zod';
 import { AssetStatus } from '@prisma/client';
 
 export const assetSchema = z.object({
-    name: z.string().min(3, 'Name is required'),
-    assetCode: z.string().min(3, 'Asset Code is required'),
-    category: z.string().min(1, 'Category is required'), // Can be enum later if needed
+    name: z.string().min(3, 'Nama aset minimal 3 karakter'),
+    assetCode: z.string().min(3, 'Kode aset minimal 3 karakter'),
+    category: z.string().min(1, 'Kategori wajib diisi'), // Can be enum later if needed
     purchaseDate: z.date(),
-    purchaseValue: z.coerce.number().min(0, 'Price must be positive'),
+    purchaseValue: z.coerce
+        .number()
+        .min(0, 'Nilai perolehan tidak boleh negatif'),
     scrapValue: z.coerce
         .number()
-        .min(0, 'Scrap value must be positive')
+        .min(0, 'Nilai sisa tidak boleh negatif')
         .default(0),
     usefulLifeMonths: z.coerce
         .number()
         .int()
-        .min(1, 'Useful life must be at least 1 month'),
+        .min(1, 'Umur manfaat minimal 1 bulan'),
     depreciationMethod: z.string().default('STRAIGHT_LINE'),
     status: z.nativeEnum(AssetStatus).default(AssetStatus.ACTIVE),
 
     // Accounts linkage
-    assetAccountId: z.string().min(1, 'Asset Account is required'),
+    assetAccountId: z.string().min(1, 'Akun aset wajib dipilih'),
     depreciationAccountId: z
         .string()
-        .min(1, 'Depreciation Expense Account is required'),
+        .min(1, 'Akun biaya penyusutan wajib dipilih'),
     accumulatedDepreciationAccountId: z
         .string()
-        .min(1, 'Accumulated Depreciation Account is required'),
+        .min(1, 'Akun akumulasi penyusutan wajib dipilih'),
 
     locationId: z.string().optional(),
 });
