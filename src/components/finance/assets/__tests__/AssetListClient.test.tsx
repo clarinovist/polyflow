@@ -1,16 +1,26 @@
 // @vitest-environment jsdom
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 
-const { mockToastSuccess, mockToastError, mockDeleteAsset } = vi.hoisted(
-    () => ({
-        mockToastSuccess: vi.fn(),
-        mockToastError: vi.fn(),
-        mockDeleteAsset: vi.fn(),
-    }),
-);
+const {
+    mockToastSuccess,
+    mockToastError,
+    mockDeleteAsset,
+    mockRunDepreciation,
+    mockRouterRefresh,
+} = vi.hoisted(() => ({
+    mockToastSuccess: vi.fn(),
+    mockToastError: vi.fn(),
+    mockDeleteAsset: vi.fn(),
+    mockRunDepreciation: vi.fn(),
+    mockRouterRefresh: vi.fn(),
+}));
+
+vi.mock('next/navigation', () => ({
+    useRouter: () => ({ refresh: mockRouterRefresh }),
+}));
 
 vi.mock('sonner', () => ({
     toast: {
@@ -21,7 +31,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/actions/finance/asset-actions', () => ({
     deleteAsset: (...args: unknown[]) => mockDeleteAsset(...args),
-    runDepreciation: vi.fn(),
+    runDepreciation: (...args: unknown[]) => mockRunDepreciation(...args),
 }));
 
 // The form has its own tests; keep it out of the list tests.
@@ -175,5 +185,92 @@ describe('AssetListClient', () => {
 
         // Assert
         expect(formProps.suggestedAssetCode).toBe('FA-0090');
+    });
+
+    describe('book value summary', () => {
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date('2026-12-21T05:00:00Z'));
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('uses the depreciation schedule (purchase month counts as month 1)', () => {
+            // Arrange: Jan..Dec 2026 = 12 of 60 months -> 1.000.000 - 200.000
+            render(<AssetListClient initialAssets={[ASSET_A]} accounts={[]} />);
+
+            // Assert
+            expect(screen.getByText(/800\.000/)).toBeTruthy();
+        });
+
+        it('stops at the scrap value once the useful life has ended', () => {
+            // Arrange
+            const finished = {
+                ...makeAsset('fa-9', 'FA-0009', 'Kursi Lama'),
+                purchaseDate: new Date('2024-01-10'),
+                purchaseValue: 1000000,
+                scrapValue: 100000,
+                usefulLifeMonths: 12,
+            };
+
+            // Act
+            render(<AssetListClient initialAssets={[finished]} accounts={[]} />);
+
+            // Assert: book value = scrap value, not lower
+            expect(screen.getByText(/100\.000/)).toBeTruthy();
+        });
+    });
+
+    describe('Jalankan Depresiasi', () => {
+        it('shows the action message and refreshes from the server without editing rows', async () => {
+            // Arrange
+            const message =
+                'Penyusutan diproses untuk 1 aset; 2 aset dilewati (umur manfaat habis/belum diperoleh).';
+            mockRunDepreciation.mockResolvedValue({
+                success: true,
+                data: { count: 1, skipped: 2, message },
+            });
+            render(<AssetListClient initialAssets={[ASSET_A]} accounts={[]} />);
+
+            // Act
+            fireEvent.click(
+                screen.getByRole('button', { name: /Jalankan Depresiasi/ }),
+            );
+
+            // Assert
+            await waitFor(() =>
+                expect(mockToastSuccess).toHaveBeenCalledWith(message),
+            );
+            expect(mockRouterRefresh).toHaveBeenCalledTimes(1);
+            // Not marked as depreciated locally: the server decides who was skipped.
+            expect(
+                screen.getByText('Terdepresiasi').parentElement?.parentElement
+                    ?.textContent,
+            ).toBe('Terdepresiasi0dari 1 aset');
+        });
+
+        it('shows the error and does not refresh when the run fails', async () => {
+            // Arrange
+            mockRunDepreciation.mockResolvedValue({
+                success: false,
+                error: 'Gagal memproses',
+                code: 'BUSINESS_RULE',
+            });
+            render(<AssetListClient initialAssets={[ASSET_A]} accounts={[]} />);
+
+            // Act
+            fireEvent.click(
+                screen.getByRole('button', { name: /Jalankan Depresiasi/ }),
+            );
+
+            // Assert
+            await waitFor(() =>
+                expect(mockToastError).toHaveBeenCalledWith('Gagal memproses'),
+            );
+            expect(mockRouterRefresh).not.toHaveBeenCalled();
+            expect(mockToastSuccess).not.toHaveBeenCalled();
+        });
     });
 });

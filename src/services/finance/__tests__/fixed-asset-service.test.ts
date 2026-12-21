@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { Prisma } from '@prisma/client';
 import { FixedAssetService } from '../fixed-asset-service';
 
 vi.mock('@/lib/core/prisma', () => ({
   prisma: {
     fixedAsset: { findMany: vi.fn(), create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     account: { findFirst: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -21,7 +23,11 @@ vi.mock('@/services/accounting/account-mapping-policy', () => ({
   resolveAccountCode: vi.fn(),
 }));
 
-import { createJournalEntry } from '@/services/accounting/journals-service';
+import { prisma } from '@/lib/core/prisma';
+import {
+  createJournalEntry,
+  postJournal,
+} from '@/services/accounting/journals-service';
 import { resolveAccount } from '@/services/accounting/account-resolver';
 import { resolveAccountCode } from '@/services/accounting/account-mapping-policy';
 
@@ -356,5 +362,217 @@ describe('FixedAssetService.createFromGoodsReceipt', () => {
       };
       expect(je.lines.map((l) => l.accountId)).toEqual(['acc-kantor', 'acc-ap']);
     });
+  });
+});
+
+/** Minimal ACTIVE asset row as Prisma returns it (Decimal money columns). */
+function assetRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'fa-1',
+    assetCode: 'FA-0001',
+    name: 'Mesin Contoh',
+    purchaseDate: new Date('2026-01-10T03:00:00Z'),
+    purchaseValue: new Prisma.Decimal(1_200_000),
+    scrapValue: new Prisma.Decimal(0),
+    usefulLifeMonths: 12,
+    depreciationAccountId: 'acc-expense',
+    accumulatedDepreciationAccountId: 'acc-accum',
+    status: 'ACTIVE',
+    lastDepreciationDate: null,
+    ...overrides,
+  };
+}
+
+describe('FixedAssetService.runDepreciation', () => {
+  const txUpdate = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    let seq = 0;
+    vi.mocked(createJournalEntry).mockImplementation((() => {
+      seq += 1;
+      return Promise.resolve({ id: `je-${seq}` });
+    }) as never);
+    vi.mocked(postJournal).mockResolvedValue({} as never);
+    vi.mocked(prisma.$transaction).mockImplementation(((
+      fn: (tx: unknown) => unknown,
+    ) => fn({ fixedAsset: { update: txUpdate } })) as never);
+  });
+
+  function givenAssets(...rows: Array<Record<string, unknown>>) {
+    vi.mocked(prisma.fixedAsset.findMany).mockResolvedValue(rows as never);
+  }
+
+  function postedAmounts(): number[] {
+    return vi
+      .mocked(createJournalEntry)
+      .mock.calls.map(
+        (call) =>
+          (call[0] as never as { lines: { debit: number }[] }).lines[0].debit,
+      );
+  }
+
+  it('charges the monthly amount for an asset inside its useful life', async () => {
+    givenAssets(assetRow());
+
+    const ids = await FixedAssetService.runDepreciation(2026, 3, 'user-1');
+
+    expect(ids).toEqual(['je-1']);
+    expect(postedAmounts()).toEqual([100_000]);
+    expect(postJournal).toHaveBeenCalledWith('je-1', 'user-1', expect.anything());
+    expect(txUpdate).toHaveBeenCalledWith({
+      where: { id: 'fa-1' },
+      data: { lastDepreciationDate: expect.any(Date) },
+    });
+  });
+
+  it('keeps the journal shape: Dr expense / Cr accumulated with the same references', async () => {
+    givenAssets(assetRow());
+
+    await FixedAssetService.runDepreciation(2026, 3, 'user-1');
+
+    const je = vi.mocked(createJournalEntry).mock.calls[0][0] as never as {
+      description: string;
+      reference: string;
+      referenceType: string;
+      referenceId: string;
+      createdById: string;
+      lines: { accountId: string; debit: number; credit: number }[];
+    };
+    expect(je.description).toBe(
+      'Monthly Depreciation for Asset: FA-0001 - Mesin Contoh',
+    );
+    expect(je.reference).toBe('FA-0001');
+    expect(je.referenceType).toBe('MANUAL_ENTRY');
+    expect(je.referenceId).toBe('fa-1');
+    expect(je.createdById).toBe('user-1');
+    expect(je.lines).toEqual([
+      { accountId: 'acc-expense', debit: 100_000, credit: 0 },
+      { accountId: 'acc-accum', debit: 0, credit: 100_000 },
+    ]);
+  });
+
+  it('skips a fully depreciated asset: no journal and lastDepreciationDate untouched', async () => {
+    givenAssets(
+      assetRow({ purchaseDate: new Date('2025-01-10T03:00:00Z') }),
+    );
+
+    const summary = await FixedAssetService.runDepreciationWithSummary(
+      2026,
+      12,
+      'user-1',
+    );
+
+    expect(summary).toEqual({ journalIds: [], skippedCount: 1 });
+    expect(createJournalEntry).not.toHaveBeenCalled();
+    expect(postJournal).not.toHaveBeenCalled();
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('skips an asset purchased after the period', async () => {
+    givenAssets(
+      assetRow({ purchaseDate: new Date('2027-01-05T03:00:00Z') }),
+    );
+
+    const summary = await FixedAssetService.runDepreciationWithSummary(
+      2026,
+      12,
+      'user-1',
+    );
+
+    expect(summary).toEqual({ journalIds: [], skippedCount: 1 });
+    expect(createJournalEntry).not.toHaveBeenCalled();
+    expect(txUpdate).not.toHaveBeenCalled();
+  });
+
+  it('skips an asset with no depreciable value', async () => {
+    givenAssets(assetRow({ scrapValue: new Prisma.Decimal(1_200_000) }));
+
+    const summary = await FixedAssetService.runDepreciationWithSummary(
+      2026,
+      3,
+      'user-1',
+    );
+
+    expect(summary.skippedCount).toBe(1);
+    expect(createJournalEntry).not.toHaveBeenCalled();
+  });
+
+  it('starts depreciating in the purchase month (WIB)', async () => {
+    // 2025-12-31T18:00Z is already 1 Jan 2026 in WIB
+    givenAssets(
+      assetRow({ purchaseDate: new Date('2025-12-31T18:00:00Z') }),
+    );
+
+    const ids = await FixedAssetService.runDepreciation(2026, 1, 'user-1');
+
+    expect(ids).toHaveLength(1);
+    expect(postedAmounts()).toEqual([100_000]);
+  });
+
+  it('lets the last month absorb the rounding so the total equals the depreciable value', async () => {
+    const lifeAsset = assetRow({
+      purchaseValue: new Prisma.Decimal(1_000_000),
+      usefulLifeMonths: 3,
+      purchaseDate: new Date('2026-01-10T03:00:00Z'),
+    });
+    const charges: number[] = [];
+
+    for (const month of [1, 2, 3]) {
+      vi.mocked(createJournalEntry).mockClear();
+      givenAssets(lifeAsset);
+      await FixedAssetService.runDepreciation(2026, month, 'user-1');
+      charges.push(...postedAmounts());
+    }
+
+    expect(charges).toHaveLength(3);
+    const total = Math.round(charges.reduce((a, b) => a + b, 0) * 100) / 100;
+    expect(total).toBe(1_000_000);
+  });
+
+  it('charges only the assets that still have value to depreciate in a mixed run', async () => {
+    givenAssets(
+      assetRow({ id: 'fa-live', assetCode: 'FA-0001' }),
+      assetRow({
+        id: 'fa-done',
+        assetCode: 'FA-0002',
+        purchaseDate: new Date('2024-01-10T03:00:00Z'),
+      }),
+    );
+
+    const summary = await FixedAssetService.runDepreciationWithSummary(
+      2026,
+      3,
+      'user-1',
+    );
+
+    expect(summary).toEqual({ journalIds: ['je-1'], skippedCount: 1 });
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    expect(txUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'fa-live' } }),
+    );
+  });
+
+  it('keeps the ACTIVE and not-yet-depreciated-this-month candidate filter', async () => {
+    givenAssets();
+
+    const summary = await FixedAssetService.runDepreciationWithSummary(
+      2026,
+      12,
+      'user-1',
+    );
+
+    expect(summary).toEqual({ journalIds: [], skippedCount: 0 });
+    expect(prisma.fixedAsset.findMany).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        OR: [
+          { lastDepreciationDate: null },
+          // 1 Dec 00:00 WIB
+          { lastDepreciationDate: { lt: new Date('2026-11-30T17:00:00.000Z') } },
+        ],
+      },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

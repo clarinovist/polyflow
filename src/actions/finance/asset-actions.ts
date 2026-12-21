@@ -10,7 +10,7 @@ import {
 import { expandAssetCodes } from '@/lib/finance/fixed-asset-form';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
-import { Prisma } from '@prisma/client';
+import { JournalStatus, Prisma } from '@prisma/client';
 import {
     safeAction,
     ApplicationError,
@@ -22,6 +22,38 @@ import {
     requireFinanceMutation,
 } from '@/lib/auth/finance-access';
 import { FixedAssetService } from '@/services/finance/fixed-asset-service';
+import { toBusinessDateString } from '@/lib/utils/timezone';
+
+const ASSET_HAS_JOURNAL_MESSAGE =
+    'Aset tidak bisa dihapus karena sudah punya jurnal (penyusutan/penerimaan barang). ' +
+    'Void jurnal penyusutannya dulu di menu Jurnal, atau ubah status aset menjadi Dilepas.';
+const ASSET_FROM_RECEIPT_MESSAGE =
+    'Aset dari Penerimaan Barang tidak bisa dihapus di sini; ' +
+    'batalkan lewat Penerimaan Barang/retur, atau ubah status menjadi Dilepas.';
+
+/**
+ * An asset that already has accounting history must not be deleted: the
+ * journals would be left pointing at a card that no longer exists.
+ * VOIDED journals no longer count, so a voided asset can be removed.
+ */
+async function assertAssetDeletable(id: string): Promise<void> {
+    const asset = await db.fixedAsset.findUnique({
+        where: { id },
+        select: { goodsReceiptId: true },
+    });
+    // Unknown id: let the delete report it as not found.
+    if (!asset) return;
+    if (asset.goodsReceiptId) {
+        throw new BusinessRuleError(ASSET_FROM_RECEIPT_MESSAGE);
+    }
+    const postedJournal = await db.journalEntry.findFirst({
+        where: { referenceId: id, status: JournalStatus.POSTED },
+        select: { id: true },
+    });
+    if (postedJournal) {
+        throw new BusinessRuleError(ASSET_HAS_JOURNAL_MESSAGE);
+    }
+}
 
 /**
  * Keep errors the user can act on (validation, permission, duplicate asset
@@ -199,6 +231,7 @@ export const deleteAsset = withTenant(async function deleteAsset(id: string) {
     return safeAction(async () => {
         await requireFinanceMutation();
         try {
+            await assertAssetDeletable(id);
             await db.fixedAsset.delete({
                 where: { id },
             });
@@ -218,18 +251,21 @@ export const deleteAsset = withTenant(async function deleteAsset(id: string) {
 export const runDepreciation = withTenant(async function runDepreciation() {
     return safeAction(async () => {
         const session = await requireFinanceMutation();
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = now.getMonth() + 1;
-        const results = await FixedAssetService.runDepreciation(
-            year,
-            month,
-            session.user.id,
-        );
+        // Business (WIB) month, not the server's UTC calendar.
+        const [year, month] = toBusinessDateString(new Date())
+            .split('-')
+            .map(Number);
+        const { journalIds, skippedCount } =
+            await FixedAssetService.runDepreciationWithSummary(
+                year,
+                month,
+                session.user.id,
+            );
         revalidatePath('/finance/assets');
         return {
-            count: results.length,
-            message: `Berhasil memproses depresiasi untuk ${results.length} aset.`,
+            count: journalIds.length,
+            skipped: skippedCount,
+            message: `Penyusutan diproses untuk ${journalIds.length} aset; ${skippedCount} aset dilewati (umur manfaat habis/belum diperoleh).`,
         };
     });
 });

@@ -25,6 +25,12 @@ import {
     normalizeToBusinessDay,
     businessDateToEntryDate,
 } from '@/lib/utils/timezone';
+import { depreciationForMonth } from '@/lib/finance/depreciation-schedule';
+
+export interface DepreciationRunSummary {
+    journalIds: string[];
+    skippedCount: number;
+}
 
 /** Map AssetCategory → resolver roles for asset account, depreciation, accumulated depreciation */
 const ASSET_CATEGORY_ROLES: Record<
@@ -312,9 +318,29 @@ export class FixedAssetService {
     }
 
     /**
-     * Run monthly depreciation for all active assets
+     * Run monthly depreciation for all active assets.
+     * Returns the ids of the journals that were posted.
      */
     static async runDepreciation(year: number, month: number, userId: string) {
+        const summary = await FixedAssetService.runDepreciationWithSummary(
+            year,
+            month,
+            userId,
+        );
+        return summary.journalIds;
+    }
+
+    /**
+     * Same run as runDepreciation, but also reports how many candidate assets
+     * were skipped because they have nothing to depreciate in the period
+     * (useful life ended, not acquired yet, or no depreciable value).
+     * Skipped assets get no journal and keep their lastDepreciationDate.
+     */
+    static async runDepreciationWithSummary(
+        year: number,
+        month: number,
+        userId: string,
+    ): Promise<DepreciationRunSummary> {
         // WIB start-of-month instant for the "already depreciated this month" guard.
         const firstDayOfMonth = businessDateToEntryDate(
             `${year}-${String(month).padStart(2, '0')}-01`,
@@ -333,23 +359,31 @@ export class FixedAssetService {
         });
 
         if (assetsToDepreciate.length === 0) {
-            return [];
+            return { journalIds: [], skippedCount: 0 };
         }
 
-        const journalEntriesProcessed: string[] = [];
+        const journalIds: string[] = [];
+        let skippedCount = 0;
 
         await prisma.$transaction(async (tx) => {
             for (const asset of assetsToDepreciate) {
-                // Determine monthly depreciation amount
-                // Formula: (Purchase Value - Scrap Value) / Useful Life Months
-                const purchaseValue = asset.purchaseValue.toNumber();
-                const scrapValue = asset.scrapValue.toNumber();
-                const monthlyDepreciation =
-                    (purchaseValue - scrapValue) / asset.usefulLifeMonths;
+                const amount = depreciationForMonth(
+                    {
+                        purchaseDate: asset.purchaseDate,
+                        purchaseValue: Number(asset.purchaseValue),
+                        scrapValue: Number(asset.scrapValue),
+                        usefulLifeMonths: asset.usefulLifeMonths,
+                    },
+                    year,
+                    month,
+                );
 
-                if (monthlyDepreciation <= 0) continue; // Already fully depreciated or invalid
+                if (amount <= 0) {
+                    skippedCount++;
+                    continue;
+                }
 
-                const journalData: CreateJournalEntryInput = {
+                const journalData = {
                     entryDate: normalizeToBusinessDay(new Date()),
                     description: `Monthly Depreciation for Asset: ${asset.assetCode} - ${asset.name}`,
                     reference: asset.assetCode,
@@ -358,35 +392,31 @@ export class FixedAssetService {
                     lines: [
                         {
                             accountId: asset.depreciationAccountId,
-                            debit: monthlyDepreciation,
+                            debit: amount,
                             credit: 0,
                         },
                         {
                             accountId: asset.accumulatedDepreciationAccountId,
                             debit: 0,
-                            credit: monthlyDepreciation,
+                            credit: amount,
                         },
                     ],
-                    userId: userId, // Add createdById equivalent handled inside
+                    userId,
+                    createdById: userId,
                 } as unknown as CreateJournalEntryInput;
-                // Using "as any" since earlier we set it to createdById but we might have missed mapping it.
-                // Wait, in previous step I changed it to `createdById` internally, let's use createdById directly.
-
-                journalData.createdById = userId;
 
                 const journal = await createJournalEntry(journalData, tx);
                 await postJournal(journal.id, userId, tx);
 
-                // Update asset
                 await tx.fixedAsset.update({
                     where: { id: asset.id },
                     data: { lastDepreciationDate: now },
                 });
 
-                journalEntriesProcessed.push(journal.id);
+                journalIds.push(journal.id);
             }
         });
 
-        return journalEntriesProcessed;
+        return { journalIds, skippedCount };
     }
 }

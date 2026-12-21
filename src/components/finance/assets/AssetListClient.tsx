@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { FixedAsset, Account } from '@prisma/client';
 import {
     ColumnDef,
@@ -26,6 +27,7 @@ import { deleteAsset, runDepreciation } from '@/actions/finance/asset-actions';
 import { toast } from 'sonner';
 import { AssetForm, type LocationOption } from './AssetForm';
 import { suggestNextAssetCode } from '@/lib/finance/fixed-asset-form';
+import { depreciationAsOf } from '@/lib/finance/depreciation-schedule';
 import {
     Card,
     CardContent,
@@ -92,6 +94,7 @@ export function AssetListClient({
     const [search, setSearch] = useState('');
     const [sorting, setSorting] = useState<SortingState>([]);
     const [runningDepr, setRunningDepr] = useState(false);
+    const router = useRouter();
 
     const filteredData = useMemo(() => {
         return data.filter(
@@ -114,26 +117,22 @@ export function AssetListClient({
             0,
         );
 
-        // Approximate book value: purchaseValue - (monthlyDepreciation * monthsElapsed)
-        const totalBookValue = data.reduce((sum, a) => {
-            const value = Number(a.purchaseValue);
-            const scrap = Number(a.scrapValue);
-            const life = a.usefulLifeMonths;
-            if (life <= 0) return sum + value;
-            const monthlyDepr = (value - scrap) / life;
-            const purchaseDate = new Date(a.purchaseDate);
-            const now = new Date();
-            const monthsElapsed = Math.max(
-                0,
-                (now.getFullYear() - purchaseDate.getFullYear()) * 12 +
-                    (now.getMonth() - purchaseDate.getMonth()),
-            );
-            const accumulated = Math.min(
-                monthlyDepr * monthsElapsed,
-                value - scrap,
-            );
-            return sum + (value - accumulated);
-        }, 0);
+        // Book value per the straight-line schedule (same rules as the run).
+        const now = new Date();
+        const totalBookValue = data.reduce(
+            (sum, a) =>
+                sum +
+                depreciationAsOf(
+                    {
+                        purchaseDate: a.purchaseDate,
+                        purchaseValue: Number(a.purchaseValue),
+                        scrapValue: Number(a.scrapValue),
+                        usefulLifeMonths: a.usefulLifeMonths,
+                    },
+                    now,
+                ).bookValue,
+            0,
+        );
 
         const depreciatedCount = data.filter(
             (a) => a.lastDepreciationDate,
@@ -169,13 +168,9 @@ export function AssetListClient({
             if (result && 'success' in result && result.success) {
                 const res = result.data as { count: number; message: string };
                 toast.success(res.message);
-                // Refresh data
-                setData((prev) =>
-                    prev.map((a) => ({
-                        ...a,
-                        lastDepreciationDate: new Date(),
-                    })),
-                );
+                // Skipped assets keep their old date, so reload from the server
+                // instead of guessing the new state locally.
+                router.refresh();
             } else {
                 toast.error(
                     result && 'error' in result
@@ -188,7 +183,7 @@ export function AssetListClient({
         } finally {
             setRunningDepr(false);
         }
-    }, []);
+    }, [router]);
 
     const columns: ColumnDef<AssetWithAccounts>[] = [
         {
