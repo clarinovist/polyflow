@@ -2,19 +2,43 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { suggestKioskFaces } from '@/actions/admin/kiosk-face';
-import type { KioskFaceInput } from '@/lib/face/face-input';
+import { FACE_DOMINANT_MAX_SECOND_AREA_RATIO } from '@/lib/face/constants';
+import type { FaceCaptureOutcome, KioskFaceInput } from '@/lib/face/face-input';
 import type { FaceSuggestion } from '@/lib/face/matcher';
-import type { FaceEngine } from '@/lib/face/browser/face-engine';
+import type { FaceEngine, FaceReading } from '@/lib/face/browser/face-engine';
 
 /** Frame dianalisis kira-kira sekali per detik. */
 export const FACE_ANALYZE_INTERVAL_MS = 1000;
 /** Kandidat dihapus setelah sekian frame berturut-turut tanpa wajah. */
 export const FACE_SUGGESTION_CLEAR_AFTER_MISSES = 3;
 /**
- * Batas menunggu hasil wajah saat Masuk. Lewat batas = absen jalan tanpa data
- * wajah; absen tidak boleh tertahan oleh inferensi yang lambat atau macet.
+ * Batas menunggu hasil wajah saat Masuk (dihitung setelah selfie terunggah;
+ * inferensi sudah mulai sejak selfie diambil). Lewat batas = absen jalan tanpa
+ * data wajah; absen tidak boleh tertahan oleh inferensi yang lambat atau macet.
  */
-export const FACE_INPUT_WAIT_MS = 2000;
+export const FACE_INPUT_WAIT_MS = 4000;
+/** Jeda sebelum mencoba memuat model lagi setelah gagal: 30 dtk, 1 mnt, 2 mnt. */
+export const FACE_ENGINE_RETRY_DELAYS_MS: readonly number[] = [
+    30_000, 60_000, 120_000,
+];
+/** Setelah jadwal di atas habis, coba lagi sekali tiap 5 menit. */
+export const FACE_ENGINE_RETRY_STEADY_MS = 300_000;
+
+/** Jeda sebelum percobaan muat ke-(attempt + 1); attempt mulai dari 0. */
+export function faceEngineRetryDelayMs(attempt: number): number {
+    return FACE_ENGINE_RETRY_DELAYS_MS[attempt] ?? FACE_ENGINE_RETRY_STEADY_MS;
+}
+
+/** Hasil pengambilan wajah untuk satu Masuk, termasuk alasan bila tidak ada. */
+export interface FaceCaptureResult {
+    input?: KioskFaceInput;
+    outcome: FaceCaptureOutcome;
+    /** Milidetik dari selfie diambil sampai hasil siap, bila diketahui. */
+    durationMs?: number;
+}
+
+const NOT_REQUESTED: FaceCaptureResult = { outcome: 'not_requested' };
+const TIMED_OUT: FaceCaptureResult = { outcome: 'timeout' };
 
 interface Options {
     enabled: boolean;
@@ -28,14 +52,49 @@ export interface KioskFaceSuggestionsApi {
     attachVideo: (video: HTMLVideoElement | null) => void;
     /** Ambil wajah dari frame kamera saat selfie diambil (untuk pendaftaran). */
     captureFaceInput: () => void;
-    /** Hasil captureFaceInput; undefined bila tidak ada tepat satu wajah. */
-    consumeFaceInput: () => Promise<KioskFaceInput | undefined>;
+    /**
+     * Hasil captureFaceInput. `input` kosong bila tidak ada wajah yang layak;
+     * `outcome` menjelaskan sebabnya (untuk telemetri, bukan untuk UI).
+     */
+    consumeFaceInput: () => Promise<FaceCaptureResult>;
     clearFaceInput: () => void;
 }
 
 interface ShownSuggestion {
     employeeId: string;
     score: number;
+}
+
+/**
+ * Wajah terbesar yang jauh lebih besar dari wajah lain dianggap orang di depan
+ * kiosk. Aturannya ada supaya wajah orang lain (antrean di belakang) tidak
+ * tersimpan atas nama karyawan ini; orang di belakang tampak jauh lebih kecil.
+ */
+function isDominantFace(reading: FaceReading): boolean {
+    return (
+        reading.faceCount === 1 ||
+        reading.secondFaceAreaRatio <= FACE_DOMINANT_MAX_SECOND_AREA_RATIO
+    );
+}
+
+function toCaptureResult(
+    reading: FaceReading | null,
+    shown: ShownSuggestion | null,
+    durationMs: number,
+): FaceCaptureResult {
+    if (!reading) return { outcome: 'no_face', durationMs };
+    if (!isDominantFace(reading))
+        return { outcome: 'multiple_faces', durationMs };
+    return {
+        outcome: 'captured',
+        durationMs,
+        input: {
+            embedding: reading.embedding,
+            quality: reading.quality,
+            suggestedEmployeeId: shown?.employeeId ?? null,
+            suggestedScore: shown?.score ?? null,
+        },
+    };
 }
 
 /**
@@ -53,9 +112,7 @@ export function useKioskFaceSuggestions({
     const missesRef = useRef(0);
     const isPausedRef = useRef(isPaused);
     const shownRef = useRef<ShownSuggestion | null>(null);
-    const pendingInputRef = useRef<Promise<KioskFaceInput | undefined> | null>(
-        null,
-    );
+    const pendingInputRef = useRef<Promise<FaceCaptureResult> | null>(null);
 
     useEffect(() => {
         isPausedRef.current = isPaused;
@@ -74,21 +131,35 @@ export function useKioskFaceSuggestions({
         if (!enabled) return;
         let isCancelled = false;
         let loaded: FaceEngine | null = null;
-        void import('@/lib/face/browser/face-engine')
-            .then(({ createFaceEngine }) => createFaceEngine())
-            .then((engine) => {
-                if (isCancelled) {
-                    void engine.dispose();
-                    return;
-                }
-                loaded = engine;
-                engineRef.current = engine;
-            })
-            .catch((error: unknown) => {
-                console.warn('Saran wajah dinonaktifkan:', error);
-            });
+        let retryTimer: ReturnType<typeof setTimeout> | undefined;
+        let failedAttempts = 0;
+        // Gagal memuat (jaringan putus, timeout) tidak boleh mematikan fitur
+        // sampai halaman dimuat ulang: coba lagi dengan jeda yang makin panjang.
+        const load = () => {
+            void import('@/lib/face/browser/face-engine')
+                .then(({ createFaceEngine }) => createFaceEngine())
+                .then((engine) => {
+                    if (isCancelled) {
+                        void engine.dispose();
+                        return;
+                    }
+                    loaded = engine;
+                    engineRef.current = engine;
+                })
+                .catch((error: unknown) => {
+                    console.warn('Saran wajah gagal dimuat:', error);
+                    if (isCancelled) return;
+                    retryTimer = setTimeout(
+                        load,
+                        faceEngineRetryDelayMs(failedAttempts),
+                    );
+                    failedAttempts += 1;
+                });
+        };
+        load();
         return () => {
             isCancelled = true;
+            clearTimeout(retryTimer);
             engineRef.current = null;
             void loaded?.dispose();
         };
@@ -140,42 +211,55 @@ export function useKioskFaceSuggestions({
     }, []);
 
     const captureFaceInput = useCallback(() => {
-        const engine = engineRef.current;
-        const video = videoRef.current;
-        if (!enabled || !engine || !video) {
+        if (!enabled) {
             pendingInputRef.current = null;
             return;
         }
+        const engine = engineRef.current;
+        const video = videoRef.current;
+        if (!engine) {
+            pendingInputRef.current = Promise.resolve({
+                outcome: 'engine_not_ready',
+            });
+            return;
+        }
+        if (!video) {
+            pendingInputRef.current = Promise.resolve({ outcome: 'no_video' });
+            return;
+        }
         const shown = shownRef.current;
-        pendingInputRef.current = engine.analyze(video).then((reading) => {
-            // Daftar hanya bila tepat satu wajah, supaya wajah orang lain
-            // di belakang tidak tersimpan atas nama karyawan ini.
-            if (!reading || reading.faceCount !== 1) return undefined;
-            return {
-                embedding: reading.embedding,
-                quality: reading.quality,
-                suggestedEmployeeId: shown?.employeeId ?? null,
-                suggestedScore: shown?.score ?? null,
-            };
-        });
+        const startedAt = Date.now();
+        pendingInputRef.current = engine
+            .analyze(video)
+            .then((reading) =>
+                toCaptureResult(reading, shown, Date.now() - startedAt),
+            )
+            .catch((error: unknown): FaceCaptureResult => {
+                console.warn('Pengambilan wajah gagal:', error);
+                return { outcome: 'error' };
+            });
     }, [enabled]);
 
-    const consumeFaceInput = useCallback(async () => {
-        const pending = pendingInputRef.current;
-        if (!pending) return undefined;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const timeout = new Promise<undefined>((resolve) => {
-            timer = setTimeout(() => resolve(undefined), FACE_INPUT_WAIT_MS);
-        });
-        try {
-            return await Promise.race([pending, timeout]);
-        } catch (error) {
-            console.warn('Pengambilan wajah gagal:', error);
-            return undefined;
-        } finally {
-            clearTimeout(timer);
-        }
-    }, []);
+    const consumeFaceInput =
+        useCallback(async (): Promise<FaceCaptureResult> => {
+            const pending = pendingInputRef.current;
+            if (!pending) return NOT_REQUESTED;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timeout = new Promise<FaceCaptureResult>((resolve) => {
+                timer = setTimeout(
+                    () => resolve(TIMED_OUT),
+                    FACE_INPUT_WAIT_MS,
+                );
+            });
+            try {
+                return await Promise.race([pending, timeout]);
+            } catch (error) {
+                console.warn('Pengambilan wajah gagal:', error);
+                return { outcome: 'error' };
+            } finally {
+                clearTimeout(timer);
+            }
+        }, []);
 
     const clearFaceInput = useCallback(() => {
         pendingInputRef.current = null;

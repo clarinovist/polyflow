@@ -26,6 +26,29 @@ export const EMBEDDING_NORM_TOLERANCE = 0.02;
  */
 export const FACE_MATCH_THRESHOLD = 0.363;
 
+/**
+ * Kiosk: wajah terbesar dianggap orang di depan kamera bila wajah terbesar
+ * kedua luasnya paling banyak sekian kali wajah terbesar. Orang yang antre di
+ * belakang tampak jauh lebih kecil, sedangkan dua orang yang sama-sama dekat
+ * kamera (rasio di atas ambang) tetap ditolak.
+ */
+export const FACE_DOMINANT_MAX_SECOND_AREA_RATIO = 0.25;
+
+/** Hasil pengambilan wajah di kiosk saat Masuk (telemetri, tanpa data pribadi). */
+export const FACE_CAPTURE_OUTCOMES = [
+    'captured',
+    'engine_not_ready',
+    'no_video',
+    'no_face',
+    'multiple_faces',
+    'timeout',
+    'error',
+    'not_requested',
+] as const;
+
+/** Durasi capture -> hasil yang masih masuk akal untuk dicatat server. */
+export const FACE_DIAGNOSTIC_MAX_DURATION_MS = 120_000;
+
 /** Jumlah kandidat nama maksimum yang ditampilkan di kiosk. */
 export const FACE_MAX_SUGGESTIONS = 3;
 

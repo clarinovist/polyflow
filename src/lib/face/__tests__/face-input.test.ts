@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { FACE_EMBEDDING_DIM } from '../constants';
-import { parseKioskFaceInput } from '../face-input';
+import {
+    parseKioskFaceDiagnostics,
+    parseKioskFaceInput,
+} from '../face-input';
 
 const embedding = () =>
     Array.from({ length: FACE_EMBEDDING_DIM }, (_, i) => (i === 0 ? 1 : 0));
@@ -55,5 +58,55 @@ describe('parseKioskFaceInput', () => {
         ],
     ])('rejects %s', (_label, input) => {
         expect(parseKioskFaceInput(input).ok).toBe(false);
+    });
+});
+
+describe('parseKioskFaceDiagnostics', () => {
+    it('keeps a known outcome with an integer duration in range', () => {
+        expect(
+            parseKioskFaceDiagnostics({ outcome: 'captured', durationMs: 850 }),
+        ).toEqual({ outcome: 'captured', durationMs: 850 });
+        expect(
+            parseKioskFaceDiagnostics({ outcome: 'timeout', durationMs: 0 }),
+        ).toEqual({ outcome: 'timeout', durationMs: 0 });
+        expect(
+            parseKioskFaceDiagnostics({ outcome: 'error', durationMs: 120_000 }),
+        ).toEqual({ outcome: 'error', durationMs: 120_000 });
+    });
+
+    it('accepts an outcome without duration', () => {
+        expect(parseKioskFaceDiagnostics({ outcome: 'no_face' })).toEqual({
+            outcome: 'no_face',
+        });
+    });
+
+    it.each([-1, 120_001, 1.5, Number.NaN, Infinity, '500', null])(
+        'drops only the duration when it is %s',
+        (durationMs) => {
+            expect(
+                parseKioskFaceDiagnostics({ outcome: 'captured', durationMs }),
+            ).toEqual({ outcome: 'captured' });
+        },
+    );
+
+    it.each([
+        ['unknown outcome', { outcome: 'hacked' }],
+        ['missing outcome', { durationMs: 10 }],
+        ['outcome of the wrong type', { outcome: 5 }],
+        ['a string', 'captured'],
+        ['null', null],
+        ['undefined', undefined],
+    ])('returns null for %s', (_label, input) => {
+        expect(parseKioskFaceDiagnostics(input)).toBeNull();
+    });
+
+    it('never copies extra fields', () => {
+        expect(
+            parseKioskFaceDiagnostics({
+                outcome: 'captured',
+                employeeId: 'emp-1',
+                embedding: [1],
+            }),
+        ).toEqual({ outcome: 'captured' });
     });
 });

@@ -19,6 +19,7 @@ import { detectionScale, rgbaToPlanar } from '../preprocess';
 import {
     detectFaces,
     pickLargestFace,
+    secondFaceAreaRatio,
     type Point,
     type YuNetOutputs,
 } from '../yunet';
@@ -41,6 +42,11 @@ export interface FaceReading {
     quality: number;
     /** Jumlah wajah terdeteksi di frame (pendaftaran hanya bila tepat 1). */
     faceCount: number;
+    /**
+     * Luas wajah terbesar kedua / luas wajah terbesar (0 bila hanya satu wajah).
+     * Kiosk menerima wajah dominan walau ada orang kecil di belakangnya.
+     */
+    secondFaceAreaRatio: number;
 }
 
 /** Gambar diam yang bisa dianalisis (selfie lama yang sudah dimuat). */
@@ -196,8 +202,15 @@ async function detectLargestFace(
         inputHeight: YUNET_INPUT_SIZE,
     });
     const largest = pickLargestFace(faces);
-    if (!largest) return { faceCount: 0, face: null, scale };
-    return { faceCount: faces.length, face: largest, scale };
+    if (!largest) {
+        return { faceCount: 0, secondFaceAreaRatio: 0, face: null, scale };
+    }
+    return {
+        faceCount: faces.length,
+        secondFaceAreaRatio: secondFaceAreaRatio(faces),
+        face: largest,
+        scale,
+    };
 }
 
 function readYuNetOutputs(result: Record<string, Ort.Tensor>): YuNetOutputs {
@@ -250,7 +263,8 @@ async function analyzeFrame(
     sessions: Sessions,
     frame: HTMLCanvasElement,
 ): Promise<FaceReading | null> {
-    const { faceCount, face, scale } = await detectLargestFace(sessions, frame);
+    const detection = await detectLargestFace(sessions, frame);
+    const { faceCount, face, scale } = detection;
     if (!face) return null;
     // Landmark ada di koordinat frame yang diperkecil; kembalikan ke resolusi penuh.
     const landmarks = face.landmarks.map(
@@ -258,7 +272,12 @@ async function analyzeFrame(
     );
     const embedding = await embedAlignedFace(sessions, frame, landmarks);
     if (!embedding) return null;
-    return { embedding, quality: face.score, faceCount };
+    return {
+        embedding,
+        quality: face.score,
+        faceCount,
+        secondFaceAreaRatio: detection.secondFaceAreaRatio,
+    };
 }
 
 /** Muat model; melempar bila gagal atau melewati batas waktu. */

@@ -19,12 +19,21 @@ vi.mock('@/lib/face/browser/face-engine', () => ({
 
 import {
     FACE_ANALYZE_INTERVAL_MS,
+    FACE_ENGINE_RETRY_DELAYS_MS,
+    FACE_ENGINE_RETRY_STEADY_MS,
     FACE_INPUT_WAIT_MS,
     FACE_SUGGESTION_CLEAR_AFTER_MISSES,
+    faceEngineRetryDelayMs,
     useKioskFaceSuggestions,
 } from '../useKioskFaceSuggestions';
+import { FACE_DOMINANT_MAX_SECOND_AREA_RATIO } from '@/lib/face/constants';
 
-const READING = { embedding: [1, 0], quality: 0.96, faceCount: 1 };
+const READING = {
+    embedding: [1, 0],
+    quality: 0.96,
+    faceCount: 1,
+    secondFaceAreaRatio: 0,
+};
 const SUGGESTION = { employeeId: 'e1', name: 'Budi', code: 'K1', score: 0.8 };
 
 async function tick(times = 1) {
@@ -80,7 +89,9 @@ describe('useKioskFaceSuggestions', () => {
         expect(mocks.createFaceEngine).not.toHaveBeenCalled();
         expect(mocks.analyze).not.toHaveBeenCalled();
         expect(result.current.suggestions).toEqual([]);
-        await expect(result.current.consumeFaceInput()).resolves.toBeUndefined();
+        await expect(result.current.consumeFaceInput()).resolves.toEqual({
+            outcome: 'not_requested',
+        });
     });
 
     it('shows candidates after a frame with a recognised face', async () => {
@@ -101,6 +112,116 @@ describe('useKioskFaceSuggestions', () => {
 
         expect(mocks.analyze).not.toHaveBeenCalled();
         expect(result.current.suggestions).toEqual([]);
+    });
+
+    it('retries loading the models with backoff after a failed load', async () => {
+        mocks.createFaceEngine.mockRejectedValueOnce(new Error('network'));
+        const { result } = renderHook(() =>
+            useKioskFaceSuggestions({ enabled: true, isPaused: false }),
+        );
+        act(() => result.current.attachVideo(document.createElement('video')));
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(1);
+
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_ENGINE_RETRY_DELAYS_MS[0] - 1);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(1);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(2);
+
+        // Sekarang berhasil: kandidat muncul dan tidak ada percobaan lagi.
+        await tick();
+        expect(result.current.suggestions).toEqual([SUGGESTION]);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_ENGINE_RETRY_STEADY_MS * 2);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps backing off while the load keeps failing', async () => {
+        mocks.createFaceEngine.mockRejectedValue(new Error('offline'));
+        renderHook(() => useKioskFaceSuggestions({ enabled: true, isPaused: false }));
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+
+        const [first, second, third] = FACE_ENGINE_RETRY_DELAYS_MS;
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(first);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(2);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(second);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(3);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(third);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(4);
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_ENGINE_RETRY_STEADY_MS);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(5);
+    });
+
+    it('stops retrying after unmount', async () => {
+        mocks.createFaceEngine.mockRejectedValue(new Error('offline'));
+        const { unmount } = renderHook(() =>
+            useKioskFaceSuggestions({ enabled: true, isPaused: false }),
+        );
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(1);
+
+        unmount();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_ENGINE_RETRY_STEADY_MS * 3);
+        });
+
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops retrying when the feature is switched off', async () => {
+        mocks.createFaceEngine.mockRejectedValue(new Error('offline'));
+        const { rerender } = renderHook(
+            (props: { enabled: boolean }) =>
+                useKioskFaceSuggestions({ enabled: props.enabled, isPaused: false }),
+            { initialProps: { enabled: true } },
+        );
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+
+        rerender({ enabled: false });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_ENGINE_RETRY_STEADY_MS * 3);
+        });
+
+        expect(mocks.createFaceEngine).toHaveBeenCalledTimes(1);
+    });
+
+    it('disposes an engine that finishes loading after unmount', async () => {
+        let finish: (engine: unknown) => void = () => undefined;
+        mocks.createFaceEngine.mockImplementation(
+            () => new Promise((resolve) => (finish = resolve)),
+        );
+        const { unmount } = renderHook(() =>
+            useKioskFaceSuggestions({ enabled: true, isPaused: false }),
+        );
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(0);
+        });
+
+        unmount();
+        finish({ analyze: mocks.analyze, dispose: mocks.dispose });
+
+        await waitFor(() => expect(mocks.dispose).toHaveBeenCalledTimes(1));
     });
 
     it('does not analyse while paused and clears candidates when it pauses', async () => {
@@ -145,10 +266,12 @@ describe('useKioskFaceSuggestions', () => {
         mocks.analyze.mockClear();
 
         act(() => result.current.captureFaceInput());
-        const input = await result.current.consumeFaceInput();
+        const captured = await result.current.consumeFaceInput();
 
         expect(mocks.analyze).toHaveBeenCalledTimes(1);
-        expect(input).toEqual({
+        expect(captured.outcome).toBe('captured');
+        expect(captured.durationMs).toEqual(expect.any(Number));
+        expect(captured.input).toEqual({
             embedding: READING.embedding,
             quality: READING.quality,
             suggestedEmployeeId: 'e1',
@@ -164,7 +287,7 @@ describe('useKioskFaceSuggestions', () => {
         rerender({ isPaused: true });
         await waitFor(() => expect(result.current.suggestions).toEqual([]));
         act(() => result.current.captureFaceInput());
-        const input = await result.current.consumeFaceInput();
+        const { input } = await result.current.consumeFaceInput();
 
         expect(input?.suggestedEmployeeId).toBe('e1');
         expect(input?.suggestedScore).toBe(0.8);
@@ -178,7 +301,7 @@ describe('useKioskFaceSuggestions', () => {
         mocks.suggestKioskFaces.mockResolvedValue({ success: true, data: [] });
 
         act(() => result.current.captureFaceInput());
-        const input = await result.current.consumeFaceInput();
+        const { input } = await result.current.consumeFaceInput();
 
         expect(input?.suggestedEmployeeId).toBeNull();
         expect(input?.suggestedScore).toBeNull();
@@ -194,32 +317,131 @@ describe('useKioskFaceSuggestions', () => {
             await vi.advanceTimersByTimeAsync(FACE_INPUT_WAIT_MS);
         });
 
-        await expect(pending).resolves.toBeUndefined();
+        await expect(pending).resolves.toEqual({ outcome: 'timeout' });
     });
 
-    it('registers nothing unless exactly one face is in view', async () => {
+    it('does not time out before the wait budget is spent', async () => {
+        // Dijeda (karyawan sudah dipilih) supaya analisis berkala tidak ikut memakai mock.
+        const { result } = await renderEnabled(true);
+        let release: (value: unknown) => void = () => undefined;
+        mocks.analyze.mockImplementation(
+            () => new Promise((resolve) => (release = resolve)),
+        );
+
+        act(() => result.current.captureFaceInput());
+        const pending = result.current.consumeFaceInput();
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(FACE_INPUT_WAIT_MS - 200);
+            release(READING);
+        });
+
+        await expect(pending).resolves.toMatchObject({ outcome: 'captured' });
+    });
+
+    it('waits 4 seconds for the face reading', () => {
+        expect(FACE_INPUT_WAIT_MS).toBe(4000);
+    });
+
+    it('accepts the dominant face when a much smaller face is behind it', async () => {
         const { result } = await renderEnabled();
-        mocks.analyze.mockResolvedValue({ ...READING, faceCount: 2 });
+        mocks.analyze.mockResolvedValue({
+            ...READING,
+            faceCount: 3,
+            secondFaceAreaRatio: FACE_DOMINANT_MAX_SECOND_AREA_RATIO,
+        });
 
         act(() => result.current.captureFaceInput());
-        await expect(result.current.consumeFaceInput()).resolves.toBeUndefined();
+        const captured = await result.current.consumeFaceInput();
 
-        mocks.analyze.mockResolvedValue(null);
-        act(() => result.current.captureFaceInput());
-        await expect(result.current.consumeFaceInput()).resolves.toBeUndefined();
+        expect(captured.outcome).toBe('captured');
+        expect(captured.input?.embedding).toEqual(READING.embedding);
     });
 
-    it('forgets the captured face once cleared', async () => {
+    it('rejects the reading when a second face is nearly as large (multiple_faces)', async () => {
+        const { result } = await renderEnabled();
+        mocks.analyze.mockResolvedValue({
+            ...READING,
+            faceCount: 2,
+            secondFaceAreaRatio: FACE_DOMINANT_MAX_SECOND_AREA_RATIO + 0.01,
+        });
+
+        act(() => result.current.captureFaceInput());
+        const captured = await result.current.consumeFaceInput();
+
+        expect(captured.outcome).toBe('multiple_faces');
+        expect(captured.input).toBeUndefined();
+        expect(captured.durationMs).toEqual(expect.any(Number));
+    });
+
+    it('reports no_face when the engine sees nobody', async () => {
+        const { result } = await renderEnabled();
+        mocks.analyze.mockResolvedValue(null);
+
+        act(() => result.current.captureFaceInput());
+        const captured = await result.current.consumeFaceInput();
+
+        expect(captured.outcome).toBe('no_face');
+        expect(captured.input).toBeUndefined();
+    });
+
+    it('reports error when the analysis rejects, without throwing', async () => {
+        const { result } = await renderEnabled();
+        mocks.analyze.mockRejectedValue(new Error('wasm crash'));
+
+        act(() => result.current.captureFaceInput());
+
+        await expect(result.current.consumeFaceInput()).resolves.toEqual({
+            outcome: 'error',
+        });
+    });
+
+    it('reports engine_not_ready when the model has not loaded at capture time', async () => {
+        mocks.createFaceEngine.mockImplementation(() => new Promise(() => undefined));
+        const { result } = renderHook(() =>
+            useKioskFaceSuggestions({ enabled: true, isPaused: false }),
+        );
+        act(() => result.current.attachVideo(document.createElement('video')));
+
+        act(() => result.current.captureFaceInput());
+
+        await expect(result.current.consumeFaceInput()).resolves.toEqual({
+            outcome: 'engine_not_ready',
+        });
+        expect(mocks.analyze).not.toHaveBeenCalled();
+    });
+
+    it('reports no_video when the camera element is gone at capture time', async () => {
+        const { result } = await renderEnabled();
+        act(() => result.current.attachVideo(null));
+
+        act(() => result.current.captureFaceInput());
+
+        await expect(result.current.consumeFaceInput()).resolves.toEqual({
+            outcome: 'no_video',
+        });
+    });
+
+    it('reports not_requested once cleared', async () => {
         const { result } = await renderEnabled();
         act(() => result.current.captureFaceInput());
         act(() => result.current.clearFaceInput());
 
-        await expect(result.current.consumeFaceInput()).resolves.toBeUndefined();
+        await expect(result.current.consumeFaceInput()).resolves.toEqual({
+            outcome: 'not_requested',
+        });
     });
 
     it('releases the models on unmount', async () => {
         const { unmount } = await renderEnabled();
         unmount();
         await waitFor(() => expect(mocks.dispose).toHaveBeenCalled());
+    });
+});
+
+describe('faceEngineRetryDelayMs', () => {
+    it('backs off 30s, 60s, 120s and then every 5 minutes', () => {
+        expect([0, 1, 2, 3, 4, 50].map(faceEngineRetryDelayMs)).toEqual([
+            30_000, 60_000, 120_000, 300_000, 300_000, 300_000,
+        ]);
     });
 });

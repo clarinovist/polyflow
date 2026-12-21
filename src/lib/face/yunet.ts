@@ -146,6 +146,19 @@ export function detectFaces(
     return nonMaxSuppression(decodeYuNet(outputs, options));
 }
 
+const faceArea = (face: DetectedFace) => face.width * face.height;
+
+/**
+ * Luas kotak wajah terbesar kedua dibagi luas wajah terbesar; 0 bila hanya ada
+ * satu wajah. Dipakai kiosk untuk membedakan orang di depan kamera dari orang
+ * yang antre di belakang.
+ */
+export function secondFaceAreaRatio(faces: readonly DetectedFace[]): number {
+    const areas = faces.map(faceArea).sort((a, b) => b - a);
+    if (areas.length < 2 || areas[0] <= 0) return 0;
+    return areas[1] / areas[0];
+}
+
 /** Wajah terbesar (luas kotak) — dianggap orang yang sedang di depan kiosk. */
 export function pickLargestFace(
     faces: readonly DetectedFace[],

@@ -258,23 +258,20 @@ export function AttendanceKioskForm({
             // workShiftId sengaja undefined: server resolve dari
             // EmployeeShiftAssignment karyawan (attendance-service.ts), baru
             // fallback ke shift aktif pertama. Kiosk tidak boleh menebak shift.
-            const faceInput = await consumeFaceInput();
-            const result = faceInput
-                ? await kioskClockIn(
-                      selectedEmployee.code,
-                      pin,
-                      undefined,
-                      photoUrl,
-                      location ?? undefined,
-                      faceInput,
-                  )
-                : await kioskClockIn(
-                      selectedEmployee.code,
-                      pin,
-                      undefined,
-                      photoUrl,
-                      location ?? undefined,
-                  );
+            const face = await consumeFaceInput();
+            const faceDiagnostics =
+                face.outcome === 'not_requested'
+                    ? undefined
+                    : { outcome: face.outcome, durationMs: face.durationMs };
+            const result = await kioskClockIn(
+                selectedEmployee.code,
+                pin,
+                undefined,
+                photoUrl,
+                location ?? undefined,
+                face.input,
+                faceDiagnostics,
+            );
             if (result.success && result.data) {
                 const d = result.data;
                 const shiftName = d.shiftName || '';

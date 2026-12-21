@@ -206,4 +206,105 @@ describe('kioskClockIn with face evidence', () => {
             expect.any(Object),
         );
     });
+
+    describe('capture diagnostics', () => {
+        const run = (diagnostics: unknown, face: unknown = undefined) =>
+            (kioskClockIn as unknown as (...args: unknown[]) => Promise<unknown>)(
+                'EMP-001',
+                '1234',
+                undefined,
+                PHOTO,
+                undefined,
+                face,
+                diagnostics,
+            );
+        const captureLogs = () =>
+            vi
+                .mocked(logger.info)
+                .mock.calls.filter(([message]) => message === 'Kiosk face capture');
+
+        it('logs outcome and duration once after a successful clock-in, without personal data', async () => {
+            const res = await run({ outcome: 'timeout', durationMs: 1234 });
+
+            expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
+            expect(captureLogs()).toEqual([
+                [
+                    'Kiosk face capture',
+                    {
+                        outcome: 'timeout',
+                        durationMs: 1234,
+                        module: 'AttendanceActions',
+                    },
+                ],
+            ]);
+        });
+
+        it('logs after the clock-in itself, and also when a face was saved', async () => {
+            const order: string[] = [];
+            vi.mocked(AttendanceService.clockIn).mockImplementation(async () => {
+                order.push('clockIn');
+                return CLOCK_IN_RESULT as never;
+            });
+            vi.mocked(logger.info).mockImplementation(() => {
+                order.push('log');
+            });
+
+            await run({ outcome: 'captured', durationMs: 900 }, FACE);
+
+            expect(order).toEqual(['clockIn', 'log']);
+            expect(mocks.recordKioskFace).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not log when the clock-in fails', async () => {
+            vi.mocked(AttendanceService.clockIn).mockRejectedValue(
+                new Error('PIN salah'),
+            );
+
+            const res = await run({ outcome: 'captured', durationMs: 10 });
+
+            expect(res).toMatchObject({ success: false });
+            expect(captureLogs()).toHaveLength(0);
+        });
+
+        it('does not log while the feature flag is off', async () => {
+            armFlag(null);
+
+            const res = await run({ outcome: 'captured', durationMs: 10 });
+
+            expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
+            expect(captureLogs()).toHaveLength(0);
+        });
+
+        it('does not log when no diagnostics are sent', async () => {
+            await run(undefined);
+            expect(captureLogs()).toHaveLength(0);
+        });
+
+        it.each([
+            ['unknown outcome', { outcome: 'hacked', durationMs: 5 }],
+            ['non-object', 'captured'],
+            ['null', null],
+        ])('ignores invalid diagnostics (%s) without failing the clock-in', async (_label, bad) => {
+            const res = await run(bad);
+
+            expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
+            expect(captureLogs()).toHaveLength(0);
+            expect(logger.error).not.toHaveBeenCalled();
+        });
+
+        it('drops only an out-of-range duration', async () => {
+            await run({ outcome: 'no_face', durationMs: 999_999 });
+
+            expect(captureLogs()).toEqual([
+                [
+                    'Kiosk face capture',
+                    {
+                        outcome: 'no_face',
+                        durationMs: undefined,
+                        module: 'AttendanceActions',
+                    },
+                ],
+            ]);
+        });
+    });
 });

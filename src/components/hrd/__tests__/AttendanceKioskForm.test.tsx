@@ -119,7 +119,7 @@ describe('AttendanceKioskForm', () => {
         expect(args[2]).toBeUndefined();
     });
 
-    it('with the face flag off, clocks in with the original five arguments', async () => {
+    it('with the face flag off, clocks in without face input or diagnostics', async () => {
         render(
             <AttendanceKioskForm employees={EMPLOYEES} geofenceMode="off" />,
         );
@@ -128,7 +128,9 @@ describe('AttendanceKioskForm', () => {
         fireEvent.click(screen.getByRole('button', { name: /^MASUK$/i }));
 
         await waitFor(() => expect(mockKioskClockIn).toHaveBeenCalled());
-        expect(mockKioskClockIn.mock.calls[0]).toHaveLength(5);
+        const args = mockKioskClockIn.mock.calls[0];
+        expect(args[5]).toBeUndefined();
+        expect(args[6]).toBeUndefined();
         expect(screen.queryByLabelText('Saran nama dari wajah')).toBeNull();
     });
 

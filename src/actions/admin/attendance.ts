@@ -32,7 +32,10 @@ import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
 import { BusinessRuleError, isNextControlFlowError } from '@/lib/errors/errors';
 import { checkKioskRateLimit } from '@/lib/hrd/kiosk-guard';
-import type { KioskFaceInput } from '@/lib/face/face-input';
+import {
+    parseKioskFaceDiagnostics,
+    type KioskFaceInput,
+} from '@/lib/face/face-input';
 import {
     getFaceTenantKey,
     isFaceSuggestEnabled,
@@ -544,6 +547,25 @@ async function saveFaceAfterClockIn(
     }
 }
 
+/**
+ * Catat hasil pengambilan wajah kiosk (tanpa data karyawan atau embedding) agar
+ * penyebab wajah tidak tersimpan bisa dibaca dari log. Telemetri yang tidak
+ * valid diabaikan diam-diam; tidak pernah menggagalkan absen.
+ */
+function logFaceCaptureDiagnostics(
+    settings: Record<string, string | null>,
+    diagnostics: unknown,
+): void {
+    if (!isFaceSuggestEnabled(settings)) return;
+    const parsed = parseKioskFaceDiagnostics(diagnostics);
+    if (!parsed) return;
+    logger.info('Kiosk face capture', {
+        outcome: parsed.outcome,
+        durationMs: parsed.durationMs,
+        module: 'AttendanceActions',
+    });
+}
+
 export const kioskClockIn = withTenant(async function kioskClockIn(
     employeeCode: string,
     pin: string,
@@ -551,6 +573,7 @@ export const kioskClockIn = withTenant(async function kioskClockIn(
     clockInPhotoUrl: string,
     locationEvidence?: KioskLocationEvidenceInput,
     faceInput?: KioskFaceInput,
+    faceDiagnostics?: { outcome: string; durationMs?: number },
 ) {
     try {
         if (!(await checkKioskRateLimit(employeeCode))) {
@@ -588,6 +611,7 @@ export const kioskClockIn = withTenant(async function kioskClockIn(
             clockInPhotoUrl.trim(),
             faceInput,
         );
+        logFaceCaptureDiagnostics(settings, faceDiagnostics);
         revalidatePath('/kiosk/attendance');
         revalidatePath('/hrd/attendance');
         // Hasil cocok-wajah /my hanya untuk HRD; kiosk tidak menerimanya.

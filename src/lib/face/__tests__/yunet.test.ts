@@ -4,6 +4,7 @@ import {
     detectFaces,
     nonMaxSuppression,
     pickLargestFace,
+    secondFaceAreaRatio,
     type DetectedFace,
     type YuNetOutputs,
 } from '../yunet';
@@ -152,5 +153,25 @@ describe('detectFaces / pickLargestFace', () => {
         const largest = pickLargestFace([box(0, 0, 10, 0.9), box(0, 0, 30, 0.9)]);
         expect(largest?.width).toBe(30);
         expect(pickLargestFace([])).toBeNull();
+    });
+});
+
+describe('secondFaceAreaRatio', () => {
+    it('is 0 for no face or a single face', () => {
+        expect(secondFaceAreaRatio([])).toBe(0);
+        expect(secondFaceAreaRatio([box(0, 0, 30, 0.9)])).toBe(0);
+    });
+
+    it('divides the second largest area by the largest, whatever the input order', () => {
+        // sisi 30 vs 15 => luas 900 vs 225 => 0.25
+        const faces = [box(0, 0, 15, 0.9), box(0, 0, 30, 0.9), box(0, 0, 5, 0.9)];
+        expect(secondFaceAreaRatio(faces)).toBeCloseTo(0.25, 10);
+    });
+
+    it('is 1 for two equally large faces and does not reorder the input', () => {
+        const faces = [box(0, 0, 20, 0.9), box(50, 0, 20, 0.9)];
+        const copy = [...faces];
+        expect(secondFaceAreaRatio(faces)).toBe(1);
+        expect(faces).toEqual(copy);
     });
 });

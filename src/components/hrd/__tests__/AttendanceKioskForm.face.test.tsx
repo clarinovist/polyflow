@@ -93,7 +93,11 @@ describe('AttendanceKioskForm saran wajah', () => {
             sample: { latitude: -6.1, longitude: 106.1, accuracy: 12 },
         });
         mocks.uploadSelfie.mockResolvedValue({ url: '/selfie.jpg' });
-        mocks.consumeFaceInput.mockResolvedValue(FACE_INPUT);
+        mocks.consumeFaceInput.mockResolvedValue({
+            input: FACE_INPUT,
+            outcome: 'captured',
+            durationMs: 640,
+        });
         mocks.kioskClockIn.mockResolvedValue({
             success: true,
             data: {
@@ -172,7 +176,7 @@ describe('AttendanceKioskForm saran wajah', () => {
         expect(screen.queryByRole('region', { name: 'Saran nama dari wajah' })).toBeNull();
     });
 
-    it('asks the hook for a face at selfie time and sends it as the sixth argument', async () => {
+    it('asks the hook for a face at selfie time and sends it as the sixth argument, diagnostics as the seventh', async () => {
         render(
             <AttendanceKioskForm
                 employees={EMPLOYEES}
@@ -196,13 +200,14 @@ describe('AttendanceKioskForm saran wajah', () => {
 
         await waitFor(() => expect(mocks.kioskClockIn).toHaveBeenCalled());
         const args = mocks.kioskClockIn.mock.calls[0];
-        expect(args).toHaveLength(6);
+        expect(args).toHaveLength(7);
         expect(args[0]).toBe('EMP-002');
         expect(args[5]).toEqual(FACE_INPUT);
+        expect(args[6]).toEqual({ outcome: 'captured', durationMs: 640 });
     });
 
-    it('clocks in without a sixth argument when no face was captured', async () => {
-        mocks.consumeFaceInput.mockResolvedValue(undefined);
+    it('clocks in without face input but still reports why none was captured', async () => {
+        mocks.consumeFaceInput.mockResolvedValue({ outcome: 'timeout' });
         render(
             <AttendanceKioskForm
                 employees={EMPLOYEES}
@@ -223,7 +228,36 @@ describe('AttendanceKioskForm saran wajah', () => {
         fireEvent.click(screen.getByRole('button', { name: /^MASUK$/i }));
 
         await waitFor(() => expect(mocks.kioskClockIn).toHaveBeenCalled());
-        expect(mocks.kioskClockIn.mock.calls[0]).toHaveLength(5);
+        const args = mocks.kioskClockIn.mock.calls[0];
+        expect(args[5]).toBeUndefined();
+        expect(args[6]).toEqual({ outcome: 'timeout', durationMs: undefined });
+    });
+
+    it('sends no diagnostics when face capture was never requested', async () => {
+        mocks.consumeFaceInput.mockResolvedValue({ outcome: 'not_requested' });
+        render(
+            <AttendanceKioskForm
+                employees={EMPLOYEES}
+                geofenceMode="off"
+                faceSuggestEnabled
+            />,
+        );
+        fireEvent.click(screen.getByTestId('pick-employee'));
+        fireEvent.change(await screen.findByPlaceholderText('••••'), {
+            target: { value: '1234' },
+        });
+        fireEvent.click(screen.getByTestId('capture-selfie'));
+        await waitFor(() =>
+            expect(
+                screen.getByRole('button', { name: /^MASUK$/i }).hasAttribute('disabled'),
+            ).toBe(false),
+        );
+        fireEvent.click(screen.getByRole('button', { name: /^MASUK$/i }));
+
+        await waitFor(() => expect(mocks.kioskClockIn).toHaveBeenCalled());
+        const args = mocks.kioskClockIn.mock.calls[0];
+        expect(args[5]).toBeUndefined();
+        expect(args[6]).toBeUndefined();
     });
 
     it('drops the captured face after a successful clock-in', async () => {
