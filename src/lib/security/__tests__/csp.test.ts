@@ -23,11 +23,27 @@ describe('buildContentSecurityPolicy', () => {
         },
     );
 
+    it('allows WASM compilation on the exact HRD face reference page only', () => {
+        const csp = buildContentSecurityPolicy('/hrd/attendance/face-reference');
+
+        expect(csp).toContain(
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';",
+        );
+        expect(csp).not.toContain("'unsafe-eval'");
+        expect(csp.replace(" 'wasm-unsafe-eval'", '')).toBe(BASELINE);
+    });
+
     it.each([
         '/',
         '/login',
         '/dashboard',
         '/hrd/attendance',
+        '/hrd',
+        '/hrd/attendance/face-reference/x',
+        '/hrd/attendance/face-reference/',
+        '/hrd/attendance/face-referencex',
+        '/hrd/attendance/face',
+        '/dashboard/settings',
         '/api/health',
         '/kiosks',
         '/kiosk-admin',

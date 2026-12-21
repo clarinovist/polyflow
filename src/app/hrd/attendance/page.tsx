@@ -7,7 +7,7 @@ import {
 import { getWorkShifts } from '@/actions/admin/work-shifts';
 import { AttendanceRecap } from '@/components/hrd/AttendanceRecap';
 import { parseStatusFilter } from '@/components/hrd/attendance/attendance-recap-helpers';
-import { Settings } from 'lucide-react';
+import { ScanFace, Settings } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
 import { getMyPermissions } from '@/actions/admin/permissions';
 import { isPathAllowedByResources } from '@/lib/auth/access-policy';
@@ -74,18 +74,36 @@ export default async function AttendancePage({
                 title="Rekap Kehadiran"
                 description="Ringkasan kehadiran karyawan"
                 actions={
-                    canOpenSettings ? (
-                        <Button
-                            asChild
-                            variant="outline"
-                            size="sm"
-                            className="gap-2"
-                        >
-                            <Link href="/dashboard/settings?tab=attendance">
-                                <Settings className="h-4 w-4" />
-                                Pengaturan Absensi
-                            </Link>
-                        </Button>
+                    canOpenSettings || canBulkClose ? (
+                        <div className="flex flex-wrap gap-2">
+                            {canBulkClose ? (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-2"
+                                >
+                                    {/* <a>, bukan <Link>: CSP model wajah dipasang pada respons dokumen, jadi halaman tujuan harus dimuat penuh. */}
+                                    <a href="/hrd/attendance/face-reference">
+                                        <ScanFace className="h-4 w-4" />
+                                        Data Wajah
+                                    </a>
+                                </Button>
+                            ) : null}
+                            {canOpenSettings ? (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="gap-2"
+                                >
+                                    <Link href="/dashboard/settings?tab=attendance">
+                                        <Settings className="h-4 w-4" />
+                                        Pengaturan Absensi
+                                    </Link>
+                                </Button>
+                            ) : null}
+                        </div>
                     ) : undefined
                 }
             />

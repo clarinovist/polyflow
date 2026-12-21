@@ -43,12 +43,31 @@ export interface FaceReading {
     faceCount: number;
 }
 
+/** Gambar diam yang bisa dianalisis (selfie lama yang sudah dimuat). */
+export type FaceImageSource =
+    | HTMLImageElement
+    | ImageBitmap
+    | HTMLCanvasElement;
+
+export interface AnalyzeImageOptions {
+    /** Balik horizontal dulu (selfie tersimpan dicerminkan; frame live tidak). */
+    mirror?: boolean;
+}
+
 export interface FaceEngine {
     /**
      * Ambil snapshot frame video SEKARANG (sinkron), lalu analisis berurutan.
      * null bila video belum punya frame atau tidak ada wajah.
      */
     analyze(video: HTMLVideoElement): Promise<FaceReading | null>;
+    /**
+     * Analisis gambar diam dengan pipeline yang sama (deteksi, align, SFace) dan
+     * antrean yang sama. null bila gambar kosong atau tidak ada wajah.
+     */
+    analyzeImage(
+        image: FaceImageSource,
+        options?: AnalyzeImageOptions,
+    ): Promise<FaceReading | null>;
     dispose(): Promise<void>;
 }
 
@@ -88,6 +107,29 @@ function snapshotFrame(video: HTMLVideoElement): HTMLCanvasElement | null {
     const { canvas, context } = createCanvas({ width, height });
     // Frame mentah (tidak dicerminkan): CSS scale-x hanya mengubah tampilan.
     context.drawImage(video, 0, 0, width, height);
+    return canvas;
+}
+
+function imageSize(image: FaceImageSource) {
+    if ('naturalWidth' in image) {
+        return { width: image.naturalWidth, height: image.naturalHeight };
+    }
+    return { width: image.width, height: image.height };
+}
+
+/** Salin gambar diam ke canvas ukuran aslinya; null bila gambar kosong. */
+export function snapshotImage(
+    image: FaceImageSource,
+    options: AnalyzeImageOptions = {},
+): HTMLCanvasElement | null {
+    const { width, height } = imageSize(image);
+    if (!width || !height) return null;
+    const { canvas, context } = createCanvas({ width, height });
+    if (options.mirror) {
+        context.translate(width, 0);
+        context.scale(-1, 1);
+    }
+    context.drawImage(image, 0, 0, width, height);
     return canvas;
 }
 
@@ -241,13 +283,21 @@ export async function createFaceEngine(
 
     // Satu inferensi pada satu waktu; panggilan berikutnya antre.
     let queue: Promise<unknown> = Promise.resolve();
+    const enqueue = (frame: HTMLCanvasElement) => {
+        const run = queue.then(() => analyzeFrame(sessions, frame));
+        queue = run.catch(() => undefined);
+        return run;
+    };
     return {
         analyze(video) {
             const frame = snapshotFrame(video);
             if (!frame) return Promise.resolve(null);
-            const run = queue.then(() => analyzeFrame(sessions, frame));
-            queue = run.catch(() => undefined);
-            return run;
+            return enqueue(frame);
+        },
+        analyzeImage(image, options) {
+            const frame = snapshotImage(image, options);
+            if (!frame) return Promise.resolve(null);
+            return enqueue(frame);
         },
         async dispose() {
             await Promise.all([

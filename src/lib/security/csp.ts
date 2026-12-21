@@ -3,11 +3,14 @@
  *
  * Kiosk (/kiosk) dan portal karyawan (/my) menjalankan model wajah lewat
  * onnxruntime-web (WebAssembly) di browser, sehingga butuh 'wasm-unsafe-eval'
- * (izin KOMPILASI WASM, bukan eval JavaScript). Halaman lain tidak berubah.
+ * (izin KOMPILASI WASM, bukan eval JavaScript). Halaman "bangun data wajah"
+ * HRD juga, tetapi hanya path TEPAT itu (tanpa subpath). Halaman lain tidak berubah.
  */
 const WASM_PATH_PREFIXES = ['/kiosk', '/my'] as const;
+const WASM_EXACT_PATHS = ['/hrd/attendance/face-reference'] as const;
 
 function needsWasm(pathname: string): boolean {
+    if ((WASM_EXACT_PATHS as readonly string[]).includes(pathname)) return true;
     return WASM_PATH_PREFIXES.some(
         (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );

@@ -33,6 +33,24 @@ export const FACE_MAX_SUGGESTIONS = 3;
 export const FACE_MAX_EMBEDDINGS_PER_EMPLOYEE = 10;
 
 /**
+ * Bangun referensi dari selfie lama (HRD). Selfie yang diunggah dicerminkan
+ * (LiveSelfieCapture), sedangkan embedding live dihitung dari frame mentah,
+ * jadi selfie lama dibalik lagi sebelum dianalisis.
+ */
+export const STORED_SELFIE_IS_MIRRORED = true;
+/** Foto per karyawan yang dijadikan kandidat (terbaru dulu). */
+export const FACE_BACKFILL_MAX_PHOTOS_PER_EMPLOYEE =
+    FACE_MAX_EMBEDDINGS_PER_EMPLOYEE;
+/** Total foto per sekali jalan; sisanya diambil pada jalan berikutnya. */
+export const FACE_BACKFILL_MAX_TOTAL_PHOTOS = 1000;
+/** Item maksimum per permintaan simpan (satu karyawan tidak dipecah antar batch). */
+export const FACE_BACKFILL_MAX_BATCH_ITEMS = 50;
+/** Baris absen terbaru yang dipindai untuk mencari kandidat. */
+export const FACE_BACKFILL_SCAN_LIMIT = 8000;
+/** Kurang dari ini (referensi lama + baru), saringan konsistensi tidak berlaku. */
+export const FACE_BACKFILL_MIN_SET_FOR_CONSISTENCY = 3;
+
+/**
  * Batas permintaan saran per IP. Beberapa tablet bisa berbagi satu IP (NAT
  * pabrik), masing-masing memanggil sekitar 1x/detik saat ada wajah.
  */
