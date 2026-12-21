@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { AssetStatus } from '@prisma/client';
+import { MAX_ASSET_QUANTITY } from '@/lib/finance/fixed-asset-form';
+
+const ASSET_QUANTITY_MESSAGE = `Jumlah unit harus bilangan bulat 1 sampai ${MAX_ASSET_QUANTITY}`;
 
 export const assetSchema = z.object({
     name: z.string().min(3, 'Nama aset minimal 3 karakter'),
@@ -33,6 +36,18 @@ export const assetSchema = z.object({
 });
 
 export type AssetFormValues = z.infer<typeof assetSchema>;
+
+// Create only: how many identical asset cards to open (one per physical unit).
+export const createAssetSchema = assetSchema.extend({
+    quantity: z.coerce
+        .number()
+        .int(ASSET_QUANTITY_MESSAGE)
+        .min(1, ASSET_QUANTITY_MESSAGE)
+        .max(MAX_ASSET_QUANTITY, ASSET_QUANTITY_MESSAGE)
+        .default(1),
+});
+
+export type CreateAssetValues = AssetFormValues & { quantity?: number };
 
 export const budgetSchema = z.object({
     accountId: z.string().min(1, 'Account is required'),

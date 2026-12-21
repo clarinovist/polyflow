@@ -25,13 +25,24 @@ vi.mock('@/actions/finance/asset-actions', () => ({
 }));
 
 // The form has its own tests; keep it out of the list tests.
+const formProps: { suggestedAssetCode?: string } = {};
 vi.mock('../AssetForm', () => ({
-    AssetForm: () => null,
+    AssetForm: (props: { existingAsset?: unknown; suggestedAssetCode?: string }) => {
+        if (!props.existingAsset) {
+            formProps.suggestedAssetCode = props.suggestedAssetCode;
+        }
+        return null;
+    },
 }));
 
 import { AssetListClient } from '../AssetListClient';
 
-function makeAsset(id: string, assetCode: string, name: string) {
+function makeAsset(
+    id: string,
+    assetCode: string,
+    name: string,
+    locationName: string | null = null,
+) {
     return {
         id,
         assetCode,
@@ -54,6 +65,7 @@ function makeAsset(id: string, assetCode: string, name: string) {
         purchaseOrderId: null,
         goodsReceiptId: null,
         purchaseOrderItemId: null,
+        locationName,
         assetAccount: {},
         accumDepreciationAccount: {},
         depreciationExpenseAccount: {},
@@ -131,5 +143,37 @@ describe('AssetListClient', () => {
             ),
         );
         expect(screen.queryByText('FA-0001')).toBeNull();
+    });
+
+    it('shows the location column with the location name or a dash', () => {
+        // Arrange
+        const assets = [
+            makeAsset('fa-1', 'FA-0001', 'Mesin Extruder', 'Gudang Utama'),
+            makeAsset('fa-2', 'FA-0002', 'Kursi Kantor'),
+        ];
+
+        // Act
+        render(<AssetListClient initialAssets={assets} accounts={[]} />);
+
+        // Assert
+        expect(screen.getByText('Lokasi')).toBeTruthy();
+        const withLocation = screen.getByText('FA-0001').closest('tr');
+        expect(withLocation?.textContent).toContain('Gudang Utama');
+        const withoutLocation = screen.getByText('FA-0002').closest('tr');
+        expect(withoutLocation?.textContent).not.toContain('Gudang');
+    });
+
+    it('suggests the next asset code from the existing codes', () => {
+        // Arrange
+        const assets = [
+            makeAsset('fa-1', 'FA-0001', 'Mesin Extruder'),
+            makeAsset('fa-2', 'FA-0089', 'Kursi Kantor'),
+        ];
+
+        // Act
+        render(<AssetListClient initialAssets={assets} accounts={[]} />);
+
+        // Assert
+        expect(formProps.suggestedAssetCode).toBe('FA-0090');
     });
 });

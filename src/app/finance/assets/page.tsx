@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { getAssets } from '@/actions/finance/asset-actions';
 import { getAccounts } from '@/actions/finance/account-actions';
+import { getLocations } from '@/actions/inventory/locations';
 import { AssetListClient } from '@/components/finance/assets/AssetListClient';
 
 type InitialAssets = ComponentProps<typeof AssetListClient>['initialAssets'];
@@ -8,6 +9,7 @@ type InitialAssets = ComponentProps<typeof AssetListClient>['initialAssets'];
 export default async function AssetsPage() {
     const assetsRes = await getAssets();
     const accountsRes = await getAccounts();
+    const locationsRes = await getLocations();
 
     const assets = (
         assetsRes.success && assetsRes.data ? assetsRes.data : []
@@ -15,5 +17,16 @@ export default async function AssetsPage() {
     const accounts =
         accountsRes.success && accountsRes.data ? accountsRes.data : [];
 
-    return <AssetListClient initialAssets={assets} accounts={accounts} />;
+    // Locations are optional context; the form still works without them.
+    const locations = (
+        locationsRes.success && locationsRes.data ? locationsRes.data : []
+    ).map(({ id, name }) => ({ id, name }));
+
+    return (
+        <AssetListClient
+            initialAssets={assets}
+            accounts={accounts}
+            locations={locations}
+        />
+    );
 }

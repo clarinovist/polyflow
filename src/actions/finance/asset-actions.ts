@@ -2,7 +2,12 @@
 
 import { withTenant } from '@/lib/core/tenant';
 import { prisma as db } from '@/lib/core/prisma';
-import { AssetFormValues, assetSchema } from '@/lib/schemas/finance';
+import {
+    AssetFormValues,
+    CreateAssetValues,
+    createAssetSchema,
+} from '@/lib/schemas/finance';
+import { expandAssetCodes } from '@/lib/finance/fixed-asset-form';
 import { revalidatePath } from 'next/cache';
 import { logger } from '@/lib/config/logger';
 import { Prisma } from '@prisma/client';
@@ -103,25 +108,42 @@ export const getAssets = withTenant(async function getAssets() {
     });
 });
 
+/** Form sends an empty string for "Tanpa lokasi"; the column wants no value. */
+function emptyToUndefined(value: string | undefined): string | undefined {
+    return value ? value : undefined;
+}
+
 export const createAsset = withTenant(async function createAsset(
-    data: AssetFormValues,
+    data: CreateAssetValues,
 ) {
     return safeAction(async () => {
         await requireFinanceMutation();
         try {
-            const result = assetSchema.safeParse(data);
+            const result = createAssetSchema.safeParse(data);
             if (!result.success) {
                 throw new ValidationError(result.error.issues[0].message);
             }
 
-            await db.fixedAsset.create({
-                data: {
-                    ...result.data,
-                    status: 'ACTIVE',
-                },
+            const { quantity, locationId, ...assetData } = result.data;
+            // Codes are derived here, never taken from the client.
+            const codes = expandAssetCodes(assetData.assetCode, quantity);
+
+            // One transaction: either every unit gets its card or none does.
+            await db.$transaction(async (tx) => {
+                for (const assetCode of codes) {
+                    await tx.fixedAsset.create({
+                        data: {
+                            ...assetData,
+                            assetCode,
+                            locationId: emptyToUndefined(locationId),
+                            status: 'ACTIVE',
+                        },
+                    });
+                }
             });
 
             revalidatePath('/finance/assets');
+            return { count: codes.length };
         } catch (error) {
             if (error instanceof ValidationError) throw error;
 
@@ -144,10 +166,16 @@ export const updateAsset = withTenant(async function updateAsset(
     return safeAction(async () => {
         await requireFinanceMutation();
         try {
+            // '' means "Tanpa lokasi" -> clear the link; undefined leaves it alone.
+            const locationPatch =
+                data.locationId === undefined
+                    ? {}
+                    : { locationId: emptyToUndefined(data.locationId) ?? null };
             await db.fixedAsset.update({
                 where: { id },
                 data: {
                     ...data,
+                    ...locationPatch,
                     updatedAt: new Date(),
                 },
             });

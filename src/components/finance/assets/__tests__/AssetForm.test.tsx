@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+    render,
+    screen,
+    fireEvent,
+    waitFor,
+    within,
+} from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 
@@ -24,29 +30,86 @@ vi.mock('@/actions/finance/asset-actions', () => ({
     updateAsset: (...args: unknown[]) => mockUpdateAsset(...args),
 }));
 
-// Radix Select does not open in jsdom; each select picks one account.
-vi.mock('@/components/ui/select', () => ({
-    Select: ({ onValueChange, children }: any) => (
-        <div>
-            <button
-                type="button"
-                data-testid="account-pick"
-                onClick={() => onValueChange('acc-1')}
-            >
-                Pilih akun
-            </button>
-            {children}
-        </div>
-    ),
-    SelectTrigger: ({ children }: any) => <div>{children}</div>,
-    SelectValue: () => <span />,
-    SelectContent: ({ children }: any) => <div>{children}</div>,
-    SelectItem: ({ children }: any) => <div>{children}</div>,
-}));
+// Radix Select does not open in jsdom: render its items inline and let a
+// click on an item call onValueChange, like picking it would.
+vi.mock('@/components/ui/select', async () => {
+    const react = await import('react');
+    const PickContext = react.createContext<(value: string) => void>(
+        () => {},
+    );
+    return {
+        Select: ({ onValueChange, value, children }: any) => (
+            <PickContext.Provider value={onValueChange}>
+                <div data-testid="select" data-value={value}>
+                    {children}
+                </div>
+            </PickContext.Provider>
+        ),
+        SelectTrigger: ({ children }: any) => <div>{children}</div>,
+        SelectValue: () => <span />,
+        SelectContent: ({ children }: any) => <div>{children}</div>,
+        SelectItem: ({ value, children }: any) => {
+            const pick = react.useContext(PickContext);
+            return (
+                <button
+                    type="button"
+                    data-testid={`option-${value}`}
+                    onClick={() => pick(value)}
+                >
+                    {children}
+                </button>
+            );
+        },
+    };
+});
 
 import { AssetForm } from '../AssetForm';
 
-const ACCOUNTS = [{ id: 'acc-1', code: '1-213b', name: 'Mesin' }] as any[];
+function account(id: string, name: string, extra: object = {}) {
+    return {
+        id,
+        code: id,
+        name,
+        type: 'ASSET',
+        category: 'FIXED_ASSET',
+        isActive: true,
+        parentId: null,
+        ...extra,
+    };
+}
+
+const ACCOUNTS = [
+    account('kas', 'Kas', { category: 'CURRENT_ASSET' }),
+    account('aset-mesin', 'Mesin Rafia'),
+    account('aset-truk', 'Truk'),
+    account('akum-mesin', 'Akum. Penyusutan Mesin Rafia'),
+    account('akum-truk', 'Akum. Penyusutan Truk'),
+    account('biaya-mesin', 'Biaya Penyusutan Mesin Rafia', {
+        type: 'EXPENSE',
+        category: 'COGS',
+    }),
+    account('biaya-truk', 'Biaya Penyusutan Truk', {
+        type: 'EXPENSE',
+        category: 'OPERATING_EXPENSE',
+    }),
+    account('biaya-kirim', 'Biaya Kirim', {
+        type: 'EXPENSE',
+        category: 'OPERATING_EXPENSE',
+    }),
+] as any[];
+
+const LOCATIONS = [
+    { id: 'loc-1', name: 'Gudang Utama' },
+    { id: 'loc-2', name: 'Kantor' },
+];
+
+// Select order in the dialog: Lokasi, Akun Aset, Biaya Penyusutan, Akumulasi.
+const [LOCATION_SELECT, ASSET_SELECT, EXPENSE_SELECT, ACCUMULATED_SELECT] = [
+    0, 1, 2, 3,
+];
+const selectAt = (index: number) => screen.getAllByTestId('select')[index];
+const optionIn = (index: number, value: string) =>
+    within(selectAt(index)).getByTestId(`option-${value}`);
 
 const EXISTING_ASSET = {
     id: 'fa-1',
@@ -59,13 +122,22 @@ const EXISTING_ASSET = {
     usefulLifeMonths: 60,
     depreciationMethod: 'STRAIGHT_LINE',
     status: 'ACTIVE',
-    assetAccountId: 'acc-1',
-    depreciationAccountId: 'acc-1',
-    accumulatedDepreciationAccountId: 'acc-1',
+    assetAccountId: 'aset-mesin',
+    depreciationAccountId: 'biaya-mesin',
+    accumulatedDepreciationAccountId: 'akum-mesin',
+    locationId: 'loc-2',
 } as any;
 
-function fillNewAssetForm() {
+function AccountsOnlyForm() {
+    return <AssetForm accounts={ACCOUNTS} locations={LOCATIONS} />;
+}
+
+function openNewAssetDialog() {
     fireEvent.click(screen.getByRole('button', { name: /Tambah Aset/ }));
+}
+
+function fillNewAssetForm() {
+    openNewAssetDialog();
     fireEvent.change(screen.getByLabelText('Kode Aset'), {
         target: { value: 'FA-0090' },
     });
@@ -75,9 +147,7 @@ function fillNewAssetForm() {
     fireEvent.change(screen.getByLabelText('Kategori'), {
         target: { value: 'Mesin' },
     });
-    for (const pick of screen.getAllByTestId('account-pick')) {
-        fireEvent.click(pick);
-    }
+    fireEvent.click(optionIn(ASSET_SELECT, 'aset-mesin'));
 }
 
 describe('AssetForm', () => {
@@ -92,7 +162,7 @@ describe('AssetForm', () => {
             error: 'Data dengan kode aset yang sama sudah ada. Gunakan nilai lain.',
             code: 'CONFLICT',
         });
-        render(<AssetForm accounts={ACCOUNTS} />);
+        render(<AssetForm accounts={ACCOUNTS} locations={LOCATIONS} />);
         fillNewAssetForm();
 
         // Act
@@ -127,9 +197,9 @@ describe('AssetForm', () => {
         expect(mockCreateAsset).toHaveBeenCalledWith(
             expect.objectContaining({
                 assetCode: 'FA-0090',
-                assetAccountId: 'acc-1',
-                depreciationAccountId: 'acc-1',
-                accumulatedDepreciationAccountId: 'acc-1',
+                assetAccountId: 'aset-mesin',
+                depreciationAccountId: 'biaya-mesin',
+                accumulatedDepreciationAccountId: 'akum-mesin',
             }),
         );
         expect(mockToastError).not.toHaveBeenCalled();
@@ -163,5 +233,207 @@ describe('AssetForm', () => {
             expect.objectContaining({ assetCode: 'FA-0001' }),
         );
         expect(mockToastSuccess).not.toHaveBeenCalled();
+    });
+
+    it('fills the suggested code and offers the unit count only when creating', () => {
+        // Arrange
+        render(
+            <AssetForm
+                accounts={ACCOUNTS}
+                locations={LOCATIONS}
+                suggestedAssetCode="FA-0090"
+            />,
+        );
+
+        // Act
+        openNewAssetDialog();
+
+        // Assert
+        expect(
+            (screen.getByLabelText('Kode Aset') as HTMLInputElement).value,
+        ).toBe('FA-0090');
+        expect(screen.getByLabelText('Jumlah Unit')).toBeTruthy();
+        expect(screen.getByText('Nilai Perolehan per unit')).toBeTruthy();
+    });
+
+    it('hides the unit count when editing', () => {
+        // Arrange
+        render(
+            <AssetForm
+                accounts={ACCOUNTS}
+                locations={LOCATIONS}
+                existingAsset={EXISTING_ASSET}
+            />,
+        );
+
+        // Act
+        fireEvent.click(screen.getByRole('button', { name: 'Ubah' }));
+
+        // Assert
+        expect(screen.queryByLabelText('Jumlah Unit')).toBeNull();
+        expect(screen.getByText('Nilai Perolehan')).toBeTruthy();
+    });
+
+    it('previews the code range and total value for several units', () => {
+        // Arrange
+        render(
+            <AssetForm
+                accounts={ACCOUNTS}
+                locations={LOCATIONS}
+                suggestedAssetCode="FA-0090"
+            />,
+        );
+        openNewAssetDialog();
+
+        // Act
+        fireEvent.change(screen.getByLabelText('Nilai Perolehan per unit'), {
+            target: { value: '2000000' },
+        });
+        fireEvent.change(screen.getByLabelText('Jumlah Unit'), {
+            target: { value: '3' },
+        });
+
+        // Assert
+        const preview = screen.getByText(/Akan dibuat 3 aset/);
+        expect(preview.textContent).toContain('FA-0090 s/d FA-0092');
+        expect(preview.textContent).toContain('6.000.000');
+    });
+
+    it('sends the unit count and reports how many assets were created', async () => {
+        // Arrange
+        mockCreateAsset.mockResolvedValue({
+            success: true,
+            data: { count: 3 },
+        });
+        render(<AssetForm accounts={ACCOUNTS} locations={LOCATIONS} />);
+        fillNewAssetForm();
+        fireEvent.change(screen.getByLabelText('Jumlah Unit'), {
+            target: { value: '3' },
+        });
+
+        // Act
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+
+        // Assert
+        await waitFor(() =>
+            expect(mockToastSuccess).toHaveBeenCalledWith(
+                '3 aset berhasil dibuat.',
+            ),
+        );
+        expect(mockCreateAsset).toHaveBeenCalledWith(
+            expect.objectContaining({ assetCode: 'FA-0090', quantity: 3 }),
+        );
+    });
+
+    it('lists only fitting accounts in each account select', () => {
+        // Arrange
+        render(<AccountsOnlyForm />);
+        openNewAssetDialog();
+
+        // Assert
+        const asset = within(selectAt(ASSET_SELECT));
+        expect(asset.queryByTestId('option-aset-mesin')).toBeTruthy();
+        expect(asset.queryByTestId('option-akum-mesin')).toBeNull();
+        expect(asset.queryByTestId('option-kas')).toBeNull();
+        const expense = within(selectAt(EXPENSE_SELECT));
+        expect(expense.queryByTestId('option-biaya-mesin')).toBeTruthy();
+        expect(expense.queryByTestId('option-biaya-kirim')).toBeNull();
+        const accumulated = within(selectAt(ACCUMULATED_SELECT));
+        expect(accumulated.queryByTestId('option-akum-truk')).toBeTruthy();
+        expect(accumulated.queryByTestId('option-biaya-truk')).toBeNull();
+    });
+
+    it('fills the paired accounts when the asset account has single matches', () => {
+        // Arrange
+        render(<AccountsOnlyForm />);
+        openNewAssetDialog();
+
+        // Act
+        fireEvent.click(optionIn(ASSET_SELECT, 'aset-truk'));
+
+        // Assert
+        expect(selectAt(ASSET_SELECT).getAttribute('data-value')).toBe(
+            'aset-truk',
+        );
+        expect(selectAt(EXPENSE_SELECT).getAttribute('data-value')).toBe(
+            'biaya-truk',
+        );
+        expect(selectAt(ACCUMULATED_SELECT).getAttribute('data-value')).toBe(
+            'akum-truk',
+        );
+    });
+
+    it('does not overwrite a paired account the user already chose', () => {
+        // Arrange
+        render(<AccountsOnlyForm />);
+        openNewAssetDialog();
+        fireEvent.click(optionIn(EXPENSE_SELECT, 'biaya-mesin'));
+
+        // Act
+        fireEvent.click(optionIn(ASSET_SELECT, 'aset-truk'));
+
+        // Assert
+        expect(selectAt(EXPENSE_SELECT).getAttribute('data-value')).toBe(
+            'biaya-mesin',
+        );
+        expect(selectAt(ACCUMULATED_SELECT).getAttribute('data-value')).toBe(
+            'akum-truk',
+        );
+    });
+
+    it('shows the saved location of an existing asset and saves a changed one', async () => {
+        // Arrange
+        mockUpdateAsset.mockResolvedValue({ success: true, data: undefined });
+        render(
+            <AssetForm
+                accounts={ACCOUNTS}
+                locations={LOCATIONS}
+                existingAsset={EXISTING_ASSET}
+            />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Ubah' }));
+        expect(selectAt(LOCATION_SELECT).getAttribute('data-value')).toBe(
+            'loc-2',
+        );
+
+        // Act
+        fireEvent.click(optionIn(LOCATION_SELECT, 'loc-1'));
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+
+        // Assert
+        await waitFor(() =>
+            expect(mockUpdateAsset).toHaveBeenCalledWith(
+                'fa-1',
+                expect.objectContaining({ locationId: 'loc-1' }),
+            ),
+        );
+        expect(mockUpdateAsset.mock.calls[0][1]).not.toHaveProperty(
+            'quantity',
+        );
+    });
+
+    it('sends an empty location when "Tanpa lokasi" is chosen', async () => {
+        // Arrange
+        mockUpdateAsset.mockResolvedValue({ success: true, data: undefined });
+        render(
+            <AssetForm
+                accounts={ACCOUNTS}
+                locations={LOCATIONS}
+                existingAsset={EXISTING_ASSET}
+            />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Ubah' }));
+
+        // Act
+        fireEvent.click(optionIn(LOCATION_SELECT, '__none__'));
+        fireEvent.click(screen.getByRole('button', { name: 'Simpan' }));
+
+        // Assert
+        await waitFor(() =>
+            expect(mockUpdateAsset).toHaveBeenCalledWith(
+                'fa-1',
+                expect.objectContaining({ locationId: '' }),
+            ),
+        );
     });
 });

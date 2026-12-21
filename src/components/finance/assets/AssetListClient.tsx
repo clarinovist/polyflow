@@ -24,7 +24,8 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { deleteAsset, runDepreciation } from '@/actions/finance/asset-actions';
 import { toast } from 'sonner';
-import { AssetForm } from './AssetForm';
+import { AssetForm, type LocationOption } from './AssetForm';
+import { suggestNextAssetCode } from '@/lib/finance/fixed-asset-form';
 import {
     Card,
     CardContent,
@@ -72,11 +73,13 @@ type AssetWithAccounts = Omit<FixedAsset, 'purchaseValue' | 'scrapValue'> & {
 interface AssetListClientProps {
     initialAssets: AssetWithAccounts[];
     accounts: Account[];
+    locations?: LocationOption[];
 }
 
 export function AssetListClient({
     initialAssets,
     accounts,
+    locations = [],
 }: AssetListClientProps) {
     const [data, setData] = useState(initialAssets);
     // revalidatePath in the asset actions sends fresh server data after a
@@ -97,6 +100,11 @@ export function AssetListClient({
                 item.assetCode.toLowerCase().includes(search.toLowerCase()),
         );
     }, [data, search]);
+
+    const suggestedAssetCode = useMemo(
+        () => suggestNextAssetCode(data.map((a) => a.assetCode)),
+        [data],
+    );
 
     // Summary calculations
     const summary = useMemo(() => {
@@ -208,6 +216,15 @@ export function AssetListClient({
             header: 'Umur (bln)',
         },
         {
+            id: 'location',
+            header: 'Lokasi',
+            accessorFn: (row) => row.locationName ?? '',
+            cell: ({ row }) =>
+                row.original.locationName ?? (
+                    <span className="text-muted-foreground">—</span>
+                ),
+        },
+        {
             accessorKey: 'status',
             header: 'Status',
             cell: ({ row }) => (
@@ -247,7 +264,11 @@ export function AssetListClient({
                 const asset = row.original;
                 return (
                     <div className="flex gap-2 justify-end">
-                        <AssetForm existingAsset={asset} accounts={accounts} />
+                        <AssetForm
+                            existingAsset={asset}
+                            accounts={accounts}
+                            locations={locations}
+                        />
                         <AlertDialog>
                             <AlertDialogTrigger asChild>
                                 <Button variant="ghost" size="icon">
@@ -302,7 +323,11 @@ export function AssetListClient({
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <AssetForm accounts={accounts} />
+                    <AssetForm
+                        accounts={accounts}
+                        locations={locations}
+                        suggestedAssetCode={suggestedAssetCode}
+                    />
                     <Button
                         onClick={handleRunDepreciation}
                         disabled={runningDepr}
