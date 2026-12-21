@@ -317,6 +317,57 @@ describe('buildEmployeeReferences', () => {
     });
 });
 
+describe('buildEmployeeReferences with a queue behind the kiosk', () => {
+    const queued = (embedding: number[], ratio: number): FaceReading => ({
+        embedding,
+        quality: 0.95,
+        faceCount: 2,
+        secondFaceAreaRatio: ratio,
+    });
+
+    it('accepts a dominant face on the new kiosk selfie but not on old selfies', async () => {
+        // Arrange
+        seedRecords([
+            scanned('e1', 'Budi', photo('e1', 'old')),
+            scanned('e1', 'Budi', photo('e1', 'new')),
+        ]);
+        const deps = depsFor({
+            [photo('e1', 'old')]: queued(axis(0), 0.1),
+            [photo('e1', 'new')]: queued(axis(0), 0.1),
+        });
+
+        // Act
+        const report = await buildEmployeeReferences(deps, {
+            ...ctx,
+            employeeId: 'e1',
+            includePhotoUrl: photo('e1', 'new'),
+        });
+
+        // Assert
+        const { data } = db.employeeFaceEmbedding.createMany.mock.calls[0][0];
+        expect(data.map((row: { sourcePhotoUrl: string }) => row.sourcePhotoUrl)).toEqual([
+            photo('e1', 'new'),
+        ]);
+        expect(report.noFace).toBe(1);
+    });
+
+    it('rejects two faces of similar size on the new kiosk selfie', async () => {
+        // Arrange
+        const deps = depsFor({ [photo('e1', 'new')]: queued(axis(0), 0.6) });
+
+        // Act
+        const report = await buildEmployeeReferences(deps, {
+            ...ctx,
+            employeeId: 'e1',
+            includePhotoUrl: photo('e1', 'new'),
+        });
+
+        // Assert
+        expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
+        expect(report.noFace).toBe(1);
+    });
+});
+
 describe('buildEmployeeReferences when references are established', () => {
     it('analyzes only the included photo and does not rescan old selfies', async () => {
         // Arrange

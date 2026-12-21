@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { suggestKioskFaces } from '@/actions/admin/kiosk-face';
-import { FACE_DOMINANT_MAX_SECOND_AREA_RATIO } from '@/lib/face/constants';
+import { isDominantFace } from '@/lib/face/dominance';
 import type { FaceCaptureOutcome, KioskFaceInput } from '@/lib/face/face-input';
 import type { FaceSuggestion } from '@/lib/face/matcher';
 import type { FaceEngine, FaceReading } from '@/lib/face/browser/face-engine';
@@ -63,18 +63,6 @@ export interface KioskFaceSuggestionsApi {
 interface ShownSuggestion {
     employeeId: string;
     score: number;
-}
-
-/**
- * Wajah terbesar yang jauh lebih besar dari wajah lain dianggap orang di depan
- * kiosk. Aturannya ada supaya wajah orang lain (antrean di belakang) tidak
- * tersimpan atas nama karyawan ini; orang di belakang tampak jauh lebih kecil.
- */
-function isDominantFace(reading: FaceReading): boolean {
-    return (
-        reading.faceCount === 1 ||
-        reading.secondFaceAreaRatio <= FACE_DOMINANT_MAX_SECOND_AREA_RATIO
-    );
 }
 
 function toCaptureResult(

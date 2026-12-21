@@ -20,6 +20,7 @@ import type {
     FaceBackfillItem,
     ServerBackfillReport,
 } from '@/lib/face/backfill-types';
+import { isDominantFace } from '@/lib/face/dominance';
 import { isValidAttendancePhotoUrl } from '@/lib/media/attendance-photo-url';
 import {
     compareCandidates,
@@ -72,17 +73,30 @@ type PhotoOutcome =
     | { kind: 'noFace' }
     | { kind: 'failed' };
 
+/**
+ * Foto lama wajib tepat satu wajah, supaya wajah orang lain tidak tersimpan
+ * atas nama karyawan ini. Selfie kiosk baru (lolos PIN) memakai aturan yang
+ * sama dengan tablet: wajah dominan diterima walau ada orang kecil di belakang.
+ */
+function isUsableReading(
+    reading: FaceReading | null,
+    allowDominant: boolean,
+): reading is FaceReading {
+    if (!reading) return false;
+    if (reading.faceCount === 1) return true;
+    return allowDominant && isDominantFace(reading);
+}
+
 async function analyzePhoto(
     deps: FaceServerDeps,
     ctx: FaceJobContext,
     employeeId: string,
     photoUrl: string,
+    allowDominant: boolean,
 ): Promise<PhotoOutcome> {
     try {
         const reading = await deps.analyzeSelfie(photoUrl, ctx.tenantPrefix);
-        // Hanya bila tepat satu wajah, supaya wajah orang lain di belakang
-        // tidak tersimpan atas nama karyawan ini.
-        if (!reading || reading.faceCount !== 1) return { kind: 'noFace' };
+        if (!isUsableReading(reading, allowDominant)) return { kind: 'noFace' };
         return {
             kind: 'item',
             item: {
@@ -111,6 +125,7 @@ async function analyzeCandidates(
     deps: FaceServerDeps,
     ctx: FaceJobContext,
     candidates: readonly FaceBackfillCandidate[],
+    dominantAllowedUrl?: string,
 ): Promise<Analysis> {
     const items: FaceBackfillItem[] = [];
     let noFace = 0;
@@ -122,6 +137,7 @@ async function analyzeCandidates(
                 ctx,
                 candidate.employeeId,
                 photoUrl,
+                photoUrl === dominantAllowedUrl,
             );
             if (outcome.kind === 'item') items.push(outcome.item);
             else if (outcome.kind === 'noFace') noFace += 1;
@@ -248,7 +264,13 @@ export async function buildEmployeeReferences(
         employeeName,
         photoUrls,
     };
-    const analysis = await analyzeCandidates(deps, params, [candidate]);
+    // Selfie baru boleh sudah ada di daftar; aturan dominan tetap berlaku padanya.
+    const analysis = await analyzeCandidates(
+        deps,
+        params,
+        [candidate],
+        params.includePhotoUrl?.trim(),
+    );
     return saveAnalysis(params, analysis);
 }
 
