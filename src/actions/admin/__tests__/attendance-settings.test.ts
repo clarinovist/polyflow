@@ -62,6 +62,7 @@ describe('attendance-settings action', () => {
                     faceSuggestEnabled: false,
                     faceVerifySelfServiceEnabled: false,
                     geofenceMode: 'off',
+                    kioskGeofenceMode: 'inherit',
                     latitude: '',
                     longitude: '',
                     radiusMeters: '100',
@@ -96,6 +97,7 @@ describe('attendance-settings action', () => {
                     faceSuggestEnabled: true,
                     faceVerifySelfServiceEnabled: true,
                     geofenceMode: 'enforce',
+                    kioskGeofenceMode: 'inherit',
                     latitude: '-6.123',
                     longitude: '106.123',
                     radiusMeters: '200',
@@ -122,6 +124,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: false,
                 faceVerifySelfServiceEnabled: false,
                 geofenceMode: 'off',
+                kioskGeofenceMode: 'inherit',
                 latitude: '',
                 longitude: '',
                 radiusMeters: '',
@@ -141,6 +144,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: true,
                 faceVerifySelfServiceEnabled: false,
                 geofenceMode: 'off',
+                kioskGeofenceMode: 'inherit',
                 latitude: '',
                 longitude: '',
                 radiusMeters: '',
@@ -166,6 +170,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: false,
                 faceVerifySelfServiceEnabled: true,
                 geofenceMode: 'off',
+                kioskGeofenceMode: 'inherit',
                 latitude: '',
                 longitude: '',
                 radiusMeters: '',
@@ -189,6 +194,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: false,
                 faceVerifySelfServiceEnabled: false,
                 geofenceMode: 'enforce',
+                kioskGeofenceMode: 'inherit',
                 latitude: '',
                 longitude: '',
                 radiusMeters: '100',
@@ -210,6 +216,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: false,
                 faceVerifySelfServiceEnabled: false,
                 geofenceMode: 'enforce',
+                kioskGeofenceMode: 'inherit',
                 latitude: '-6.12345',
                 longitude: '106.12345',
                 radiusMeters: '150',
@@ -227,6 +234,7 @@ describe('attendance-settings action', () => {
                 faceSuggestEnabled: false,
                 faceVerifySelfServiceEnabled: false,
                 geofenceMode: 'off',
+                kioskGeofenceMode: 'inherit',
                 latitude: '',
                 longitude: '',
                 radiusMeters: '-10',
@@ -235,6 +243,124 @@ describe('attendance-settings action', () => {
             });
 
             expect(res.success).toBe(false);
+        });
+    });
+
+    describe('kiosk geofence mode', () => {
+        const KEY = 'attendance.kioskGeofenceMode';
+        const base = {
+            selfServiceEnabled: true,
+            faceSuggestEnabled: false,
+            faceVerifySelfServiceEnabled: false,
+            geofenceMode: 'off' as const,
+            kioskGeofenceMode: 'inherit' as const,
+            latitude: '',
+            longitude: '',
+            radiusMeters: '100',
+            maxAccuracyMeters: '50',
+            lateGraceMinutes: '0',
+        };
+        const coordinates = { latitude: '-6.12345', longitude: '106.12345' };
+
+        beforeEach(() => {
+            vi.mocked(auth).mockResolvedValue({
+                user: { id: 'admin-1', role: 'TENANT_ADMIN' },
+            } as any);
+            vi.mocked(isTenantAdmin).mockReturnValue(true);
+            vi.mocked(prisma.$transaction).mockResolvedValue([] as any);
+        });
+
+        function expectSaved(key: string, value: string) {
+            expect(prisma.appSetting.upsert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: { key },
+                    create: expect.objectContaining({ value }),
+                    update: expect.objectContaining({ value }),
+                }),
+            );
+        }
+
+        it.each([
+            ['observe', 'observe'],
+            [' Enforce ', 'enforce'],
+            ['off', 'off'],
+            ['bogus', 'inherit'],
+        ])('reads stored value "%s" as %s', async (stored, expected) => {
+            vi.mocked(prisma.appSetting.findMany).mockResolvedValue([
+                { key: KEY, value: stored },
+            ] as any);
+
+            const res = await getAttendanceSettings();
+
+            expect(res.success && res.data?.kioskGeofenceMode).toBe(expected);
+            expect(
+                vi.mocked(prisma.appSetting.findMany).mock.calls[0][0]?.where
+                    ?.key,
+            ).toEqual({ in: expect.arrayContaining([KEY]) });
+        });
+
+        it.each(['inherit', 'off', 'observe', 'enforce'] as const)(
+            'persists %s explicitly',
+            async (mode) => {
+                const res = await saveAttendanceSettings({
+                    ...base,
+                    ...coordinates,
+                    kioskGeofenceMode: mode,
+                });
+
+                expect(res.success).toBe(true);
+                expectSaved(KEY, mode);
+            },
+        );
+
+        it('keeps the legacy boolean tied to the main mode only', async () => {
+            await saveAttendanceSettings({
+                ...base,
+                ...coordinates,
+                geofenceMode: 'observe',
+                kioskGeofenceMode: 'enforce',
+            });
+
+            expectSaved('attendance.geofenceEnabled', 'false');
+        });
+
+        it.each(['observe', 'enforce'] as const)(
+            'requires coordinates when only the kiosk is %s',
+            async (mode) => {
+                const input = { ...base, kioskGeofenceMode: mode };
+
+                const missing = await saveAttendanceSettings(input);
+                expect(missing.success).toBe(false);
+                expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
+
+                const filled = await saveAttendanceSettings({
+                    ...input,
+                    ...coordinates,
+                });
+                expect(filled.success).toBe(true);
+            },
+        );
+
+        it.each(['inherit', 'off'] as const)(
+            'does not require coordinates when main is off and kiosk is %s',
+            async (mode) => {
+                const res = await saveAttendanceSettings({
+                    ...base,
+                    kioskGeofenceMode: mode,
+                });
+
+                expect(res.success).toBe(true);
+            },
+        );
+
+        it('rejects an unknown kiosk mode', async () => {
+            const res = await saveAttendanceSettings({
+                ...base,
+                kioskGeofenceMode: 'strict' as never,
+            });
+
+            expect(res.success).toBe(false);
+            expect(prisma.appSetting.upsert).not.toHaveBeenCalled();
         });
     });
 });

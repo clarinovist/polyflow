@@ -23,6 +23,7 @@ import {
     validateLocation,
     type LocationEvidence,
     type GeofenceResult,
+    type GeofenceChannel,
 } from './attendance-location';
 import { serializeGeofenceForStorage } from './attendance-location-storage';
 import { isValidCoordinate } from '@/lib/utils/geo';
@@ -568,8 +569,9 @@ const includeRelations = {
 function enforceGeofence(
     settings: Record<string, string | null | undefined>,
     evidence: LocationEvidence,
+    channel: GeofenceChannel,
 ): GeofenceResult | null {
-    const resolution = resolveGeofence(settings);
+    const resolution = resolveGeofence(settings, channel);
     switch (resolution.kind) {
         case 'disabled':
             return null;
@@ -601,8 +603,8 @@ function enforceGeofence(
 
 /**
  * Single decision point for every clock path: measure, and gate only when the
- * mode says to. Returns the distance in meters to persist, or null when none
- * could be measured.
+ * mode of that channel (kiosk or /my) says to. Returns the distance in meters
+ * to persist, or null when none could be measured.
  *
  * In `observe` mode this never throws — not for missing evidence, not for an
  * incomplete fence, not for a position far outside the radius. Enforcement was
@@ -616,14 +618,16 @@ function enforceGeofence(
 function gateOrObserveLocation(
     settings: Record<string, string | null | undefined>,
     evidence: LocationEvidence | undefined,
+    channel: GeofenceChannel,
 ): number | null {
-    if (resolveGeofenceMode(settings) === 'observe') {
+    if (resolveGeofenceMode(settings, channel) === 'observe') {
         return measureObservedDistance(settings, evidence);
     }
 
     // A fence that is active but received no evidence must fail closed with an
     // actionable message, not a TypeError from reading an undefined object.
-    if (resolveGeofence(settings).kind === 'active' && !evidence) {
+    const isFenceActive = resolveGeofence(settings, channel).kind === 'active';
+    if (isFenceActive && !evidence) {
         throw new BusinessRuleError(
             'Lokasi GPS wajib untuk absensi. Aktifkan izin lokasi di browser kiosk.',
         );
@@ -632,6 +636,7 @@ function gateOrObserveLocation(
     const result = enforceGeofence(
         settings,
         evidence ?? { latitude: NaN, longitude: NaN, accuracy: NaN },
+        channel,
     );
     return result ? result.distanceMeters : null;
 }
@@ -698,7 +703,11 @@ export const AttendanceService = {
         // measured; only the kiosk path goes through the fence.
         const clockInDistanceMeters =
             source === 'KIOSK'
-                ? gateOrObserveLocation(settings, input.locationEvidence)
+                ? gateOrObserveLocation(
+                      settings,
+                      input.locationEvidence,
+                      'kiosk',
+                  )
                 : null;
 
         let resolvedWorkShiftId = input.workShiftId?.trim();
@@ -879,10 +888,11 @@ export const AttendanceService = {
         if (!pinValid) throw new BusinessRuleError('PIN salah');
 
         // This method has no MANUAL variant (clockOutAsAdmin is separate), so
-        // the fence always applies here.
+        // the kiosk fence always applies here.
         const clockOutDistanceMeters = gateOrObserveLocation(
             settings,
             input.locationEvidence,
+            'kiosk',
         );
 
         const openRecord =
@@ -1266,6 +1276,7 @@ export const AttendanceService = {
         const clockInDistanceMeters = gateOrObserveLocation(
             settings,
             input.locationEvidence,
+            'self',
         );
 
         // Resolve active shift assignment
@@ -1389,6 +1400,7 @@ export const AttendanceService = {
         const clockOutDistanceMeters = gateOrObserveLocation(
             settings,
             input.locationEvidence,
+            'self',
         );
 
         const openResolved =

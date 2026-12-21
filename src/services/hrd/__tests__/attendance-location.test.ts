@@ -598,3 +598,79 @@ describe('serializeGeofenceForStorage', () => {
         expect(Number(result.accuracy)).toBeCloseTo(12.35, 1);
     });
 });
+
+describe('resolveGeofenceMode per channel (kiosk override)', () => {
+    const KIOSK_KEY = 'attendance.kioskGeofenceMode';
+
+    it.each(['off', 'observe', 'enforce'] as const)(
+        'uses the kiosk override %s for the kiosk only',
+        (override) => {
+            for (const main of ['off', 'observe', 'enforce'] as const) {
+                const settings = {
+                    'attendance.geofenceMode': main,
+                    [KIOSK_KEY]: override,
+                };
+                expect(resolveGeofenceMode(settings, 'kiosk')).toBe(override);
+                expect(resolveGeofenceMode(settings, 'self')).toBe(main);
+                expect(resolveGeofenceMode(settings)).toBe(main);
+            }
+        },
+    );
+
+    it('normalises surrounding whitespace and case of the override', () => {
+        expect(
+            resolveGeofenceMode(
+                {
+                    'attendance.geofenceMode': 'enforce',
+                    [KIOSK_KEY]: '  OBSERVE ',
+                },
+                'kiosk',
+            ),
+        ).toBe('observe');
+    });
+
+    it.each([undefined, null, '', 'inherit', 'enfroce'])(
+        'follows the main mode on kiosk when the override is %s',
+        (override) => {
+            expect(
+                resolveGeofenceMode(
+                    {
+                        'attendance.geofenceMode': 'observe',
+                        [KIOSK_KEY]: override,
+                    },
+                    'kiosk',
+                ),
+            ).toBe('observe');
+        },
+    );
+
+    it('follows the legacy boolean on kiosk when neither mode key is set', () => {
+        expect(
+            resolveGeofenceMode(
+                { 'attendance.geofenceEnabled': 'true' },
+                'kiosk',
+            ),
+        ).toBe('enforce');
+        expect(
+            resolveGeofenceMode(
+                { 'attendance.geofenceEnabled': 'false' },
+                'kiosk',
+            ),
+        ).toBe('off');
+    });
+
+    it('resolves the enforcement gate per channel', () => {
+        const settings = {
+            'attendance.geofenceMode': 'observe',
+            [KIOSK_KEY]: 'enforce',
+            'attendance.latitude': '-6.0',
+            'attendance.longitude': '106.0',
+            'attendance.radiusMeters': '100',
+            'attendance.maxAccuracyMeters': '50',
+        };
+
+        expect(resolveGeofence(settings, 'kiosk').kind).toBe('active');
+        expect(resolveGeofence(settings, 'self').kind).toBe('disabled');
+        expect(resolveGeofence(settings).kind).toBe('disabled');
+    });
+});

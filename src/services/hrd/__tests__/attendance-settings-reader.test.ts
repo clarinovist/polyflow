@@ -29,4 +29,17 @@ describe('readAttendanceSettings', () => {
         expect(settings['attendance.faceVerifySelfServiceEnabled']).toBeNull();
         expect(settings['attendance.faceSuggestEnabled']).toBeNull();
     });
+
+    it('asks for the kiosk geofence mode and returns its value', async () => {
+        const { db, findMany } = dbWith([
+            { key: 'attendance.kioskGeofenceMode', value: 'observe' },
+        ]);
+
+        const settings = await readAttendanceSettings(db);
+
+        expect(findMany.mock.calls[0][0].where.key.in).toContain(
+            'attendance.kioskGeofenceMode',
+        );
+        expect(settings['attendance.kioskGeofenceMode']).toBe('observe');
+    });
 });

@@ -55,6 +55,28 @@ describe('getKioskGeofenceMode', () => {
         expect(res.data).toBe('off');
     });
 
+    it.each([
+        ['enforce', 'observe'],
+        ['off', 'enforce'],
+        ['observe', 'off'],
+    ])('lets the kiosk override main=%s with %s', async (main, override) => {
+        armSettings([
+            { key: 'attendance.geofenceMode', value: main },
+            { key: 'attendance.kioskGeofenceMode', value: override },
+        ]);
+        const res = await getKioskGeofenceMode();
+        expect(res).toEqual({ success: true, data: override });
+    });
+
+    it('follows the main mode when the kiosk is set to inherit', async () => {
+        armSettings([
+            { key: 'attendance.geofenceMode', value: 'enforce' },
+            { key: 'attendance.kioskGeofenceMode', value: 'inherit' },
+        ]);
+        const res = await getKioskGeofenceMode();
+        expect(res.data).toBe('enforce');
+    });
+
     it('degrades to off rather than failing when settings cannot be read', async () => {
         vi.mocked(prisma.appSetting.findMany).mockRejectedValue(
             new Error('db down'),

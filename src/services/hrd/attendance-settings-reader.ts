@@ -6,6 +6,7 @@ const ATTENDANCE_KEYS = [
     'attendance.faceVerifySelfServiceEnabled',
     'attendance.geofenceEnabled',
     'attendance.geofenceMode',
+    'attendance.kioskGeofenceMode',
     'attendance.latitude',
     'attendance.longitude',
     'attendance.radiusMeters',

@@ -42,11 +42,81 @@ const GEOFENCE_MODE_OPTIONS = [
     },
 ];
 
+const KIOSK_GEOFENCE_MODE_OPTIONS = [
+    {
+        value: 'inherit' as const,
+        label: 'Ikuti pengaturan utama',
+        description: 'Kiosk memakai mode geofence di atas.',
+    },
+    {
+        value: 'off' as const,
+        label: 'Mati',
+        description: 'Kiosk tidak menghitung jarak dan tidak menolak absen.',
+    },
+    {
+        value: 'observe' as const,
+        label: 'Observasi',
+        description:
+            'Jarak absen di kiosk dicatat, tidak ada yang ditolak. Tablet kiosk sering hanya melaporkan lokasi jaringan yang kasar, jadi ini pilihan aman saat absen mandiri (/my) ditegakkan.',
+    },
+    {
+        value: 'enforce' as const,
+        label: 'Tegakkan',
+        description:
+            'Absen di kiosk di luar radius atau dengan akurasi GPS buruk ditolak. Nyalakan hanya jika tablet kiosk terbukti mendapat lokasi yang akurat.',
+    },
+];
+
+interface ModeButtonGroupProps<T extends string> {
+    label: string;
+    hint?: string;
+    options: readonly { value: T; label: string; description: string }[];
+    value: T;
+    onChange: (value: T) => void;
+}
+
+function ModeButtonGroup<T extends string>({
+    label,
+    hint,
+    options,
+    value,
+    onChange,
+}: ModeButtonGroupProps<T>) {
+    return (
+        <div className="space-y-2">
+            <Label>{label}</Label>
+            {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+            <div
+                role="group"
+                aria-label={label}
+                className="flex flex-wrap gap-2 pt-1"
+            >
+                {options.map((option) => (
+                    <Button
+                        key={option.value}
+                        type="button"
+                        size="sm"
+                        variant={value === option.value ? 'default' : 'outline'}
+                        aria-pressed={value === option.value}
+                        onClick={() => onChange(option.value)}
+                    >
+                        {option.label}
+                    </Button>
+                ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {options.find((o) => o.value === value)?.description}
+            </p>
+        </div>
+    );
+}
+
 const defaultSettings: AttendanceSettings = {
     selfServiceEnabled: false,
     faceSuggestEnabled: false,
     faceVerifySelfServiceEnabled: false,
     geofenceMode: 'off',
+    kioskGeofenceMode: 'inherit',
     latitude: '',
     longitude: '',
     radiusMeters: '100',
@@ -203,44 +273,24 @@ export function AttendanceSettingsPanel() {
                     />
                 </div>
 
-                <div className="space-y-2">
-                    <Label>Geofence</Label>
-                    <p className="text-sm text-muted-foreground">
-                        Validasi lokasi karyawan saat absensi
-                    </p>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                        {GEOFENCE_MODE_OPTIONS.map((option) => (
-                            <Button
-                                key={option.value}
-                                type="button"
-                                size="sm"
-                                variant={
-                                    settings.geofenceMode === option.value
-                                        ? 'default'
-                                        : 'outline'
-                                }
-                                aria-pressed={
-                                    settings.geofenceMode === option.value
-                                }
-                                onClick={() =>
-                                    setSettings((s) => ({
-                                        ...s,
-                                        geofenceMode: option.value,
-                                    }))
-                                }
-                            >
-                                {option.label}
-                            </Button>
-                        ))}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                        {
-                            GEOFENCE_MODE_OPTIONS.find(
-                                (o) => o.value === settings.geofenceMode,
-                            )?.description
-                        }
-                    </p>
-                </div>
+                <ModeButtonGroup
+                    label="Geofence"
+                    hint="Validasi lokasi untuk absen mandiri (/my). Berlaku juga di kiosk, kecuali diatur lain di bawah."
+                    options={GEOFENCE_MODE_OPTIONS}
+                    value={settings.geofenceMode}
+                    onChange={(geofenceMode) =>
+                        setSettings((s) => ({ ...s, geofenceMode }))
+                    }
+                />
+
+                <ModeButtonGroup
+                    label="Lokasi di kiosk"
+                    options={KIOSK_GEOFENCE_MODE_OPTIONS}
+                    value={settings.kioskGeofenceMode}
+                    onChange={(kioskGeofenceMode) =>
+                        setSettings((s) => ({ ...s, kioskGeofenceMode }))
+                    }
+                />
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">

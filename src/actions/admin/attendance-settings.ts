@@ -9,7 +9,10 @@ import { safeAction, AuthorizationError } from '@/lib/errors/errors';
 import { isTenantAdmin } from '@/lib/auth/roles';
 import {
     resolveGeofenceMode,
+    resolveKioskGeofenceSetting,
+    KIOSK_GEOFENCE_MODES,
     type GeofenceMode,
+    type KioskGeofenceMode,
 } from '@/services/hrd/attendance-location';
 
 const ATTENDANCE_SETTING_KEYS = [
@@ -18,6 +21,7 @@ const ATTENDANCE_SETTING_KEYS = [
     'attendance.faceVerifySelfServiceEnabled',
     'attendance.geofenceEnabled',
     'attendance.geofenceMode',
+    'attendance.kioskGeofenceMode',
     'attendance.latitude',
     'attendance.longitude',
     'attendance.radiusMeters',
@@ -32,6 +36,8 @@ export interface AttendanceSettings {
     /** Absen /my menandai wajah yang tidak cocok untuk HRD (uji coba; bawaan mati). */
     faceVerifySelfServiceEnabled: boolean;
     geofenceMode: GeofenceMode;
+    /** Mode geofence khusus kiosk; `inherit` mengikuti `geofenceMode`. */
+    kioskGeofenceMode: KioskGeofenceMode;
     latitude: string;
     longitude: string;
     radiusMeters: string;
@@ -45,6 +51,7 @@ const saveSchema = z
         faceSuggestEnabled: z.boolean(),
         faceVerifySelfServiceEnabled: z.boolean(),
         geofenceMode: z.enum(['off', 'observe', 'enforce']),
+        kioskGeofenceMode: z.enum(KIOSK_GEOFENCE_MODES),
         latitude: z.string(),
         longitude: z.string(),
         radiusMeters: z.string(),
@@ -55,7 +62,11 @@ const saveSchema = z
         // `observe` needs coordinates too — without them there is nothing to
         // measure distance against, and the observation collects positions with
         // no reference point, which is the data we are trying to produce.
-        if (data.geofenceMode !== 'off') {
+        const needsCoordinates =
+            data.geofenceMode !== 'off' ||
+            data.kioskGeofenceMode === 'observe' ||
+            data.kioskGeofenceMode === 'enforce';
+        if (needsCoordinates) {
             const lat = parseFloat(data.latitude);
             if (
                 !data.latitude.trim() ||
@@ -177,6 +188,11 @@ export const getAttendanceSettings = withTenant(
                         'attendance.geofenceEnabled',
                     ),
                 }),
+                kioskGeofenceMode: resolveKioskGeofenceSetting({
+                    'attendance.kioskGeofenceMode': get(
+                        'attendance.kioskGeofenceMode',
+                    ),
+                }),
                 latitude: get('attendance.latitude'),
                 longitude: get('attendance.longitude'),
                 radiusMeters: get('attendance.radiusMeters') || '100',
@@ -212,6 +228,7 @@ export const saveAttendanceSettings = withTenant(
                 'attendance.geofenceEnabled': String(
                     parsed.geofenceMode === 'enforce',
                 ),
+                'attendance.kioskGeofenceMode': parsed.kioskGeofenceMode,
                 'attendance.latitude': parsed.latitude.trim(),
                 'attendance.longitude': parsed.longitude.trim(),
                 'attendance.radiusMeters': parsed.radiusMeters.trim() || '100',

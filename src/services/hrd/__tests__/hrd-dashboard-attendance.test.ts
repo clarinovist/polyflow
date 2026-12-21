@@ -303,6 +303,33 @@ describe('resolveAnomalyRadiusMeters', () => {
     });
 });
 
+describe('resolveAnomalyRadiusMeters with a kiosk override', () => {
+    const settings = (main: string, kiosk: string) => ({
+        'attendance.geofenceMode': main,
+        'attendance.kioskGeofenceMode': kiosk,
+        'attendance.radiusMeters': '100',
+    });
+
+    it('stays active while either channel is not off', () => {
+        expect(resolveAnomalyRadiusMeters(settings('off', 'observe'))).toBe(
+            100,
+        );
+        expect(resolveAnomalyRadiusMeters(settings('off', 'enforce'))).toBe(
+            100,
+        );
+        expect(resolveAnomalyRadiusMeters(settings('observe', 'off'))).toBe(
+            100,
+        );
+    });
+
+    it('is inactive when both channels are off', () => {
+        expect(resolveAnomalyRadiusMeters(settings('off', 'off'))).toBeNull();
+        expect(
+            resolveAnomalyRadiusMeters(settings('off', 'inherit')),
+        ).toBeNull();
+    });
+});
+
 describe('readAttendanceTodaySnapshot', () => {
     const db = {
         employee: { count: vi.fn() },

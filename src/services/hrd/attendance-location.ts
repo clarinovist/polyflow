@@ -41,9 +41,31 @@ export type GeofenceMode = 'off' | 'observe' | 'enforce';
 
 const GEOFENCE_MODES = ['off', 'observe', 'enforce'] as const;
 
+/** Which device is clocking: a phone on /my or the shared kiosk tablet. */
+export type GeofenceChannel = 'self' | 'kiosk';
+
 /**
- * Reads the mode, falling back to the legacy `attendance.geofenceEnabled`
- * boolean when the mode key is absent. The fallback is what makes deploying
+ * Values of `attendance.kioskGeofenceMode`. The kiosk has its own mode because
+ * the tablet often falls back to network location (around 2000 m accuracy), so
+ * enforcing there rejects legitimate clock-ins even while phones on /my report
+ * accurate positions. `inherit` follows the main mode.
+ */
+export const KIOSK_GEOFENCE_MODES = ['inherit', ...GEOFENCE_MODES] as const;
+export type KioskGeofenceMode = (typeof KIOSK_GEOFENCE_MODES)[number];
+
+/** The stored kiosk setting; a missing or unrecognised value is `inherit`. */
+export function resolveKioskGeofenceSetting(
+    settings: Record<string, string | null | undefined>,
+): KioskGeofenceMode {
+    const raw = settings['attendance.kioskGeofenceMode']?.trim().toLowerCase();
+    return KIOSK_GEOFENCE_MODES.find((mode) => mode === raw) ?? 'inherit';
+}
+
+/**
+ * Reads the mode that applies to a channel. The kiosk uses its own setting
+ * unless that is `inherit`; otherwise both channels read the main mode, falling
+ * back to the legacy `attendance.geofenceEnabled`
+ * boolean when the mode key is absent. That fallback is what makes deploying
  * this change a no-op for tenants that have not been reconfigured: an existing
  * `true` keeps enforcing, an existing `false` keeps letting everyone through.
  * An unrecognised value falls back too rather than throwing — a typo in a
@@ -51,7 +73,12 @@ const GEOFENCE_MODES = ['off', 'observe', 'enforce'] as const;
  */
 export function resolveGeofenceMode(
     settings: Record<string, string | null | undefined>,
+    channel: GeofenceChannel = 'self',
 ): GeofenceMode {
+    if (channel === 'kiosk') {
+        const override = resolveKioskGeofenceSetting(settings);
+        if (override !== 'inherit') return override;
+    }
     const raw = settings['attendance.geofenceMode']?.trim().toLowerCase();
     const known = GEOFENCE_MODES.find((mode) => mode === raw);
     if (known) return known;
@@ -111,8 +138,9 @@ function parseGeofenceFields(
  */
 export function resolveGeofence(
     settings: Record<string, string | null | undefined>,
+    channel: GeofenceChannel = 'self',
 ): GeofenceResolution {
-    if (resolveGeofenceMode(settings) !== 'enforce') {
+    if (resolveGeofenceMode(settings, channel) !== 'enforce') {
         return { kind: 'disabled' };
     }
     return parseGeofenceFields(settings);

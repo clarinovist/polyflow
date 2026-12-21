@@ -93,11 +93,17 @@ function roundHours(value: number): number {
     return Math.round(value * HOURS_PRECISION) / HOURS_PRECISION;
 }
 
-/** Radius used to flag outside-radius clock-ins; null when not configured. */
+/**
+ * Radius used to flag outside-radius clock-ins; null when not configured. Active
+ * while either channel checks location; an off channel stores no distance.
+ */
 export function resolveAnomalyRadiusMeters(
     settings: Record<string, string | null | undefined>,
 ): number | null {
-    if (resolveGeofenceMode(settings) === 'off') return null;
+    const isLocationChecked = (['self', 'kiosk'] as const).some(
+        (channel) => resolveGeofenceMode(settings, channel) !== 'off',
+    );
+    if (!isLocationChecked) return null;
     const radius = parseFloat(settings['attendance.radiusMeters'] ?? '');
     return Number.isFinite(radius) && radius > 0 ? radius : null;
 }

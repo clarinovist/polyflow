@@ -512,7 +512,10 @@ export const getKioskGeofenceMode = withTenant(
     async function getKioskGeofenceMode() {
         try {
             const settings = await readAttendanceSettings(db);
-            return { success: true, data: resolveGeofenceMode(settings) };
+            return {
+                success: true,
+                data: resolveGeofenceMode(settings, 'kiosk'),
+            };
         } catch (error) {
             logger.error('Read kiosk geofence mode failed', {
                 error,
