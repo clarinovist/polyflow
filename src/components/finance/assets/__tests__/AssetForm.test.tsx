@@ -92,6 +92,12 @@ const ACCOUNTS = [
         type: 'EXPENSE',
         category: 'OPERATING_EXPENSE',
     }),
+    account('aset-kantor', 'Peralatan Kantor Rafia'),
+    account('akum-kantor', 'Akum. Penyusutan Peralatan Kantor Rafia'),
+    account('biaya-kantor', 'Biaya Penyusutan Kantor Rafia', {
+        type: 'EXPENSE',
+        category: 'OPERATING_EXPENSE',
+    }),
     account('biaya-kirim', 'Biaya Kirim', {
         type: 'EXPENSE',
         category: 'OPERATING_EXPENSE',
@@ -434,6 +440,52 @@ describe('AssetForm', () => {
                 'fa-1',
                 expect.objectContaining({ locationId: '' }),
             ),
+        );
+    });
+
+    it('warns that manual entry creates no purchase journal when creating', () => {
+        // Arrange
+        render(<AccountsOnlyForm />);
+
+        // Act
+        openNewAssetDialog();
+
+        // Assert
+        expect(
+            screen.getByText('Input manual tidak membuat jurnal pembelian'),
+        ).toBeTruthy();
+        expect(screen.getByText(/gunakan PO → Penerimaan Barang/)).toBeTruthy();
+    });
+
+    it('does not show the manual entry warning when editing', () => {
+        // Arrange
+        render(
+            <AssetForm accounts={ACCOUNTS} existingAsset={EXISTING_ASSET} />,
+        );
+
+        // Act
+        fireEvent.click(screen.getByRole('button', { name: 'Ubah' }));
+
+        // Assert
+        expect(
+            screen.queryByText('Input manual tidak membuat jurnal pembelian'),
+        ).toBeNull();
+    });
+
+    it('fills the accounts of Peralatan Kantor Rafia by its distinctive words', () => {
+        // Arrange
+        render(<AccountsOnlyForm />);
+        openNewAssetDialog();
+
+        // Act
+        fireEvent.click(optionIn(ASSET_SELECT, 'aset-kantor'));
+
+        // Assert
+        expect(selectAt(EXPENSE_SELECT).getAttribute('data-value')).toBe(
+            'biaya-kantor',
+        );
+        expect(selectAt(ACCUMULATED_SELECT).getAttribute('data-value')).toBe(
+            'akum-kantor',
         );
     });
 });

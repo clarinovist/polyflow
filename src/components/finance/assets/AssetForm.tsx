@@ -40,7 +40,7 @@ import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { createAsset, updateAsset } from '@/actions/finance/asset-actions';
 import { Account, FixedAsset } from '@prisma/client';
-import { Plus } from 'lucide-react';
+import { AlertTriangle, Plus } from 'lucide-react';
 import {
     Popover,
     PopoverContent,
@@ -187,6 +187,24 @@ function AccountSelectField({
     );
 }
 
+const MANUAL_ENTRY_NOTICE_TITLE = 'Input manual tidak membuat jurnal pembelian';
+const MANUAL_ENTRY_NOTICE_BODY =
+    'Form ini hanya mencatat kartu aset (untuk aset lama atau saldo awal); penyusutan tetap berjalan. Untuk pembelian baru dari supplier, gunakan PO → Penerimaan Barang: kartu aset dan jurnalnya terbentuk otomatis. Jangan input di dua jalur supaya aset tidak dobel.';
+
+function ManualEntryNotice() {
+    return (
+        <div className="flex gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <div>
+                <p className="font-medium">{MANUAL_ENTRY_NOTICE_TITLE}</p>
+                <p className="text-amber-700/80 dark:text-amber-200/70">
+                    {MANUAL_ENTRY_NOTICE_BODY}
+                </p>
+            </div>
+        </div>
+    );
+}
+
 export function AssetForm({
     existingAsset,
     accounts,
@@ -314,6 +332,7 @@ export function AssetForm({
                         onSubmit={form.handleSubmit(onSubmit)}
                         className="space-y-4"
                     >
+                        {!isEdit && <ManualEntryNotice />}
                         <div className="grid grid-cols-2 gap-4">
                             <FormField
                                 control={form.control}

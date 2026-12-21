@@ -17,6 +17,10 @@ import {
 import { resolveAccountCode } from '@/services/accounting/account-mapping-policy';
 import { BusinessRuleError } from '@/lib/errors/errors';
 import {
+    suggestPairedAccounts,
+    type PairedAccountIds,
+} from '@/lib/finance/fixed-asset-form';
+import {
     toBusinessDateString,
     normalizeToBusinessDay,
     businessDateToEntryDate,
@@ -63,6 +67,31 @@ const ASSET_CATEGORY_ROLES: Record<
         defaultLifeMonths: 60,
     },
 };
+
+/**
+ * Akun biaya & akumulasi penyusutan yang cocok dengan nama Akun Aset produk
+ * (aturan yang sama dengan form aset manual). Kosong bila Akun Aset tidak ada
+ * di daftar atau tidak ada kecocokan tunggal.
+ */
+async function findPairedAccountIds(
+    tx: Prisma.TransactionClient,
+    assetAccountId: string,
+): Promise<PairedAccountIds> {
+    const accounts = await tx.account.findMany({
+        select: {
+            id: true,
+            code: true,
+            name: true,
+            type: true,
+            category: true,
+            isActive: true,
+            parentId: true,
+        },
+    });
+    const assetAccount = accounts.find((a) => a.id === assetAccountId);
+    if (!assetAccount) return {};
+    return suggestPairedAccounts(assetAccount, accounts);
+}
 
 export class FixedAssetService {
     /**
@@ -132,14 +161,15 @@ export class FixedAssetService {
             );
         }
 
-        // Resolve accounts
+        // Resolve accounts: pasangan dari nama Akun Aset bila cocok, selain itu resolver.
         const assetAccountId = product.inventoryAccountId;
-        const deprAccountId = (
-            await resolveAccount(catConfig.deprRole as AccountRole)
-        ).id;
-        const accumAccountId = (
-            await resolveAccount(catConfig.accumRole as AccountRole)
-        ).id;
+        const paired = await findPairedAccountIds(tx, assetAccountId);
+        const deprAccountId =
+            paired.depreciationAccountId ??
+            (await resolveAccount(catConfig.deprRole as AccountRole)).id;
+        const accumAccountId =
+            paired.accumulatedDepreciationAccountId ??
+            (await resolveAccount(catConfig.accumRole as AccountRole)).id;
 
         // Resolve GR/IR clearing — align with inventory GR path (accrual model)
         const apAccountCode = await resolveAccountCode(

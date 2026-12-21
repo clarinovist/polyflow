@@ -37,6 +37,7 @@ function buildTx(opts: {
   variantAttributes?: Record<string, unknown> | null;
   productAttributes?: Record<string, unknown> | null;
   existingLastCode?: string | null;
+  accounts?: Array<Record<string, unknown>>;
 }) {
   const {
     productName = 'Mesin Tali Rafia',
@@ -45,6 +46,7 @@ function buildTx(opts: {
     variantAttributes = null,
     productAttributes = null,
     existingLastCode = null,
+    accounts = [],
   } = opts;
 
   const created: Array<Record<string, unknown>> = [];
@@ -65,6 +67,7 @@ function buildTx(opts: {
     },
     account: {
       findFirst: vi.fn().mockResolvedValue({ id: 'acc-ap' }),
+      findMany: vi.fn().mockResolvedValue(accounts),
     },
     fixedAsset: {
       findFirst: vi
@@ -231,5 +234,127 @@ describe('FixedAssetService.createFromGoodsReceipt', () => {
         receivedQty: 1,
       }),
     ).rejects.toThrow(/Akun Aset Tetap/);
+  });
+
+  describe('account pairing from the asset account name', () => {
+    function coaAccount(id: string, name: string, extra: Record<string, unknown> = {}) {
+      return {
+        id,
+        code: id,
+        name,
+        type: 'ASSET',
+        category: 'FIXED_ASSET',
+        isActive: true,
+        parentId: '1-2000',
+        ...extra,
+      };
+    }
+    const expense = (id: string, name: string) =>
+      coaAccount(id, name, { type: 'EXPENSE', category: 'OPERATING_EXPENSE', parentId: null });
+
+    const RAFIA_COA = [
+      coaAccount('1-2000', 'ASET TETAP', { parentId: null }),
+      coaAccount('1-211', 'Tanah'),
+      coaAccount('acc-bangunan', 'Bangunan Rafia'),
+      coaAccount('acc-mesin', 'Mesin Rafia'),
+      coaAccount('acc-kendaraan', 'Kendaraan'),
+      coaAccount('acc-kantor', 'Peralatan Kantor Rafia'),
+      coaAccount('1-216b', 'Akum. Penyusutan Bangunan Rafia'),
+      coaAccount('1-217b', 'Akum. Penyusutan Mesin Rafia'),
+      coaAccount('1-218', 'Akum. Penyusutan Kendaraan'),
+      coaAccount('1-219b', 'Akum. Penyusutan Peralatan Kantor Rafia'),
+      expense('5-013b', 'Biaya Penyusutan Mesin Rafia'),
+      expense('6-015b', 'Biaya Penyusutan Kantor Rafia'),
+      expense('6-041', 'Biaya Penyusutan Bangunan Rafia'),
+    ];
+
+    it('uses the paired accounts for an EQUIPMENT product and skips the resolver', async () => {
+      const { tx, created } = buildTx({
+        productName: 'Locker Besi 4 Pintu',
+        assetCategory: 'EQUIPMENT',
+        inventoryAccountId: 'acc-kantor',
+        accounts: RAFIA_COA,
+      });
+
+      await FixedAssetService.createFromGoodsReceipt({
+        ...baseParams,
+        tx: tx as never,
+        receivedQty: 1,
+      });
+
+      expect(created[0].depreciationAccountId).toBe('6-015b');
+      expect(created[0].accumulatedDepreciationAccountId).toBe('1-219b');
+      expect(resolveAccount).not.toHaveBeenCalled();
+    });
+
+    it('uses the paired accounts for a MACHINERY product', async () => {
+      const { tx, created } = buildTx({
+        assetCategory: 'MACHINERY',
+        inventoryAccountId: 'acc-mesin',
+        accounts: RAFIA_COA,
+      });
+
+      await FixedAssetService.createFromGoodsReceipt({
+        ...baseParams,
+        tx: tx as never,
+        receivedQty: 1,
+      });
+
+      expect(created[0].depreciationAccountId).toBe('5-013b');
+      expect(created[0].accumulatedDepreciationAccountId).toBe('1-217b');
+      expect(resolveAccount).not.toHaveBeenCalled();
+    });
+
+    it('takes the expense side from the resolver when only the accumulated side matches', async () => {
+      const { tx, created } = buildTx({
+        assetCategory: 'VEHICLE',
+        inventoryAccountId: 'acc-kendaraan',
+        accounts: RAFIA_COA,
+      });
+
+      await FixedAssetService.createFromGoodsReceipt({
+        ...baseParams,
+        tx: tx as never,
+        receivedQty: 1,
+      });
+
+      expect(created[0].accumulatedDepreciationAccountId).toBe('1-218');
+      expect(created[0].depreciationAccountId).toBe('acc-resolved');
+      expect(resolveAccount).toHaveBeenCalledTimes(1);
+      expect(resolveAccount).toHaveBeenCalledWith('depreciation-expense');
+    });
+
+    it('falls back to the resolver for both sides when the account list is empty', async () => {
+      const { tx, created } = buildTx({ inventoryAccountId: 'acc-mesin', accounts: [] });
+
+      await FixedAssetService.createFromGoodsReceipt({
+        ...baseParams,
+        tx: tx as never,
+        receivedQty: 1,
+      });
+
+      expect(created[0].depreciationAccountId).toBe('acc-resolved');
+      expect(created[0].accumulatedDepreciationAccountId).toBe('acc-resolved');
+      expect(resolveAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the Dr asset / Cr GR-IR journal lines unchanged when pairing applies', async () => {
+      const { tx } = buildTx({
+        inventoryAccountId: 'acc-kantor',
+        assetCategory: 'EQUIPMENT',
+        accounts: RAFIA_COA,
+      });
+
+      await FixedAssetService.createFromGoodsReceipt({
+        ...baseParams,
+        tx: tx as never,
+        receivedQty: 1,
+      });
+
+      const je = vi.mocked(createJournalEntry).mock.calls[0][0] as never as {
+        lines: { accountId: string; debit: number; credit: number }[];
+      };
+      expect(je.lines.map((l) => l.accountId)).toEqual(['acc-kantor', 'acc-ap']);
+    });
   });
 });

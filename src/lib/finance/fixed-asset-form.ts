@@ -118,10 +118,15 @@ function activeAccounts<T extends AssetAccountLike>(
     return accounts.filter((a) => a.isActive);
 }
 
+/**
+ * Akun induk = punya anak selain akun akumulasi penyusutan. Akun yang satu-
+ * satunya anaknya adalah akumulasi miliknya sendiri (mis. "Buildings" ->
+ * "Accumulated Depreciation - Buildings") tetap akun daftar yang boleh dipilih.
+ */
 function headerIds(accounts: readonly AssetAccountLike[]): Set<string> {
     const ids = new Set<string>();
     for (const a of accounts) {
-        if (a.parentId) ids.add(a.parentId);
+        if (a.parentId && !ACCUMULATED_NAME.test(a.name)) ids.add(a.parentId);
     }
     return ids;
 }
@@ -232,35 +237,94 @@ export interface PairedAccountIds {
     depreciationAccountId?: string;
 }
 
+const NOISE_TOKENS: ReadonlySet<string> = new Set([
+    'akum',
+    'akumulasi',
+    'penyusutan',
+    'biaya',
+    'beban',
+    'accumulated',
+    'accum',
+    'depreciation',
+    'depresiasi',
+    'amortisasi',
+    'expense',
+    'dan',
+    'and',
+    'of',
+]);
+
+const NON_WORD_PATTERN = /[^\p{L}\p{N}]+/u;
+
 function normalizeName(name: string): string {
     return name.toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-function singleMatch<T extends AssetAccountLike>(
-    candidates: readonly T[],
-    assetName: string,
-): T | undefined {
-    if (!assetName) return undefined;
-    const matches = candidates.filter((c) =>
-        normalizeName(c.name).includes(assetName),
-    );
-    return matches.length === 1 ? matches[0] : undefined;
+function nameTokens(name: string): Set<string> {
+    const tokens = name
+        .toLowerCase()
+        .split(NON_WORD_PATTERN)
+        .filter((token) => token.length > 0 && !NOISE_TOKENS.has(token));
+    return new Set(tokens);
 }
 
 /**
- * Akun akumulasi & biaya penyusutan yang namanya memuat nama Akun Aset.
- * Hanya diisi bila kandidatnya tunggal; ambigu atau tidak ada -> kosong.
+ * Kata pembeda akun aset: kata namanya yang tidak muncul di akun aset tetap
+ * lain yang namanya berbeda (mis. "rafia" dipakai banyak akun, "mesin" tidak).
+ */
+function distinctiveTokens(
+    assetAccount: AssetAccountLike,
+    accounts: readonly AssetAccountLike[],
+): Set<string> {
+    const ownName = normalizeName(assetAccount.name);
+    const otherTokens = new Set<string>();
+    for (const other of strictAssetAccounts(accounts)) {
+        if (normalizeName(other.name) === ownName) continue;
+        for (const token of nameTokens(other.name)) otherTokens.add(token);
+    }
+    return new Set(
+        [...nameTokens(assetAccount.name)].filter((t) => !otherTokens.has(t)),
+    );
+}
+
+function scoreCandidate(
+    candidate: AssetAccountLike,
+    distinctive: ReadonlySet<string>,
+): number {
+    const tokens = nameTokens(candidate.name);
+    return [...distinctive].filter((t) => tokens.has(t)).length;
+}
+
+/** Kandidat dengan skor tertinggi (> 0); seri atau nol -> undefined. */
+function bestMatch<T extends AssetAccountLike>(
+    candidates: readonly T[],
+    distinctive: ReadonlySet<string>,
+): T | undefined {
+    const scored = candidates.map((c) => ({
+        candidate: c,
+        score: scoreCandidate(c, distinctive),
+    }));
+    const top = Math.max(0, ...scored.map((s) => s.score));
+    if (top === 0) return undefined;
+    const winners = scored.filter((s) => s.score === top);
+    return winners.length === 1 ? winners[0].candidate : undefined;
+}
+
+/**
+ * Akun akumulasi & biaya penyusutan yang namanya memuat kata pembeda Akun
+ * Aset. Tiap sisi diputuskan sendiri: hanya diisi bila ada satu kandidat
+ * dengan skor tertinggi; seri atau tidak ada -> sisi itu kosong.
  */
 export function suggestPairedAccounts(
     assetAccount: AssetAccountLike,
     accounts: readonly AssetAccountLike[],
 ): PairedAccountIds {
-    const assetName = normalizeName(assetAccount.name);
-    const accumulated = singleMatch(
+    const distinctive = distinctiveTokens(assetAccount, accounts);
+    const accumulated = bestMatch(
         strictAccumulatedAccounts(accounts),
-        assetName,
+        distinctive,
     );
-    const expense = singleMatch(strictExpenseAccounts(accounts), assetName);
+    const expense = bestMatch(strictExpenseAccounts(accounts), distinctive);
     return {
         ...(accumulated
             ? { accumulatedDepreciationAccountId: accumulated.id }

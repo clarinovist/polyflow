@@ -186,3 +186,113 @@ describe('suggestPairedAccounts', () => {
         expect(suggestPairedAccounts(acc('1-300', 'Tanah'), COA)).toEqual({});
     });
 });
+
+describe('real COA: Indonesian chart with a shared suffix', () => {
+    const parent = acc('1-2000', 'ASET TETAP');
+    const child = (id: string, name: string) =>
+        acc(id, name, { parentId: '1-2000' });
+    const tanah = child('1-211', 'Tanah');
+    const bangunan = child('1-212b', 'Bangunan Rafia');
+    const mesinR = child('1-213b', 'Mesin Rafia');
+    const kendaraanR = child('1-214', 'Kendaraan');
+    const kantor = child('1-215b', 'Peralatan Kantor Rafia');
+    const exp = (id: string, name: string, category = 'OPERATING_EXPENSE') =>
+        acc(id, name, { type: 'EXPENSE', category });
+    const COA_ID = [
+        parent,
+        tanah,
+        bangunan,
+        mesinR,
+        kendaraanR,
+        kantor,
+        child('1-216b', 'Akum. Penyusutan Bangunan Rafia'),
+        child('1-217b', 'Akum. Penyusutan Mesin Rafia'),
+        child('1-218', 'Akum. Penyusutan Kendaraan'),
+        child('1-219b', 'Akum. Penyusutan Peralatan Kantor Rafia'),
+        exp('5-013b', 'Biaya Penyusutan Mesin Rafia', 'COGS'),
+        exp('6-007', 'Biaya Penyusutan Asuransi Manufaktur Plastik'),
+        exp('6-015b', 'Biaya Penyusutan Kantor Rafia'),
+        exp('6-016', 'Biaya Penyusutan Sewa Gudang'),
+        exp('6-040', 'Biaya Penyusutan Platform Aplikasi'),
+        exp('6-041', 'Biaya Penyusutan Bangunan Rafia'),
+    ];
+
+    it('pairs Peralatan Kantor Rafia by its distinctive words', () => {
+        expect(suggestPairedAccounts(kantor, COA_ID)).toEqual({
+            accumulatedDepreciationAccountId: '1-219b',
+            depreciationAccountId: '6-015b',
+        });
+    });
+
+    it('pairs Mesin Rafia with the COGS depreciation expense', () => {
+        expect(suggestPairedAccounts(mesinR, COA_ID)).toEqual({
+            accumulatedDepreciationAccountId: '1-217b',
+            depreciationAccountId: '5-013b',
+        });
+    });
+
+    it('pairs Bangunan Rafia', () => {
+        expect(suggestPairedAccounts(bangunan, COA_ID)).toEqual({
+            accumulatedDepreciationAccountId: '1-216b',
+            depreciationAccountId: '6-041',
+        });
+    });
+
+    it('fills only the accumulated side when no expense account matches', () => {
+        expect(suggestPairedAccounts(kendaraanR, COA_ID)).toEqual({
+            accumulatedDepreciationAccountId: '1-218',
+        });
+    });
+
+    it('pairs nothing for Tanah', () => {
+        expect(suggestPairedAccounts(tanah, COA_ID)).toEqual({});
+    });
+});
+
+describe('real COA: English chart', () => {
+    const acct = (id: string, name: string, parentId: string | null) =>
+        acc(id, name, { parentId });
+    const COA_EN = [
+        acct('12000', 'Fixed Assets', null),
+        acct('12001', 'Machinery & Equipment', '12000'),
+        acct('12002', 'Accumulated Depreciation - Machinery', '12000'),
+        acct('12100', 'Machinery & Equipment', '12000'),
+        acct('12110', 'Extrusion Machines', '12100'),
+        acct('12120', 'Mixing Equipment', '12100'),
+        acct('12190', 'Accumulated Depreciation - Machinery', '12100'),
+        acct('12200', 'Buildings', '12000'),
+        acct('12290', 'Accumulated Depreciation - Buildings', '12200'),
+        acct('12300', 'Vehicles', '12000'),
+        acct('12390', 'Accumulated Depreciation - Vehicles', '12300'),
+        acc('53100', 'Machine Depreciation', {
+            type: 'EXPENSE',
+            category: 'COGS',
+        }),
+    ];
+    const byId = (id: string) => COA_EN.find((a) => a.id === id)!;
+
+    it('keeps parents whose only child is their accumulated account selectable', () => {
+        const listed = ids(filterAssetAccounts(COA_EN));
+        expect(listed).toEqual(
+            expect.arrayContaining(['12001', '12110', '12120', '12200', '12300']),
+        );
+        expect(listed).not.toContain('12000');
+        expect(listed).not.toContain('12100');
+    });
+
+    it('pairs Buildings with its accumulated account and no expense', () => {
+        expect(suggestPairedAccounts(byId('12200'), COA_EN)).toEqual({
+            accumulatedDepreciationAccountId: '12290',
+        });
+    });
+
+    it('pairs Vehicles with its accumulated account', () => {
+        expect(suggestPairedAccounts(byId('12300'), COA_EN)).toEqual({
+            accumulatedDepreciationAccountId: '12390',
+        });
+    });
+
+    it('pairs nothing when two accumulated accounts tie', () => {
+        expect(suggestPairedAccounts(byId('12001'), COA_EN)).toEqual({});
+    });
+});
