@@ -44,6 +44,9 @@ type AttendanceRow = {
     isLate?: boolean;
     isOutsideRadius?: boolean;
     hasValidSelfie?: boolean;
+    faceMismatch?: boolean;
+    faceUnreadable?: boolean;
+    faceNotChecked?: boolean;
 };
 
 const EMPTY_SUMMARY: MonthOutcomeSummary = {

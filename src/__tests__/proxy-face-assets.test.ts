@@ -63,11 +63,15 @@ async function callProxy(pathname: string): Promise<Response> {
 }
 
 describe('proxy Content-Security-Policy', () => {
-    it("menambah 'wasm-unsafe-eval' hanya di /kiosk", async () => {
+    it("menambah 'wasm-unsafe-eval' hanya di /kiosk dan /my", async () => {
         const kiosk = await callProxy('/kiosk/attendance');
+        const my = await callProxy('/my/absensi');
         const dashboard = await callProxy('/dashboard');
 
         expect(kiosk.headers.get('Content-Security-Policy')).toContain(
+            "'wasm-unsafe-eval'",
+        );
+        expect(my.headers.get('Content-Security-Policy')).toContain(
             "'wasm-unsafe-eval'",
         );
         expect(dashboard.headers.get('Content-Security-Policy')).not.toContain(

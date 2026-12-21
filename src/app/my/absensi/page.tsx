@@ -1,6 +1,7 @@
 import { requireEmployeeSession } from '@/lib/auth/employee-session';
 import { redirect } from 'next/navigation';
 import { getMyAttendanceMonth } from '@/actions/employee/self';
+import { getSelfServiceFaceVerifyEnabled } from '@/actions/employee/attendance';
 import { listMyLeaveRequests } from '@/actions/employee/leave';
 import { listMyOvertimeRequests } from '@/actions/employee/overtime';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,26 +45,29 @@ export default async function MyAbsensiPage({
     const year = Number(sp.year) || new Date().getFullYear();
     const month = Number(sp.month) || new Date().getMonth() + 1;
 
-    const [attRes, leaveRes, overtimeRes] = await Promise.all([
-        getMyAttendanceMonth(year, month).catch(
-            (): AttendanceRes => ({
-                success: false,
-                error: 'Gagal memuat absensi',
-            }),
-        ),
-        listMyLeaveRequests(LEAVE_PREVIEW_LIMIT).catch(
-            (): LeaveRes => ({
-                success: false,
-                error: 'Gagal memuat pengajuan izin',
-            }),
-        ),
-        listMyOvertimeRequests(LEAVE_PREVIEW_LIMIT).catch(
-            (): OvertimeRes => ({
-                success: false,
-                error: 'Gagal memuat pengajuan lembur',
-            }),
-        ),
-    ]);
+    const [attRes, leaveRes, overtimeRes, faceVerifyEnabled] =
+        await Promise.all([
+            getMyAttendanceMonth(year, month).catch(
+                (): AttendanceRes => ({
+                    success: false,
+                    error: 'Gagal memuat absensi',
+                }),
+            ),
+            listMyLeaveRequests(LEAVE_PREVIEW_LIMIT).catch(
+                (): LeaveRes => ({
+                    success: false,
+                    error: 'Gagal memuat pengajuan izin',
+                }),
+            ),
+            listMyOvertimeRequests(LEAVE_PREVIEW_LIMIT).catch(
+                (): OvertimeRes => ({
+                    success: false,
+                    error: 'Gagal memuat pengajuan lembur',
+                }),
+            ),
+            // Gagal baca = fitur dianggap mati; halaman absen tetap normal.
+            getSelfServiceFaceVerifyEnabled().catch(() => false),
+        ]);
     const records: AttendanceRow[] = attRes.data ?? [];
     const leaveRequests = leaveRes.data ?? [];
     const overtimeRequests = overtimeRes.data ?? [];
@@ -86,7 +90,7 @@ export default async function MyAbsensiPage({
         <div className="space-y-4">
             <h1 className="sr-only">Absensi &amp; Izin</h1>
 
-            <MyAttendanceClock />
+            <MyAttendanceClock faceVerifyEnabled={faceVerifyEnabled} />
 
             <div className="grid gap-2">
                 <LeaveRequestSheet />

@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from '@prisma/client';
+import type { FaceCheckStatus, Prisma, PrismaClient } from '@prisma/client';
 import { isValidAttendancePhotoUrl } from '@/lib/media/attendance-photo-url';
 import { isLateForShift, wibDateFrom } from './shift-window';
 import { isStaleOpenSession, staleSessionCutoff } from './stale-session';
@@ -23,6 +23,12 @@ export interface AttendanceFlags {
     isOutsideRadius: boolean;
     /** Selfie masuk berupa path foto absensi internal yang valid. */
     hasValidSelfie: boolean;
+    /** PRESENT dan wajah di selfie masuk/pulang tidak cocok dengan referensi karyawan. */
+    faceMismatch: boolean;
+    /** PRESENT dan wajah tidak terbaca (bukan tepat satu wajah) di selfie. */
+    faceUnreadable: boolean;
+    /** PRESENT dan cek wajah menyala tetapi tidak berjalan (model gagal/lambat/diblokir). */
+    faceNotChecked: boolean;
 }
 
 export type AttendanceRecordWithFlags = AttendanceRecordResult &
@@ -69,7 +75,18 @@ function isRecordOutsideRadius(
     return record.clockInDistance > radiusMeters;
 }
 
-/** Tambahkan penanda turunan (terlambat / luar radius / selfie) tanpa mengubah input. */
+function hasFaceStatus(
+    record: AttendanceRecordResult,
+    status: FaceCheckStatus,
+): boolean {
+    return (
+        record.status === 'PRESENT' &&
+        (record.clockInFaceStatus === status ||
+            record.clockOutFaceStatus === status)
+    );
+}
+
+/** Tambahkan penanda turunan (terlambat / luar radius / selfie / wajah) tanpa mengubah input. */
 export function withAttendanceFlags(
     records: AttendanceRecordResult[],
     context: AttendanceFlagContext,
@@ -79,6 +96,9 @@ export function withAttendanceFlags(
         isLate: isRecordLate(record, context),
         isOutsideRadius: isRecordOutsideRadius(record, context.radiusMeters),
         hasValidSelfie: isValidAttendancePhotoUrl(record.clockInPhotoUrl),
+        faceMismatch: hasFaceStatus(record, 'MISMATCH'),
+        faceUnreadable: hasFaceStatus(record, 'NO_FACE'),
+        faceNotChecked: hasFaceStatus(record, 'NOT_CHECKED'),
     }));
 }
 

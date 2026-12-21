@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { kioskClockIn } from '../attendance';
+import { kioskClockIn, kioskClockOut } from '../attendance';
 import { AttendanceService } from '@/services/hrd/attendance-service';
 import { logger } from '@/lib/config/logger';
 import { FACE_EMBEDDING_DIM } from '@/lib/face/constants';
@@ -26,7 +26,7 @@ vi.mock('@/lib/config/logger', () => ({
     logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 vi.mock('@/services/hrd/attendance-service', () => ({
-    AttendanceService: { clockIn: vi.fn() },
+    AttendanceService: { clockIn: vi.fn(), clockOut: vi.fn() },
 }));
 vi.mock('@/services/hrd/kiosk-face-service', async (importOriginal) => ({
     ...(await importOriginal<
@@ -158,6 +158,34 @@ describe('kioskClockIn with face evidence', () => {
 
         expect(res.success).toBe(true);
         expect(mocks.recordKioskFace).not.toHaveBeenCalled();
+    });
+
+    it('never returns the /my face check fields to the kiosk on clock-in', async () => {
+        vi.mocked(AttendanceService.clockIn).mockResolvedValue({
+            ...CLOCK_IN_RESULT,
+            clockInFaceStatus: 'MISMATCH',
+            clockOutFaceStatus: null,
+        } as never);
+
+        const res = await kioskClockIn('EMP-001', '1234', undefined, PHOTO);
+
+        expect(res.success).toBe(true);
+        expect(JSON.stringify(res.data)).not.toMatch(/Face/);
+        expect(res.data).toMatchObject({ id: 'att-1' });
+    });
+
+    it('never returns the /my face check fields to the kiosk on clock-out', async () => {
+        vi.mocked(AttendanceService.clockOut).mockResolvedValue({
+            ...CLOCK_IN_RESULT,
+            clockInFaceStatus: 'MISMATCH',
+            clockOutFaceStatus: 'NO_FACE',
+        } as never);
+
+        const res = await kioskClockOut('EMP-001', '1234');
+
+        expect(res.success).toBe(true);
+        expect(JSON.stringify(res.data)).not.toMatch(/Face/);
+        expect(res.data).toMatchObject({ id: 'att-1' });
     });
 
     it('behaves exactly as before when no faceInput is sent', async () => {

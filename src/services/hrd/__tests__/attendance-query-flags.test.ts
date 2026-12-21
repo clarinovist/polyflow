@@ -53,6 +53,9 @@ describe('withAttendanceFlags', () => {
                 'isLate',
                 'isOutsideRadius',
                 'hasValidSelfie',
+                'faceMismatch',
+                'faceUnreadable',
+                'faceNotChecked',
             ]),
         );
     });
@@ -161,6 +164,70 @@ describe('withAttendanceFlags', () => {
                 flagsOf(record({ clockInPhotoUrl: url })).hasValidSelfie,
             ).toBe(false);
         });
+    });
+});
+
+describe('face flags', () => {
+    const faceFlags = (overrides: Partial<AttendanceRecordResult>) => {
+        const [result] = withAttendanceFlags([record(overrides)], context());
+        return {
+            faceMismatch: result.faceMismatch,
+            faceUnreadable: result.faceUnreadable,
+            faceNotChecked: result.faceNotChecked,
+        };
+    };
+    const none = {
+        faceMismatch: false,
+        faceUnreadable: false,
+        faceNotChecked: false,
+    };
+
+    it('raises no face flag when the face check never ran (null / undefined)', () => {
+        expect(faceFlags({})).toEqual(none);
+        expect(
+            faceFlags({ clockInFaceStatus: null, clockOutFaceStatus: null }),
+        ).toEqual(none);
+    });
+
+    it.each(['MATCH', 'NO_REFERENCE'] as const)('raises no face flag for %s', (s) => {
+        expect(faceFlags({ clockInFaceStatus: s })).toEqual(none);
+    });
+
+    it('flags MISMATCH on either clock-in or clock-out', () => {
+        expect(faceFlags({ clockInFaceStatus: 'MISMATCH' })).toEqual({
+            ...none,
+            faceMismatch: true,
+        });
+        expect(faceFlags({ clockOutFaceStatus: 'MISMATCH' })).toEqual({
+            ...none,
+            faceMismatch: true,
+        });
+    });
+
+    it('flags NO_FACE as unreadable and NOT_CHECKED as not checked', () => {
+        expect(faceFlags({ clockInFaceStatus: 'NO_FACE' })).toEqual({
+            ...none,
+            faceUnreadable: true,
+        });
+        expect(faceFlags({ clockOutFaceStatus: 'NOT_CHECKED' })).toEqual({
+            ...none,
+            faceNotChecked: true,
+        });
+    });
+
+    it('can raise several face flags at once (in MISMATCH, out NO_FACE)', () => {
+        expect(
+            faceFlags({
+                clockInFaceStatus: 'MISMATCH',
+                clockOutFaceStatus: 'NO_FACE',
+            }),
+        ).toEqual({ ...none, faceMismatch: true, faceUnreadable: true });
+    });
+
+    it('raises no face flag for non-PRESENT records', () => {
+        expect(
+            faceFlags({ status: 'ABSENT', clockInFaceStatus: 'MISMATCH' }),
+        ).toEqual(none);
     });
 });
 

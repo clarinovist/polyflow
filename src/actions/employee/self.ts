@@ -7,6 +7,7 @@ import { resolveDateInWeek } from '@/services/hrd/week-range';
 import { todayWibDateString } from '@/services/hrd/shift-window';
 import { AttendanceService } from '@/services/hrd/attendance-service';
 import { requireEmployeeSession } from '@/lib/auth/employee-session';
+import { omitFaceFields } from '@/services/hrd/attendance-face-fields';
 import { PayrollMonthlyService } from '@/services/hrd/payroll-monthly-service';
 
 /**
@@ -49,7 +50,8 @@ export const getMyAttendanceMonth = withTenant(
                 from,
                 to,
             );
-            return { success: true, data };
+            // Hasil cocok-wajah hanya untuk HRD, bukan karyawan.
+            return { success: true, data: data.map(omitFaceFields) };
         } catch (e) {
             return {
                 success: false,

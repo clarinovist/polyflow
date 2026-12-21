@@ -10,6 +10,11 @@ import {
     resolveGeofence,
 } from '@/services/hrd/attendance-location';
 import { readAttendanceSettings } from '@/services/hrd/attendance-settings-reader';
+import { omitFaceFields } from '@/services/hrd/attendance-face-fields';
+import {
+    isFaceVerifySelfServiceEnabled,
+    runSelfServiceFaceCheck,
+} from '@/services/hrd/self-service-face-service';
 import { rateLimit } from '@/lib/api/rate-limit';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
@@ -58,6 +63,8 @@ function mapError(error: unknown): string {
 export const selfServiceClockIn = withTenant(async function selfServiceClockIn(
     clockInPhotoUrl: string,
     locationEvidence: { latitude: number; longitude: number; accuracy: number },
+    /** Bukti wajah dari klien (tidak dipercaya): {embedding, quality} | {noFace:true}. */
+    face?: unknown,
 ) {
     try {
         const session = await requireEmployeeSession();
@@ -102,10 +109,18 @@ export const selfServiceClockIn = withTenant(async function selfServiceClockIn(
             },
             settings,
         );
+        // Penanda untuk HRD; gagal apa pun tidak boleh menggagalkan absen yang sudah sah.
+        await runSelfServiceFaceCheck(db, settings, {
+            direction: 'in',
+            record: { id: result.id, employeeId: session.employeeId },
+            photoUrl: result.clockInPhotoUrl,
+            face,
+        });
 
         revalidatePath('/my/absensi');
         revalidatePath('/hrd/attendance');
-        return { success: true, data: result };
+        // Hasil cocok-wajah tidak boleh sampai ke karyawan.
+        return { success: true, data: omitFaceFields(result) };
     } catch (error) {
         return { success: false, error: mapError(error) };
     }
@@ -119,6 +134,7 @@ export const selfServiceClockOut = withTenant(
             accuracy: number;
         },
         clockOutPhotoUrl?: string,
+        face?: unknown,
     ) {
         try {
             const session = await requireEmployeeSession();
@@ -155,10 +171,16 @@ export const selfServiceClockOut = withTenant(
                 },
                 settings,
             );
+            await runSelfServiceFaceCheck(db, settings, {
+                direction: 'out',
+                record: { id: result.id, employeeId: session.employeeId },
+                photoUrl: result.clockOutPhotoUrl,
+                face,
+            });
 
             revalidatePath('/my/absensi');
             revalidatePath('/hrd/attendance');
-            return { success: true, data: result };
+            return { success: true, data: omitFaceFields(result) };
         } catch (error) {
             return { success: false, error: mapError(error) };
         }
@@ -187,6 +209,23 @@ export const getMyGeofenceInfo = withTenant(async function getMyGeofenceInfo() {
     }
 });
 
+/**
+ * Klien /my hanya memuat model wajah bila ini true. Gagal apa pun = false
+ * supaya halaman absen berjalan seperti biasa.
+ */
+export const getSelfServiceFaceVerifyEnabled = withTenant(
+    async function getSelfServiceFaceVerifyEnabled(): Promise<boolean> {
+        try {
+            const session = await requireEmployeeSession();
+            if (!session) return false;
+            const settings = await readAttendanceSettings(db);
+            return isFaceVerifySelfServiceEnabled(settings);
+        } catch {
+            return false;
+        }
+    },
+);
+
 export const getMyTodayAttendance = withTenant(
     async function getMyTodayAttendance() {
         try {
@@ -198,7 +237,15 @@ export const getMyTodayAttendance = withTenant(
                 session.employeeId,
             );
 
-            return { success: true, data: status };
+            return {
+                success: true,
+                data: {
+                    ...status,
+                    record: status.record
+                        ? omitFaceFields(status.record)
+                        : null,
+                },
+            };
         } catch (error) {
             return {
                 success: false,

@@ -330,6 +330,41 @@ describe('Employee360AttendanceTab anomaly badges', () => {
         expect(document.body.textContent).not.toMatch(/\b(LATE|PRESENT|ABSENT)\b/);
     });
 
+    it('shows face badges on flagged rows only', async () => {
+        vi.resetAllMocks();
+        mockedTrend.mockResolvedValue({
+            success: true,
+            data: { employeeStatus: 'ACTIVE', points: [] },
+        } as never);
+        mockedCalendar.mockResolvedValue({
+            success: true,
+            data: calendarPayload({
+                records: [
+                    {
+                        ...baseRow,
+                        id: 'face-bad',
+                        shiftName: 'Shift Face Bad',
+                        faceMismatch: true,
+                    },
+                    {
+                        ...baseRow,
+                        id: 'face-ok',
+                        shiftName: 'Shift Face Ok',
+                        faceMismatch: false,
+                    },
+                ],
+            }),
+        } as never);
+        render(<Employee360AttendanceTab employeeId="e-1" />);
+        await waitFor(() => expect(screen.getByText('Shift Face Bad')).toBeTruthy());
+
+        const rows = screen.getAllByRole('row');
+        const bad = rows.find((r) => r.textContent?.includes('Shift Face Bad'))!;
+        const ok = rows.find((r) => r.textContent?.includes('Shift Face Ok'))!;
+        expect(bad.textContent).toContain('Wajah tidak cocok');
+        expect(ok.textContent).not.toContain('Wajah tidak');
+    });
+
     it('shows no anomaly badges for absent rows', async () => {
         vi.resetAllMocks();
         mockedTrend.mockResolvedValue({

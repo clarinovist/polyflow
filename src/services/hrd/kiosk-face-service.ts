@@ -116,7 +116,8 @@ export async function recordKioskFace(
     invalidateCachedGallery(tenantKey);
 }
 
-async function pruneOldEmbeddings(
+/** Pangkas embedding karyawan ke FACE_MAX_EMBEDDINGS_PER_EMPLOYEE terbaru (versi model sekarang). */
+export async function pruneOldEmbeddings(
     db: PrismaClient,
     employeeId: string,
 ): Promise<void> {

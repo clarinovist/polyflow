@@ -38,6 +38,7 @@ import {
     isFaceSuggestEnabled,
     recordKioskFace,
 } from '@/services/hrd/kiosk-face-service';
+import { omitFaceFields } from '@/services/hrd/attendance-face-fields';
 import { logActivity } from '@/lib/tools/audit';
 import { requireHrdApprover, requireHrdFinance } from '@/lib/auth/hrd-access';
 
@@ -589,7 +590,8 @@ export const kioskClockIn = withTenant(async function kioskClockIn(
         );
         revalidatePath('/kiosk/attendance');
         revalidatePath('/hrd/attendance');
-        return { success: true, data: result };
+        // Hasil cocok-wajah /my hanya untuk HRD; kiosk tidak menerimanya.
+        return { success: true, data: omitFaceFields(result) };
     } catch (error) {
         return { success: false, error: await mapKioskError(error) };
     }
@@ -628,7 +630,8 @@ export const kioskClockOut = withTenant(async function kioskClockOut(
         );
         revalidatePath('/kiosk/attendance');
         revalidatePath('/hrd/attendance');
-        return { success: true, data: result };
+        // Hasil cocok-wajah /my hanya untuk HRD; kiosk tidak menerimanya.
+        return { success: true, data: omitFaceFields(result) };
     } catch (error) {
         return { success: false, error: await mapKioskError(error) };
     }

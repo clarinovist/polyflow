@@ -118,6 +118,24 @@ describe('getMyAttendanceMonth', () => {
             expect.any(Date),
         );
     });
+
+    it('never returns the HRD-only face check fields to the employee', async () => {
+        vi.mocked(requireEmployeeSession).mockResolvedValue(session as any);
+        vi.mocked(AttendanceService.listByEmployee).mockResolvedValue([
+            {
+                id: 'rec-1',
+                status: 'PRESENT',
+                clockInFaceStatus: 'MISMATCH',
+                clockOutFaceStatus: 'NO_FACE',
+            },
+        ] as any);
+
+        const result = await getMyAttendanceMonth(2026, 8);
+
+        expect(result.success).toBe(true);
+        expect(JSON.stringify(result.data)).not.toMatch(/Face/);
+        expect(result.data).toEqual([{ id: 'rec-1', status: 'PRESENT' }]);
+    });
 });
 
 describe('getMyProductions', () => {

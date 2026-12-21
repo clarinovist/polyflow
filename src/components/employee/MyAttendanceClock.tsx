@@ -16,6 +16,7 @@ import {
 import { googleMapsUrl } from '@/lib/utils/maps';
 import { toast } from 'sonner';
 import { LiveSelfieCapture } from '@/components/hrd/LiveSelfieCapture';
+import { useSelfieFaceReading } from '@/components/employee/useSelfieFaceReading';
 import {
     selfServiceClockIn,
     selfServiceClockOut,
@@ -124,7 +125,14 @@ function blockedReason(
     return 'Lokasi belum siap — tunggu GPS atau muat ulang.';
 }
 
-export function MyAttendanceClock() {
+interface MyAttendanceClockProps {
+    /** Cek wajah selfie (penanda untuk HRD) menyala. Mati = perilaku lama persis. */
+    faceVerifyEnabled?: boolean;
+}
+
+export function MyAttendanceClock({
+    faceVerifyEnabled = false,
+}: MyAttendanceClockProps) {
     const [today, setToday] = useState<
         (TodayStatus & { staleDate?: string }) | null
     >(null);
@@ -137,6 +145,17 @@ export function MyAttendanceClock() {
     const [geofenceLoadFailed, setGeofenceLoadFailed] = useState(false);
     const [showMap, setShowMap] = useState(false);
     const [pending, startTransition] = useTransition();
+    const { attachVideo, captureFace, consumeFace, clearFace } =
+        useSelfieFaceReading({ enabled: faceVerifyEnabled });
+
+    const handleSelfieCapture = useCallback(
+        (file: File | null) => {
+            setSelfieFile(file);
+            if (file) captureFace();
+            else clearFace();
+        },
+        [captureFace, clearFace],
+    );
 
     const refreshStatus = useCallback(async () => {
         const [attendanceResult, geofenceResult] = await Promise.all([
@@ -306,10 +325,13 @@ export function MyAttendanceClock() {
                     return;
                 }
 
-                const result = await selfServiceClockIn(photoUrl, location);
+                // Maks. 2 dtk; hasil wajah tidak pernah menahan atau menolak absen.
+                const face = await consumeFace();
+                const result = await selfServiceClockIn(photoUrl, location, face);
                 if (result.success) {
                     toast.success('Berhasil absen masuk!');
                     setSelfieFile(null);
+                    clearFace();
                     await refreshStatus();
                 } else {
                     toast.error(result.error ?? 'Gagal absen masuk');
@@ -505,7 +527,8 @@ export function MyAttendanceClock() {
                 {currentStatus === 'NOT_CLOCKED_IN' && (
                     <div className="space-y-4">
                         <LiveSelfieCapture
-                            onCapture={setSelfieFile}
+                            onCapture={handleSelfieCapture}
+                            onVideoElement={attachVideo}
                             disabled={pending}
                             label="Selfie Masuk (wajib)"
                         />

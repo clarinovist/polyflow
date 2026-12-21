@@ -1,5 +1,15 @@
 import type { NextConfig } from 'next';
 
+/**
+ * Aset model wajah (YuNet/SFace ~38 MB) dan WASM onnxruntime-web disajikan
+ * statis dari public/ (diisi scripts/fetch-face-assets.mjs saat build). Nama
+ * berkas tidak ber-hash, jadi masa simpan dibatasi: model berversi di nama
+ * (ganti model = ganti nama berkas) 30 hari; runtime ort 7 hari. Tanpa ini
+ * tiap pembukaan /my atau /kiosk mengunduh ulang lewat data seluler.
+ */
+const FACE_MODEL_CACHE_CONTROL = 'public, max-age=2592000';
+const FACE_ORT_CACHE_CONTROL = 'public, max-age=604800';
+
 const nextConfig: NextConfig = {
     output: 'standalone',
     poweredByHeader: false,
@@ -15,6 +25,22 @@ const nextConfig: NextConfig = {
         serverActions: {
             allowedOrigins: ['*.polyflow.uk', 'polyflow.uk'],
         },
+    },
+    async headers() {
+        return [
+            {
+                source: '/models/face/:path*',
+                headers: [
+                    { key: 'Cache-Control', value: FACE_MODEL_CACHE_CONTROL },
+                ],
+            },
+            {
+                source: '/ort/:path*',
+                headers: [
+                    { key: 'Cache-Control', value: FACE_ORT_CACHE_CONTROL },
+                ],
+            },
+        ];
     },
     async redirects() {
         return [

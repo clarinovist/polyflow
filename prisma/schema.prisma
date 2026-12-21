@@ -4443,6 +4443,11 @@ model AttendanceRecord {
   clockOutLongitude    Decimal?         @db.Decimal(9, 6)
   clockOutAccuracy     Decimal?         @db.Decimal(8, 2)
   clockOutDistance     Decimal?         @db.Decimal(10, 2)
+  /// Hasil cocok-wajah absen /my (penanda untuk HRD; tidak pernah menolak absen). null = fitur mati / tidak berlaku.
+  clockInFaceStatus    FaceCheckStatus?
+  clockInFaceScore     Float?
+  clockOutFaceStatus   FaceCheckStatus?
+  clockOutFaceScore    Float?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
 
@@ -4464,6 +4469,15 @@ enum AttendanceSource {
   KIOSK
   MANUAL
   SELF_SERVICE
+}
+
+/// Hasil pencocokan wajah selfie absen /my terhadap referensi karyawan.
+enum FaceCheckStatus {
+  MATCH
+  MISMATCH
+  NO_REFERENCE
+  NO_FACE
+  NOT_CHECKED
 }
 
 model EmployeeShiftAssignment {

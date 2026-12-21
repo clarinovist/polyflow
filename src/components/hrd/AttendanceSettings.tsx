@@ -45,6 +45,7 @@ const GEOFENCE_MODE_OPTIONS = [
 const defaultSettings: AttendanceSettings = {
     selfServiceEnabled: false,
     faceSuggestEnabled: false,
+    faceVerifySelfServiceEnabled: false,
     geofenceMode: 'off',
     latitude: '',
     longitude: '',
@@ -174,6 +175,29 @@ export function AttendanceSettingsPanel() {
                             setSettings((s) => ({
                                 ...s,
                                 faceSuggestEnabled: v,
+                            }))
+                        }
+                    />
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-0.5">
+                        <Label>Cek Wajah Absen Mandiri /my (uji coba)</Label>
+                        <p className="text-sm text-muted-foreground">
+                            Wajah di selfie absen /my dicocokkan dengan wajah
+                            karyawan yang login. Hasilnya hanya penanda untuk
+                            HRD di rekap absensi; absen tidak pernah ditolak dan
+                            karyawan tidak melihat hasilnya. Data wajah adalah
+                            data pribadi: beri tahu karyawan sebelum menyalakan
+                            fitur ini.
+                        </p>
+                    </div>
+                    <Switch
+                        checked={settings.faceVerifySelfServiceEnabled}
+                        onCheckedChange={(v) =>
+                            setSettings((s) => ({
+                                ...s,
+                                faceVerifySelfServiceEnabled: v,
                             }))
                         }
                     />

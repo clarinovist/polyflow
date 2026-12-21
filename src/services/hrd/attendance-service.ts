@@ -3,6 +3,7 @@ import {
     PrismaClient,
     AttendanceSource,
     AttendanceStatus,
+    type FaceCheckStatus,
 } from '@prisma/client';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors/errors';
 import { logger } from '@/lib/config/logger';
@@ -118,6 +119,12 @@ export interface AttendanceRecordResult {
     clockOutLongitude: number | null;
     clockOutAccuracy: number | null;
     clockOutDistance: number | null;
+    /**
+     * Penanda cocok-wajah absen /my, hanya untuk HRD. Karyawan/kiosk tidak
+     * boleh menerimanya (lihat omitFaceFields).
+     */
+    clockInFaceStatus?: FaceCheckStatus | null;
+    clockOutFaceStatus?: FaceCheckStatus | null;
 }
 
 export interface DailySummary {
@@ -215,6 +222,8 @@ type RecordWithRelations = {
     clockOutLongitude: Prisma.Decimal | null;
     clockOutAccuracy: Prisma.Decimal | null;
     clockOutDistance: Prisma.Decimal | null;
+    clockInFaceStatus?: FaceCheckStatus | null;
+    clockOutFaceStatus?: FaceCheckStatus | null;
     employee: { name: string; code: string };
     workShift: ShiftSelect;
 };
@@ -407,6 +416,8 @@ function buildRecordResult(
         clockOutDistance: record.clockOutDistance
             ? Number(record.clockOutDistance)
             : null,
+        clockInFaceStatus: record.clockInFaceStatus ?? null,
+        clockOutFaceStatus: record.clockOutFaceStatus ?? null,
     };
 }
 

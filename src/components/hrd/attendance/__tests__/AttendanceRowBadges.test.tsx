@@ -60,6 +60,59 @@ describe('AttendanceRowBadges', () => {
         expect(screen.queryByText('Tanpa selfie')).toBeNull();
     });
 
+    it('shows the three face badges for a flagged present record', () => {
+        render(
+            <AttendanceRowBadges
+                record={{
+                    status: 'PRESENT',
+                    ...flags,
+                    faceMismatch: true,
+                    faceUnreadable: true,
+                    faceNotChecked: true,
+                }}
+            />,
+        );
+
+        expect(screen.getByText('Wajah tidak cocok')).toBeTruthy();
+        expect(screen.getByText('Wajah tidak terbaca')).toBeTruthy();
+        expect(screen.getByText('Wajah tidak diperiksa')).toBeTruthy();
+    });
+
+    it.each([
+        ['faceMismatch', 'Wajah tidak cocok'],
+        ['faceUnreadable', 'Wajah tidak terbaca'],
+        ['faceNotChecked', 'Wajah tidak diperiksa'],
+    ])('shows only the badge for %s', (flag, label) => {
+        render(
+            <AttendanceRowBadges
+                record={{ status: 'PRESENT', ...flags, [flag]: true }}
+            />,
+        );
+
+        expect(screen.getByText(label)).toBeTruthy();
+        expect(screen.getAllByText(/^Wajah tidak/)).toHaveLength(1);
+    });
+
+    it('shows no face badge when the flags are false or absent', () => {
+        const { container } = render(
+            <AttendanceRowBadges
+                record={{ status: 'PRESENT', ...flags, faceMismatch: false }}
+            />,
+        );
+
+        expect(container.textContent).toBe('');
+    });
+
+    it('does not show face badges on non-present records', () => {
+        render(
+            <AttendanceRowBadges
+                record={{ status: 'ABSENT', ...flags, faceMismatch: true }}
+            />,
+        );
+
+        expect(screen.queryByText('Wajah tidak cocok')).toBeNull();
+    });
+
     it('tolerates records without derived fields', () => {
         const { container } = render(
             <AttendanceRowBadges record={{ status: 'PRESENT' }} />,

@@ -24,6 +24,9 @@ export interface AttendanceRecord {
     isLate?: boolean;
     isOutsideRadius?: boolean;
     hasValidSelfie?: boolean;
+    faceMismatch?: boolean;
+    faceUnreadable?: boolean;
+    faceNotChecked?: boolean;
 }
 
 export interface DailySummary {

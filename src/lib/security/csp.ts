@@ -1,21 +1,20 @@
 /**
  * Content-Security-Policy per path.
  *
- * Kiosk (/kiosk) menjalankan model wajah lewat onnxruntime-web (WebAssembly)
- * di browser, sehingga butuh 'wasm-unsafe-eval' (izin KOMPILASI WASM, bukan
- * eval JavaScript). Halaman lain tidak berubah.
+ * Kiosk (/kiosk) dan portal karyawan (/my) menjalankan model wajah lewat
+ * onnxruntime-web (WebAssembly) di browser, sehingga butuh 'wasm-unsafe-eval'
+ * (izin KOMPILASI WASM, bukan eval JavaScript). Halaman lain tidak berubah.
  */
-const KIOSK_PATH_PREFIX = '/kiosk';
+const WASM_PATH_PREFIXES = ['/kiosk', '/my'] as const;
 
-function isKioskPath(pathname: string): boolean {
-    return (
-        pathname === KIOSK_PATH_PREFIX ||
-        pathname.startsWith(`${KIOSK_PATH_PREFIX}/`)
+function needsWasm(pathname: string): boolean {
+    return WASM_PATH_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );
 }
 
 export function buildContentSecurityPolicy(pathname: string): string {
-    const scriptSrc = isKioskPath(pathname)
+    const scriptSrc = needsWasm(pathname)
         ? "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
         : "script-src 'self' 'unsafe-inline'";
     return (

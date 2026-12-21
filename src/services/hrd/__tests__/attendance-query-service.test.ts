@@ -40,6 +40,8 @@ function row(overrides: Partial<AttendanceRow> = {}): AttendanceRow {
         clockInAccuracy: null, clockInDistance: null,
         clockOutLatitude: null, clockOutLongitude: null,
         clockOutAccuracy: null, clockOutDistance: null,
+        clockInFaceStatus: null, clockInFaceScore: null,
+        clockOutFaceStatus: null, clockOutFaceScore: null,
         employee: { name: 'Synthetic Alpha', code: 'SYN-A' },
         workShift: {
             id: 'shift-a', name: 'Synthetic day shift',
@@ -186,7 +188,19 @@ describe('AttendanceService query characterization', () => {
             clockInPhotoUrl: null, clockOutPhotoUrl: null, clockInLatitude: -6.1, clockInLongitude: null,
             clockInAccuracy: null, clockInDistance: null, clockOutLatitude: null, clockOutLongitude: null,
             clockOutAccuracy: null, clockOutDistance: 12.34,
+            clockInFaceStatus: null, clockOutFaceStatus: null,
         });
+    });
+
+    it('exposes the /my face check statuses (not the scores) for HRD flags', async () => {
+        const { db } = createDb([row({
+            clockInFaceStatus: 'MISMATCH', clockInFaceScore: 0.12,
+            clockOutFaceStatus: 'MATCH', clockOutFaceScore: 0.8,
+        })]);
+        const [result] = await AttendanceService.listByEmployee(db, 'employee-a', from, to);
+        expect(result).toMatchObject({ clockInFaceStatus: 'MISMATCH', clockOutFaceStatus: 'MATCH' });
+        expect(result).not.toHaveProperty('clockInFaceScore');
+        expect(result).not.toHaveProperty('clockOutFaceScore');
     });
 
     it('retains snapshot fallback rates, partial pay, explicit planned hours and open/null hour semantics', async () => {

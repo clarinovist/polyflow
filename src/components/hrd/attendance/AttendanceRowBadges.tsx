@@ -6,13 +6,16 @@ interface BadgeRecord {
     isLate?: boolean;
     isOutsideRadius?: boolean;
     hasValidSelfie?: boolean;
+    faceMismatch?: boolean;
+    faceUnreadable?: boolean;
+    faceNotChecked?: boolean;
 }
 
 const FLAG_BADGE_CLASS = 'text-[10px]';
 
 /**
  * Badge per baris rekap harian: status (Alfa/Izin) untuk record non-hadir, dan
- * Terlambat / Di luar radius / Tanpa selfie untuk record hadir.
+ * Terlambat / Di luar radius / Tanpa selfie / penanda wajah untuk record hadir.
  */
 export function AttendanceRowBadges({ record }: { record: BadgeRecord }) {
     const isPresent = record.status === 'PRESENT';
@@ -49,6 +52,29 @@ export function AttendanceRowBadges({ record }: { record: BadgeRecord }) {
                     className={`${FLAG_BADGE_CLASS} border-red-500/40 text-red-600`}
                 >
                     Tanpa selfie
+                </Badge>
+            )}
+            {isPresent && record.faceMismatch && (
+                <Badge
+                    variant="outline"
+                    className={`${FLAG_BADGE_CLASS} border-red-500/40 text-red-600`}
+                >
+                    Wajah tidak cocok
+                </Badge>
+            )}
+            {isPresent && record.faceUnreadable && (
+                <Badge
+                    className={`${FLAG_BADGE_CLASS} border-transparent bg-amber-500/15 text-amber-700`}
+                >
+                    Wajah tidak terbaca
+                </Badge>
+            )}
+            {isPresent && record.faceNotChecked && (
+                <Badge
+                    variant="outline"
+                    className={`${FLAG_BADGE_CLASS} text-muted-foreground`}
+                >
+                    Wajah tidak diperiksa
                 </Badge>
             )}
         </div>

@@ -15,6 +15,7 @@ import {
 const ATTENDANCE_SETTING_KEYS = [
     'attendance.selfServiceEnabled',
     'attendance.faceSuggestEnabled',
+    'attendance.faceVerifySelfServiceEnabled',
     'attendance.geofenceEnabled',
     'attendance.geofenceMode',
     'attendance.latitude',
@@ -28,6 +29,8 @@ export interface AttendanceSettings {
     selfServiceEnabled: boolean;
     /** Kiosk menyarankan nama dari wajah (uji coba; bawaan mati). */
     faceSuggestEnabled: boolean;
+    /** Absen /my menandai wajah yang tidak cocok untuk HRD (uji coba; bawaan mati). */
+    faceVerifySelfServiceEnabled: boolean;
     geofenceMode: GeofenceMode;
     latitude: string;
     longitude: string;
@@ -40,6 +43,7 @@ const saveSchema = z
     .object({
         selfServiceEnabled: z.boolean(),
         faceSuggestEnabled: z.boolean(),
+        faceVerifySelfServiceEnabled: z.boolean(),
         geofenceMode: z.enum(['off', 'observe', 'enforce']),
         latitude: z.string(),
         longitude: z.string(),
@@ -163,6 +167,8 @@ export const getAttendanceSettings = withTenant(
                     get('attendance.selfServiceEnabled') === 'true',
                 faceSuggestEnabled:
                     get('attendance.faceSuggestEnabled') === 'true',
+                faceVerifySelfServiceEnabled:
+                    get('attendance.faceVerifySelfServiceEnabled') === 'true',
                 // Same resolver the service uses, so the page can never show a
                 // mode different from the one actually being applied.
                 geofenceMode: resolveGeofenceMode({
@@ -193,6 +199,9 @@ export const saveAttendanceSettings = withTenant(
                 ),
                 'attendance.faceSuggestEnabled': String(
                     parsed.faceSuggestEnabled,
+                ),
+                'attendance.faceVerifySelfServiceEnabled': String(
+                    parsed.faceVerifySelfServiceEnabled,
                 ),
                 'attendance.geofenceMode': parsed.geofenceMode,
                 // The legacy boolean is kept in sync so that rolling the image
