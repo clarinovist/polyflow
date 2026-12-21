@@ -1,22 +1,19 @@
 'use client';
 
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
 import { formatRupiah } from '@/lib/utils/utils';
 import { formatWibDate } from '@/lib/utils/timezone';
 import type {
-    FixedAssetReport,
     FixedAssetReportRow,
     FixedAssetTotals,
 } from '@/services/finance/fixed-asset-report-builder';
+import { COLUMN_COUNT, FixedAssetTableHeader } from './FixedAssetTableHeader';
+import type {
+    ReportSection,
+    ReportView,
+    SortState,
+} from './fixed-asset-report-view';
 
-const COLUMN_COUNT = 15;
 const NUMERIC = 'text-right tabular-nums whitespace-nowrap';
 
 function AssetRow({ row, no }: { row: FixedAssetReportRow; no: number }) {
@@ -43,6 +40,7 @@ function AssetRow({ row, no }: { row: FixedAssetReportRow; no: number }) {
                 {formatRupiah(row.monthlyDepreciation)}
             </TableCell>
             <TableCell className={NUMERIC}>{row.monthsUsed}</TableCell>
+            <TableCell className={NUMERIC}>{row.remainingMonths}</TableCell>
             <TableCell className={NUMERIC}>
                 {formatRupiah(row.accumulatedDepreciation)}
             </TableCell>
@@ -76,7 +74,7 @@ function TotalsRow({
             <TableCell className={NUMERIC}>
                 {formatRupiah(totals.monthlyDepreciation)}
             </TableCell>
-            <TableCell />
+            <TableCell colSpan={2} />
             <TableCell className={NUMERIC}>
                 {formatRupiah(totals.accumulatedDepreciation)}
             </TableCell>
@@ -88,73 +86,58 @@ function TotalsRow({
     );
 }
 
-function GroupRows({
-    group,
+function SectionRows({
+    section,
     startNo,
 }: {
-    group: FixedAssetReport['groups'][number];
+    section: ReportSection;
     startNo: number;
 }) {
     return (
         <>
-            <TableRow className="bg-muted/30">
-                <TableCell colSpan={COLUMN_COUNT} className="font-semibold">
-                    {group.accountCode} - {group.accountName}
-                </TableCell>
-            </TableRow>
-            {group.rows.map((row, index) => (
+            {section.title && (
+                <TableRow className="bg-muted/30">
+                    <TableCell colSpan={COLUMN_COUNT} className="font-semibold">
+                        {section.title}
+                    </TableCell>
+                </TableRow>
+            )}
+            {section.rows.map((row, index) => (
                 <AssetRow key={row.id} row={row} no={startNo + index} />
             ))}
-            <TotalsRow
-                label={`Subtotal ${group.accountName}`}
-                totals={group.subtotal}
-                className="font-medium border-t"
-            />
+            {section.subtotal && (
+                <TotalsRow
+                    label={`Subtotal ${section.title}`}
+                    totals={section.subtotal}
+                    className="font-medium border-t"
+                />
+            )}
         </>
     );
 }
 
-export function FixedAssetTable({ report }: { report: FixedAssetReport }) {
+interface FixedAssetTableProps {
+    view: ReportView;
+    sort: SortState;
+    onSortChange: (sort: SortState) => void;
+}
+
+export function FixedAssetTable({
+    view,
+    sort,
+    onSortChange,
+}: FixedAssetTableProps) {
     let nextNo = 1;
     return (
         <div className="space-y-2">
             <div className="rounded-md border overflow-x-auto">
                 <Table>
-                    <TableHeader>
-                        <TableRow>
-                            <TableHead>No</TableHead>
-                            <TableHead>Kode</TableHead>
-                            <TableHead>Nama</TableHead>
-                            <TableHead>Kategori</TableHead>
-                            <TableHead>Lokasi</TableHead>
-                            <TableHead>Tgl Perolehan</TableHead>
-                            <TableHead className="text-right">
-                                Harga Perolehan
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Nilai Sisa
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Umur (bln)
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Penyusutan/bln
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Bulan Terpakai
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Akumulasi Penyusutan
-                            </TableHead>
-                            <TableHead className="text-right">
-                                Nilai Buku
-                            </TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Sumber</TableHead>
-                        </TableRow>
-                    </TableHeader>
+                    <FixedAssetTableHeader
+                        sort={sort}
+                        onSortChange={onSortChange}
+                    />
                     <TableBody>
-                        {report.groups.length === 0 ? (
+                        {view.sections.length === 0 ? (
                             <TableRow>
                                 <TableCell
                                     colSpan={COLUMN_COUNT}
@@ -166,20 +149,20 @@ export function FixedAssetTable({ report }: { report: FixedAssetReport }) {
                             </TableRow>
                         ) : (
                             <>
-                                {report.groups.map((group) => {
+                                {view.sections.map((section) => {
                                     const startNo = nextNo;
-                                    nextNo += group.rows.length;
+                                    nextNo += section.rows.length;
                                     return (
-                                        <GroupRows
-                                            key={group.accountId}
-                                            group={group}
+                                        <SectionRows
+                                            key={section.key}
+                                            section={section}
                                             startNo={startNo}
                                         />
                                     );
                                 })}
                                 <TotalsRow
                                     label="TOTAL"
-                                    totals={report.grandTotal}
+                                    totals={view.grandTotal}
                                     className="bg-muted/50 font-bold border-t-2"
                                 />
                             </>

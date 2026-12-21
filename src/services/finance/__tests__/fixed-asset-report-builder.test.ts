@@ -80,6 +80,17 @@ describe('buildFixedAssetReport', () => {
         expect(row.statusLabel).toBe('Aktif');
     });
 
+    it('reports remaining useful life in months and never goes negative', () => {
+        const report = build([
+            makeCard({ id: 'a', assetCode: 'FA-1' }),
+            makeCard({ id: 'b', assetCode: 'FA-2', usefulLifeMonths: 2 }),
+        ]);
+
+        const [running, ended] = report.groups[0].rows;
+        expect(running.remainingMonths).toBe(9); // 12 - 3
+        expect(ended.remainingMonths).toBe(0);
+    });
+
     it('excludes assets purchased after the as-of date', () => {
         const report = build([
             makeCard(),

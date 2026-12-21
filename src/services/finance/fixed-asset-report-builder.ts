@@ -79,6 +79,8 @@ export interface FixedAssetReportRow {
     usefulLifeMonths: number;
     monthlyDepreciation: number;
     monthsUsed: number;
+    /** Sisa umur manfaat dalam bulan (tidak pernah negatif). */
+    remainingMonths: number;
     accumulatedDepreciation: number;
     bookValue: number;
     status: FixedAssetStatusValue;
@@ -183,6 +185,10 @@ function toRow(card: FixedAssetCard, asOfInstant: Date): FixedAssetReportRow {
         usefulLifeMonths: card.usefulLifeMonths,
         monthlyDepreciation: snapshot.monthlyDepreciation,
         monthsUsed: snapshot.monthsUsed,
+        remainingMonths: Math.max(
+            0,
+            card.usefulLifeMonths - snapshot.monthsUsed,
+        ),
         accumulatedDepreciation: snapshot.accumulatedDepreciation,
         bookValue: snapshot.bookValue,
         status: card.status,

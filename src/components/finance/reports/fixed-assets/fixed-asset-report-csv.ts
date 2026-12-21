@@ -1,10 +1,10 @@
 import { formatWibDate } from '@/lib/utils/timezone';
 import { rupiahForCsv } from '@/lib/utils/csv-export';
 import type {
-    FixedAssetReport,
     FixedAssetReportRow,
     FixedAssetTotals,
 } from '@/services/finance/fixed-asset-report-builder';
+import type { ReportView } from './fixed-asset-report-view';
 
 export const FIXED_ASSET_CSV_HEADERS = [
     'No',
@@ -18,6 +18,7 @@ export const FIXED_ASSET_CSV_HEADERS = [
     'Umur (bln)',
     'Penyusutan/bln',
     'Bulan Terpakai',
+    'Sisa Umur (bln)',
     'Akumulasi Penyusutan',
     'Nilai Buku',
     'Status',
@@ -39,6 +40,7 @@ function assetRow(row: FixedAssetReportRow, no: number): CsvRow {
         row.usefulLifeMonths,
         rupiahForCsv(row.monthlyDepreciation),
         row.monthsUsed,
+        row.remainingMonths,
         rupiahForCsv(row.accumulatedDepreciation),
         rupiahForCsv(row.bookValue),
         row.statusLabel,
@@ -59,6 +61,7 @@ function totalsRow(label: string, totals: FixedAssetTotals): CsvRow {
         '',
         rupiahForCsv(totals.monthlyDepreciation),
         '',
+        '',
         rupiahForCsv(totals.accumulatedDepreciation),
         rupiahForCsv(totals.bookValue),
         '',
@@ -66,15 +69,17 @@ function totalsRow(label: string, totals: FixedAssetTotals): CsvRow {
     ];
 }
 
-/** Baris CSV: kartu per akun aset, subtotal tiap akun, lalu total keseluruhan. */
-export function buildFixedAssetCsvRows(report: FixedAssetReport): CsvRow[] {
+/**
+ * Baris CSV sesuai urutan tampilan: kartu aset, subtotal tiap akun (hanya
+ * pada tampilan berkelompok), lalu total keseluruhan.
+ */
+export function buildFixedAssetCsvRows(view: ReportView): CsvRow[] {
     let no = 0;
-    const rows = report.groups.flatMap((group) => [
-        ...group.rows.map((row) => assetRow(row, ++no)),
-        totalsRow(
-            `Subtotal ${group.accountCode} ${group.accountName}`,
-            group.subtotal,
-        ),
+    const rows = view.sections.flatMap((section) => [
+        ...section.rows.map((row) => assetRow(row, ++no)),
+        ...(section.subtotal
+            ? [totalsRow(`Subtotal ${section.title}`, section.subtotal)]
+            : []),
     ]);
-    return [...rows, totalsRow('TOTAL', report.grandTotal)];
+    return [...rows, totalsRow('TOTAL', view.grandTotal)];
 }

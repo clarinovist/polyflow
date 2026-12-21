@@ -4,10 +4,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { getFixedAssetReport } from '@/actions/finance/fixed-asset-report';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FixedAssetFilters } from '@/components/finance/reports/fixed-assets/FixedAssetFilters';
 import { FixedAssetTable } from '@/components/finance/reports/fixed-assets/FixedAssetTable';
 import { FixedAssetReconciliation } from '@/components/finance/reports/fixed-assets/FixedAssetReconciliation';
+import {
+    DEFAULT_SORT,
+    buildReportView,
+    type SortState,
+} from '@/components/finance/reports/fixed-assets/fixed-asset-report-view';
 import {
     FIXED_ASSET_CSV_HEADERS,
     buildFixedAssetCsvRows,
@@ -37,6 +44,8 @@ export default function FixedAssetReportPage() {
     const [report, setReport] = useState<FixedAssetReport | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
+    const [sort, setSort] = useState<SortState>(DEFAULT_SORT);
+    const [isGrouped, setIsGrouped] = useState(true);
 
     useEffect(() => {
         let isCurrent = true;
@@ -68,12 +77,17 @@ export default function FixedAssetReportPage() {
         [report],
     );
 
+    const view = useMemo(
+        () => (report ? buildReportView(report, sort, isGrouped) : null),
+        [report, sort, isGrouped],
+    );
+
     const handleDownload = () => {
-        if (!report || report.rowCount === 0) return;
+        if (!report || !view || report.rowCount === 0) return;
         downloadCsv(
             reportFilename('Daftar_Aset_Tetap', report.asOf),
             FIXED_ASSET_CSV_HEADERS,
-            buildFixedAssetCsvRows(report),
+            buildFixedAssetCsvRows(view),
         );
     };
 
@@ -118,14 +132,28 @@ export default function FixedAssetReportPage() {
             )}
 
             <Card>
-                <CardHeader>
+                <CardHeader className="flex flex-row items-center justify-between gap-4">
                     <CardTitle>Daftar Aset Tetap</CardTitle>
+                    <div className="flex items-center gap-2 print:hidden">
+                        <Switch
+                            id="group-by-account"
+                            checked={isGrouped}
+                            onCheckedChange={setIsGrouped}
+                        />
+                        <Label htmlFor="group-by-account">
+                            Kelompokkan per akun
+                        </Label>
+                    </div>
                 </CardHeader>
                 <CardContent>
                     {loading && !report ? (
                         <p className="py-8 text-center text-sm">Memuat...</p>
-                    ) : report ? (
-                        <FixedAssetTable report={report} />
+                    ) : view ? (
+                        <FixedAssetTable
+                            view={view}
+                            sort={sort}
+                            onSortChange={setSort}
+                        />
                     ) : null}
                 </CardContent>
             </Card>
