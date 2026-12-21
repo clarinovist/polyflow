@@ -253,6 +253,10 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
                         key: '/finance/reports/product-margin',
                         label: 'Margin per Produk',
                     },
+                    {
+                        key: '/finance/reports/fixed-assets',
+                        label: 'Daftar Aset Tetap',
+                    },
                     { key: '/finance/reports/tax', label: 'Pajak' },
                     {
                         key: '/finance/reports/maklon',
