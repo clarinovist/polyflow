@@ -156,6 +156,11 @@ COPY --from=builder /app/node_modules/@prisma/debug ./node_modules/@prisma/debug
 COPY --from=builder /app/node_modules/@prisma/fetch-engine ./node_modules/@prisma/fetch-engine
 COPY --from=builder /app/node_modules/@prisma/get-platform ./node_modules/@prisma/get-platform
 
+# Pemeriksa mesin wajah server (dijalankan di layer akhir di bawah).
+COPY --from=builder --chown=nextjs:nodejs \
+  /app/scripts/check-face-runtime.mjs \
+  ./scripts/check-face-runtime.mjs
+
 # Copy runtime and one-shot release entrypoints.
 COPY --chown=nextjs:nodejs entrypoint.sh release-migrate.sh ./
 RUN chmod +x entrypoint.sh release-migrate.sh
@@ -175,6 +180,10 @@ RUN node scripts/close-stale-shells.js --help
 RUN node scripts/align-stock-ledger-rounding.js --help
 RUN node scripts/align-stock-ledger-material.js --help
 RUN node scripts/backfill-order-end-dates.js --help
+# Mesin wajah server: model + WASM onnxruntime-web (node) harus ada di hasil
+# standalone, sharp harus termuat, dan sesi YuNet harus bisa dibuat. Gagal =
+# build gagal (berkas WASM dimuat lewat path runtime, tidak selalu ikut trace).
+RUN node scripts/check-face-runtime.mjs
 
 EXPOSE 3000
 

@@ -31,3 +31,30 @@ export interface FaceBackfillSummary {
     /** Pasangan foto-karyawan palsu, embedding/kualitas rusak, atau duplikat. */
     rejectedInvalid: number;
 }
+
+/** Posisi terakhir yang sudah diproses di daftar kandidat (urut nama, lalu ID). */
+export interface BackfillCursor {
+    employeeName: string;
+    employeeId: string;
+}
+
+export interface ServerBackfillReport extends FaceBackfillSummary {
+    /** Bukan tepat satu wajah di foto. */
+    noFace: number;
+    /** Foto gagal dimuat atau dianalisis. */
+    failedPhotos: number;
+}
+
+/** Hasil satu langkah proses server (halaman HRD memanggil berulang sampai selesai). */
+export interface BackfillChunkResult {
+    report: ServerBackfillReport;
+    /** Foto yang diproses pada panggilan ini. */
+    processedPhotos: number;
+    /** Foto yang masih menunggu setelah panggilan ini. */
+    remainingPhotos: number;
+    /** Kirim balik pada panggilan berikutnya; null bila selesai. */
+    nextCursor: BackfillCursor | null;
+    isDone: boolean;
+    /** Daftar kandidat terpotong batas total/pindai: jalankan lagi setelah selesai. */
+    isPartial: boolean;
+}

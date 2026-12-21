@@ -9,9 +9,6 @@ describe('buildContentSecurityPolicy', () => {
         '/kiosk',
         '/kiosk/attendance',
         '/kiosk/production/abc',
-        '/my',
-        '/my/absensi',
-        '/my/gaji',
     ])(
         'allows WASM compilation on %s',
         (pathname) => {
@@ -23,15 +20,17 @@ describe('buildContentSecurityPolicy', () => {
         },
     );
 
-    it('allows WASM compilation on the exact HRD face reference page only', () => {
-        const csp = buildContentSecurityPolicy('/hrd/attendance/face-reference');
-
-        expect(csp).toContain(
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';",
-        );
-        expect(csp).not.toContain("'unsafe-eval'");
-        expect(csp.replace(" 'wasm-unsafe-eval'", '')).toBe(BASELINE);
-    });
+    it.each([
+        '/my',
+        '/my/absensi',
+        '/my/gaji',
+        '/hrd/attendance/face-reference',
+    ])(
+        'no longer needs WASM compilation on %s (face check runs on the server)',
+        (pathname) => {
+            expect(buildContentSecurityPolicy(pathname)).toBe(BASELINE);
+        },
+    );
 
     it.each([
         '/',
@@ -56,7 +55,7 @@ describe('buildContentSecurityPolicy', () => {
         expect(buildContentSecurityPolicy(pathname)).toBe(BASELINE);
     });
 
-    it.each(['/kiosk/attendance', '/my/absensi'])(
+    it.each(['/kiosk/attendance'])(
         'only differs from the baseline in script-src on %s',
         (pathname) => {
             const csp = buildContentSecurityPolicy(pathname);

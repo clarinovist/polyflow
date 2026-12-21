@@ -4,6 +4,7 @@ import {
     detectFaces,
     nonMaxSuppression,
     pickLargestFace,
+    readYuNetOutputs,
     secondFaceAreaRatio,
     type DetectedFace,
     type YuNetOutputs,
@@ -173,5 +174,29 @@ describe('secondFaceAreaRatio', () => {
         const copy = [...faces];
         expect(secondFaceAreaRatio(faces)).toBe(1);
         expect(faces).toEqual(copy);
+    });
+});
+
+describe('readYuNetOutputs', () => {
+    it('groups session tensors by head and stride in stride order', () => {
+        const result = Object.fromEntries(
+            ['cls', 'obj', 'bbox', 'kps'].flatMap((head) =>
+                [8, 16, 32].map((stride) => [
+                    `${head}_${stride}`,
+                    { data: new Float32Array([stride]), dims: [1] },
+                ]),
+            ),
+        );
+
+        const outputs = readYuNetOutputs(result);
+
+        expect(outputs.cls.map((a) => a[0])).toEqual([8, 16, 32]);
+        expect(outputs.kps.map((a) => a[0])).toEqual([8, 16, 32]);
+        expect(outputs.bbox).toHaveLength(3);
+        expect(outputs.obj).toHaveLength(3);
+    });
+
+    it('throws when a head is missing from the session result', () => {
+        expect(() => readYuNetOutputs({})).toThrow();
     });
 });

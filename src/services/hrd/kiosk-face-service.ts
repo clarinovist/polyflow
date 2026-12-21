@@ -5,7 +5,6 @@ import {
     FACE_MODEL_VERSION,
 } from '@/lib/face/constants';
 import {
-    invalidateCachedGallery,
     readCachedGallery,
     writeCachedGallery,
 } from '@/lib/face/gallery-cache';
@@ -71,40 +70,25 @@ export async function suggestEmployeesByFace(
     return rankFaceSuggestions(embedding, gallery);
 }
 
-export interface RecordKioskFaceParams {
-    tenantKey: string;
+export interface LogKioskFaceSuggestionParams {
     /** Dari hasil clock-in terverifikasi PIN, bukan dari klien. */
     employeeId: string;
-    sourcePhotoUrl: string;
     face: unknown;
 }
 
 /**
- * Simpan wajah setelah clock-in sukses: embedding (dipangkas ke N terbaru) dan
- * log akurasi. Melempar bila input tidak valid atau DB gagal; pemanggil wajib
- * menangkapnya supaya absen tidak pernah gagal karena ini.
+ * Catat akurasi saran wajah kiosk dari data saran klien (kandidat teratas yang
+ * sempat tampil vs karyawan sebenarnya). Embedding klien TIDAK disimpan:
+ * referensi wajah dibangun server dari selfie. Melempar bila input tidak valid
+ * atau DB gagal; pemanggil wajib menangkapnya supaya absen tidak pernah gagal.
  */
-export async function recordKioskFace(
+export async function logKioskFaceSuggestion(
     db: PrismaClient,
-    { tenantKey, employeeId, sourcePhotoUrl, face }: RecordKioskFaceParams,
+    { employeeId, face }: LogKioskFaceSuggestionParams,
 ): Promise<void> {
     const parsed = parseKioskFaceInput(face);
     if (!parsed.ok) throw new RangeError(parsed.error);
     const input: Required<KioskFaceInput> = parsed.value;
-
-    await db.employeeFaceEmbedding.createMany({
-        data: [
-            {
-                employeeId,
-                embedding: input.embedding,
-                sourcePhotoUrl,
-                modelVersion: FACE_MODEL_VERSION,
-                quality: input.quality,
-            },
-        ],
-        skipDuplicates: true,
-    });
-    await pruneOldEmbeddings(db, employeeId);
     await db.kioskFaceSuggestionLog.create({
         data: {
             actualEmployeeId: employeeId,
@@ -113,7 +97,6 @@ export async function recordKioskFace(
             modelVersion: FACE_MODEL_VERSION,
         },
     });
-    invalidateCachedGallery(tenantKey);
 }
 
 /** Pangkas embedding karyawan ke FACE_MAX_EMBEDDINGS_PER_EMPLOYEE terbaru (versi model sekarang). */

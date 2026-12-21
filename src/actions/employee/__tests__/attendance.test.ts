@@ -12,6 +12,10 @@ const dbMock = vi.hoisted(() => ({
     },
     attendanceRecord: { update: vi.fn() },
 }));
+const jobMocks = vi.hoisted(() => ({
+    capture: vi.fn(),
+    schedule: vi.fn(),
+}));
 vi.mock('@/lib/core/prisma', () => ({
     prisma: dbMock,
     getTenantIdFromContext: () => 't1',
@@ -38,6 +42,14 @@ vi.mock('@/services/hrd/attendance-service', () => ({
 vi.mock('next/cache', () => ({
     revalidatePath: vi.fn(),
 }));
+vi.mock('@/lib/storage/r2', () => ({ getTenantPrefix: vi.fn() }));
+vi.mock('@/services/hrd/server-face-deps', () => ({
+    defaultFaceServerDeps: {},
+}));
+vi.mock('@/services/hrd/server-face-jobs', () => ({
+    captureFaceJobContext: jobMocks.capture,
+    scheduleSelfServiceFaceCheck: jobMocks.schedule,
+}));
 vi.mock('next/headers', () => ({
     headers: vi.fn(() => Promise.resolve(new Map([['x-forwarded-for', '127.0.0.1']]))),
 }));
@@ -47,13 +59,11 @@ import { readAttendanceSettings } from '@/services/hrd/attendance-settings-reade
 import { AttendanceService } from '@/services/hrd/attendance-service';
 import { rateLimit } from '@/lib/api/rate-limit';
 import { logger } from '@/lib/config/logger';
-import { FACE_EMBEDDING_DIM } from '@/lib/face/constants';
 import {
     selfServiceClockIn,
     selfServiceClockOut,
     getMyTodayAttendance,
     getMyGeofenceInfo,
-    getSelfServiceFaceVerifyEnabled,
 } from '../attendance';
 
 describe('selfServiceClockIn', () => {
@@ -343,7 +353,7 @@ describe('getMyGeofenceInfo', () => {
     });
 });
 
-describe('face verification on self-service attendance', () => {
+describe('server-side face check on self-service attendance', () => {
     const FACE_ON = {
         'attendance.selfServiceEnabled': 'true',
         'attendance.geofenceEnabled': 'false',
@@ -355,11 +365,8 @@ describe('face verification on self-service attendance', () => {
     };
     const LOCATION = { latitude: -6.12, longitude: 106.12, accuracy: 10 };
     const PHOTO = '/api/images/t/attendance/emp-1/in.jpg';
-    const unit = (index = 0) =>
-        Array.from({ length: FACE_EMBEDDING_DIM }, (_, i) =>
-            i === index ? 1 : 0,
-        );
-    const reading = (index = 0) => ({ embedding: unit(index), quality: 0.9 });
+    const CLIENT_FACE = { embedding: [1, 0, 0], quality: 0.9, recordId: 'rec-from-client' };
+    const JOB_CONTEXT = { tenantKey: 't1', tenantPrefix: 'acme' };
     const SERVICE_RECORD = {
         id: 'rec-from-service',
         employeeId: 'emp-1',
@@ -383,132 +390,117 @@ describe('face verification on self-service attendance', () => {
         vi.mocked(AttendanceService.clockOutSelfService).mockResolvedValue(
             SERVICE_RECORD as any,
         );
-        dbMock.employeeFaceEmbedding.findMany.mockResolvedValue([]);
-        dbMock.employeeFaceEmbedding.createMany.mockResolvedValue({ count: 1 });
-        dbMock.attendanceRecord.update.mockResolvedValue({});
+        jobMocks.capture.mockResolvedValue(JOB_CONTEXT);
     });
 
-    it('does not touch the database for faces when the flag is off', async () => {
+    it('schedules nothing and captures no context when the flag is off', async () => {
         vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_OFF as any);
 
-        const result = await selfServiceClockIn('photo-url', LOCATION, reading());
+        const result = await selfServiceClockIn('photo-url', LOCATION);
 
         expect(result.success).toBe(true);
+        expect(jobMocks.capture).not.toHaveBeenCalled();
+        expect(jobMocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('schedules the check with the record id and stored photo from the service, not the client', async () => {
+        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+
+        const result = await selfServiceClockIn('photo-url', LOCATION, CLIENT_FACE);
+
+        expect(result.success).toBe(true);
+        expect(jobMocks.schedule).toHaveBeenCalledTimes(1);
+        expect(jobMocks.schedule).toHaveBeenCalledWith(JOB_CONTEXT, {
+            record: { id: 'rec-from-service', employeeId: 'emp-1' },
+            photoUrl: PHOTO,
+        });
+    });
+
+    it('ignores the face sent by the client: no status or reference is written by the action', async () => {
+        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+
+        await selfServiceClockIn('photo-url', LOCATION, CLIENT_FACE);
+        await selfServiceClockIn('photo-url', LOCATION, { noFace: true });
+
         expect(dbMock.attendanceRecord.update).not.toHaveBeenCalled();
-        expect(dbMock.employeeFaceEmbedding.findMany).not.toHaveBeenCalled();
-    });
-
-    it('records the result on the record id returned by the service, not one from the client', async () => {
-        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
-        dbMock.employeeFaceEmbedding.findMany.mockResolvedValue([
-            { embedding: unit(0) },
-        ]);
-
-        await selfServiceClockIn('photo-url', LOCATION, {
-            ...reading(0),
-            recordId: 'rec-from-client',
-        });
-
-        expect(dbMock.attendanceRecord.update).toHaveBeenCalledWith({
-            where: { id: 'rec-from-service' },
-            data: { clockInFaceStatus: 'MATCH', clockInFaceScore: 1 },
-        });
-        expect(dbMock.employeeFaceEmbedding.findMany).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ employeeId: 'emp-1' }),
-            }),
-        );
-    });
-
-    it('keeps the stored selfie URL as the source of a new reference, only on MATCH', async () => {
-        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
-
-        dbMock.employeeFaceEmbedding.findMany.mockResolvedValue([
-            { embedding: unit(1) },
-        ]);
-        await selfServiceClockIn('photo-url', LOCATION, reading(0));
         expect(dbMock.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
-
-        dbMock.employeeFaceEmbedding.findMany.mockResolvedValue([
-            { embedding: unit(0) },
-        ]);
-        await selfServiceClockIn('photo-url', LOCATION, reading(0));
-        expect(dbMock.employeeFaceEmbedding.createMany).toHaveBeenCalledWith(
-            expect.objectContaining({
-                data: [expect.objectContaining({ sourcePhotoUrl: PHOTO })],
-            }),
-        );
+        expect(jobMocks.schedule.mock.calls[0]).toEqual(jobMocks.schedule.mock.calls[1]);
     });
 
-    it('marks NOT_CHECKED when the flag is on but the client sent no face', async () => {
+    it('does not schedule when the stored record has no clock-in photo', async () => {
         vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+        vi.mocked(AttendanceService.clockInSelfService).mockResolvedValue({
+            ...SERVICE_RECORD,
+            clockInPhotoUrl: null,
+        } as any);
 
-        await selfServiceClockIn('photo-url', LOCATION);
-
-        expect(dbMock.attendanceRecord.update).toHaveBeenCalledWith({
-            where: { id: 'rec-from-service' },
-            data: { clockInFaceStatus: 'NOT_CHECKED', clockInFaceScore: null },
-        });
-    });
-
-    it('still succeeds when the face check itself fails, and logs no embedding', async () => {
-        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
-        dbMock.attendanceRecord.update.mockRejectedValue(
-            new Error('boom ' + unit(0).join(',')),
-        );
-
-        const result = await selfServiceClockIn('photo-url', LOCATION, reading());
+        const result = await selfServiceClockIn('photo-url', LOCATION);
 
         expect(result.success).toBe(true);
-        expect(logger.error).toHaveBeenCalled();
+        expect(jobMocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('returns success without waiting for the job, which keeps running detached', async () => {
+        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+        let jobFinished = false;
+        jobMocks.schedule.mockImplementation(() => {
+            void new Promise<void>((resolve) => setTimeout(resolve, 50)).then(() => {
+                jobFinished = true;
+            });
+        });
+
+        const result = await selfServiceClockIn('photo-url', LOCATION);
+
+        expect(result.success).toBe(true);
+        expect(jobFinished).toBe(false);
+    });
+
+    it('still succeeds when scheduling fails, and logs only the error name', async () => {
+        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+        jobMocks.capture.mockRejectedValue(new Error('boom 0.1,0.2'));
+
+        const result = await selfServiceClockIn('photo-url', LOCATION);
+
+        expect(result.success).toBe(true);
+        expect(logger.error).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(vi.mocked(logger.error).mock.calls)).not.toContain(
             'boom',
         );
     });
 
-    it('does not run the face check when clock-in itself fails', async () => {
+    it('does not schedule when clock-in itself fails', async () => {
         vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
         vi.mocked(AttendanceService.clockInSelfService).mockRejectedValue(
             new Error('Sudah absen shift ini hari ini'),
         );
 
-        const result = await selfServiceClockIn('photo-url', LOCATION, reading());
+        const result = await selfServiceClockIn('photo-url', LOCATION);
 
         expect(result.success).toBe(false);
+        expect(jobMocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('never checks faces on clock-out, even with a photo and a client face', async () => {
+        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
+
+        const result = await selfServiceClockOut(LOCATION, PHOTO, CLIENT_FACE);
+
+        expect(result.success).toBe(true);
+        expect(jobMocks.schedule).not.toHaveBeenCalled();
         expect(dbMock.attendanceRecord.update).not.toHaveBeenCalled();
     });
 
     it('never returns face results to the employee on clock-in or clock-out', async () => {
         vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
 
-        const inResult = await selfServiceClockIn('photo-url', LOCATION, reading());
-        const outResult = await selfServiceClockOut(LOCATION, PHOTO, reading());
+        const inResult = await selfServiceClockIn('photo-url', LOCATION);
+        const outResult = await selfServiceClockOut(LOCATION, PHOTO);
 
         for (const result of [inResult, outResult]) {
             expect(result.success).toBe(true);
             expect(JSON.stringify(result.data)).not.toMatch(/Face/);
             expect(result.data).toMatchObject({ id: 'rec-from-service' });
         }
-    });
-
-    it('checks clock-out only when a clock-out photo was sent', async () => {
-        vi.mocked(readAttendanceSettings).mockResolvedValue(FACE_ON as any);
-        vi.mocked(AttendanceService.clockOutSelfService).mockResolvedValue({
-            ...SERVICE_RECORD,
-            clockOutPhotoUrl: null,
-        } as any);
-
-        await selfServiceClockOut(LOCATION);
-        expect(dbMock.attendanceRecord.update).not.toHaveBeenCalled();
-
-        vi.mocked(AttendanceService.clockOutSelfService).mockResolvedValue(
-            SERVICE_RECORD as any,
-        );
-        await selfServiceClockOut(LOCATION, PHOTO, { noFace: true });
-        expect(dbMock.attendanceRecord.update).toHaveBeenCalledWith({
-            where: { id: 'rec-from-service' },
-            data: { clockOutFaceStatus: 'NO_FACE', clockOutFaceScore: null },
-        });
     });
 
     it('hides face fields from the employee\'s own today status', async () => {
@@ -523,40 +515,5 @@ describe('face verification on self-service attendance', () => {
         expect(result.success).toBe(true);
         expect(JSON.stringify(result.data)).not.toMatch(/Face/);
         expect(result.data?.record).toMatchObject({ id: 'rec-from-service' });
-    });
-});
-
-describe('getSelfServiceFaceVerifyEnabled', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('is false without an employee session', async () => {
-        vi.mocked(requireEmployeeSession).mockResolvedValue(null);
-
-        await expect(getSelfServiceFaceVerifyEnabled()).resolves.toBe(false);
-        expect(readAttendanceSettings).not.toHaveBeenCalled();
-    });
-
-    it('reflects the setting', async () => {
-        vi.mocked(requireEmployeeSession).mockResolvedValue({
-            employeeId: 'emp-1',
-        } as any);
-        vi.mocked(readAttendanceSettings).mockResolvedValue({
-            'attendance.faceVerifySelfServiceEnabled': 'true',
-        } as any);
-        await expect(getSelfServiceFaceVerifyEnabled()).resolves.toBe(true);
-
-        vi.mocked(readAttendanceSettings).mockResolvedValue({} as any);
-        await expect(getSelfServiceFaceVerifyEnabled()).resolves.toBe(false);
-    });
-
-    it('fails closed (false) when reading the setting throws', async () => {
-        vi.mocked(requireEmployeeSession).mockResolvedValue({
-            employeeId: 'emp-1',
-        } as any);
-        vi.mocked(readAttendanceSettings).mockRejectedValue(new Error('db'));
-
-        await expect(getSelfServiceFaceVerifyEnabled()).resolves.toBe(false);
     });
 });

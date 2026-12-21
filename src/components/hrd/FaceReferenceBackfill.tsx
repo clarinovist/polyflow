@@ -44,12 +44,13 @@ function SummaryLines({ outcome }: { outcome: BackfillOutcome }) {
                             Ditolak server (data tidak valid):{' '}
                             {report.rejectedInvalid}
                         </li>
-                        <li>Gagal disimpan: {report.saveFailed}</li>
                     </ul>
                 </>
             )}
-            {outcome.saveError ? (
-                <p className="text-destructive">{outcome.saveError}</p>
+            {outcome.error ? (
+                <p className="text-destructive" role="alert">
+                    {outcome.error}
+                </p>
             ) : null}
             {outcome.isPartial ? (
                 <p className="text-muted-foreground">
@@ -79,10 +80,10 @@ export function FaceReferenceBackfill() {
                 <CardDescription>
                     Memakai selfie absen yang sudah ada (maks 10 terbaru per
                     karyawan aktif) untuk membuat data wajah awal. Proses
-                    berjalan di browser ini; jangan tutup halaman sampai
-                    selesai. Selfie yang wajahnya tidak sesuai dengan wajah lain
-                    milik karyawan itu otomatis dilewati. Data wajah adalah data
-                    pribadi: beri tahu karyawan sebelum memakainya.
+                    dikerjakan server secara bertahap; jangan tutup halaman
+                    sampai selesai. Selfie yang wajahnya tidak sesuai dengan
+                    wajah lain milik karyawan itu otomatis dilewati. Data wajah
+                    adalah data pribadi: beri tahu karyawan sebelum memakainya.
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -101,7 +102,7 @@ export function FaceReferenceBackfill() {
                         <p className="text-sm text-muted-foreground">
                             {progress.total > 0
                                 ? `${progress.processed} / ${progress.total} foto`
-                                : 'Menyiapkan daftar foto dan model wajah...'}
+                                : 'Menyiapkan daftar foto...'}
                         </p>
                     </div>
                 ) : null}

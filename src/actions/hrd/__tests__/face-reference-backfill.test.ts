@@ -1,78 +1,96 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { BusinessRuleError } from '@/lib/errors/errors';
-import {
-    listFaceBackfillCandidatesAction,
-    saveFaceBackfillBatchAction,
-} from '../face-reference-backfill';
+import { runFaceBackfillChunkAction } from '../face-reference-backfill';
 
 const mocks = vi.hoisted(() => ({
     requireHrdApprover: vi.fn(),
-    list: vi.fn(),
-    save: vi.fn(),
+    capture: vi.fn(),
+    runChunk: vi.fn(),
 }));
 
 vi.mock('@/lib/core/tenant', () => ({ withTenant: (fn: unknown) => fn }));
-vi.mock('@/lib/core/prisma', () => ({ prisma: { tag: 'db' } }));
 vi.mock('@/lib/auth/hrd-access', () => ({
     requireHrdApprover: () => mocks.requireHrdApprover(),
 }));
-vi.mock('@/services/hrd/face-reference-backfill-service', () => ({
-    listFaceBackfillCandidates: (...args: unknown[]) => mocks.list(...args),
-    saveFaceBackfillBatch: (...args: unknown[]) => mocks.save(...args),
+vi.mock('@/services/hrd/server-face-jobs', () => ({
+    captureFaceJobContext: () => mocks.capture(),
+}));
+vi.mock('@/services/hrd/server-face-deps', () => ({
+    defaultFaceServerDeps: { tag: 'deps' },
+}));
+vi.mock('@/services/hrd/server-face-reference-service', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('@/services/hrd/server-face-reference-service')
+    >()),
+    runServerFaceBackfillChunk: (...args: unknown[]) => mocks.runChunk(...args),
 }));
 
 const DENIED = 'Unauthorized: Hanya admin atau HRD';
+const CONTEXT = { db: { tag: 'db' }, tenantKey: 't1', tenantPrefix: 'acme' };
+const CHUNK = {
+    report: {},
+    processedPhotos: 3,
+    remainingPhotos: 0,
+    nextCursor: null,
+    isDone: true,
+    isPartial: false,
+};
 
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireHrdApprover.mockResolvedValue({ user: { id: 'u1' } });
+    mocks.capture.mockResolvedValue(CONTEXT);
+    mocks.runChunk.mockResolvedValue(CHUNK);
 });
 
-describe('face reference backfill actions', () => {
-    it('refuses listing for roles other than ADMIN/HRD and never reads data', async () => {
+describe('runFaceBackfillChunkAction', () => {
+    it('refuses roles other than ADMIN/HRD and never touches photos or data', async () => {
         mocks.requireHrdApprover.mockRejectedValue(new BusinessRuleError(DENIED));
 
-        const result = await listFaceBackfillCandidatesAction();
+        const result = await runFaceBackfillChunkAction();
 
         expect(result.success).toBe(false);
-        expect(mocks.list).not.toHaveBeenCalled();
+        expect(mocks.capture).not.toHaveBeenCalled();
+        expect(mocks.runChunk).not.toHaveBeenCalled();
     });
 
-    it('refuses saving for roles other than ADMIN/HRD and never writes', async () => {
-        mocks.requireHrdApprover.mockRejectedValue(new BusinessRuleError(DENIED));
+    it('runs a chunk from the start with the captured tenant context', async () => {
+        const result = await runFaceBackfillChunkAction();
 
-        const result = await saveFaceBackfillBatchAction([{ employeeId: 'e1' }]);
-
-        expect(result.success).toBe(false);
-        expect(mocks.save).not.toHaveBeenCalled();
+        expect(result).toEqual({ success: true, data: CHUNK });
+        expect(mocks.runChunk).toHaveBeenCalledWith(
+            { tag: 'deps' },
+            { ...CONTEXT, cursor: null },
+        );
     });
 
-    it('lists candidates for an approver using the tenant db', async () => {
-        mocks.list.mockResolvedValue({ candidates: [], employeeCount: 0 });
+    it('forwards a valid cursor', async () => {
+        const cursor = { employeeName: 'Budi', employeeId: 'e1' };
 
-        const result = await listFaceBackfillCandidatesAction();
+        await runFaceBackfillChunkAction(cursor);
 
-        expect(result).toEqual({
-            success: true,
-            data: { candidates: [], employeeCount: 0 },
+        expect(mocks.runChunk).toHaveBeenCalledWith(
+            { tag: 'deps' },
+            { ...CONTEXT, cursor },
+        );
+    });
+
+    it('rejects a malformed cursor before running anything', async () => {
+        const result = await runFaceBackfillChunkAction({ employeeName: 5 });
+
+        expect(result).toMatchObject({
+            success: false,
+            error: 'Penanda lanjutan tidak valid',
         });
-        expect(mocks.list).toHaveBeenCalledWith({ tag: 'db' });
-    });
-
-    it('forwards the raw items to the service for validation', async () => {
-        const items = [{ employeeId: 'e1' }];
-        mocks.save.mockResolvedValue({ saved: 0 });
-
-        const result = await saveFaceBackfillBatchAction(items);
-
-        expect(result.success).toBe(true);
-        expect(mocks.save).toHaveBeenCalledWith({ tag: 'db' }, items);
+        expect(mocks.runChunk).not.toHaveBeenCalled();
     });
 
     it('returns the service error message as a failed result', async () => {
-        mocks.save.mockRejectedValue(new BusinessRuleError('Gagal menyimpan data wajah. Coba lagi.'));
+        mocks.runChunk.mockRejectedValue(
+            new BusinessRuleError('Gagal menyimpan data wajah. Coba lagi.'),
+        );
 
-        const result = await saveFaceBackfillBatchAction([]);
+        const result = await runFaceBackfillChunkAction();
 
         expect(result).toMatchObject({
             success: false,

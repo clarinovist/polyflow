@@ -1,16 +1,15 @@
 /**
  * Content-Security-Policy per path.
  *
- * Kiosk (/kiosk) dan portal karyawan (/my) menjalankan model wajah lewat
- * onnxruntime-web (WebAssembly) di browser, sehingga butuh 'wasm-unsafe-eval'
- * (izin KOMPILASI WASM, bukan eval JavaScript). Halaman "bangun data wajah"
- * HRD juga, tetapi hanya path TEPAT itu (tanpa subpath). Halaman lain tidak berubah.
+ * Hanya kiosk (/kiosk) yang masih menjalankan model wajah di browser lewat
+ * onnxruntime-web (WebAssembly; saran nama live), sehingga butuh
+ * 'wasm-unsafe-eval' (izin KOMPILASI WASM, bukan eval JavaScript). Portal
+ * karyawan (/my) dan halaman data wajah HRD sekarang dikerjakan server, jadi
+ * tidak lagi membutuhkannya. Halaman lain tidak berubah.
  */
-const WASM_PATH_PREFIXES = ['/kiosk', '/my'] as const;
-const WASM_EXACT_PATHS = ['/hrd/attendance/face-reference'] as const;
+const WASM_PATH_PREFIXES = ['/kiosk'] as const;
 
 function needsWasm(pathname: string): boolean {
-    if ((WASM_EXACT_PATHS as readonly string[]).includes(pathname)) return true;
     return WASM_PATH_PREFIXES.some(
         (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );

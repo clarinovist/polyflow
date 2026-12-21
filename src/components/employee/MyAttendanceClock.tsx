@@ -16,7 +16,6 @@ import {
 import { googleMapsUrl } from '@/lib/utils/maps';
 import { toast } from 'sonner';
 import { LiveSelfieCapture } from '@/components/hrd/LiveSelfieCapture';
-import { useSelfieFaceReading } from '@/components/employee/useSelfieFaceReading';
 import {
     selfServiceClockIn,
     selfServiceClockOut,
@@ -125,14 +124,7 @@ function blockedReason(
     return 'Lokasi belum siap — tunggu GPS atau muat ulang.';
 }
 
-interface MyAttendanceClockProps {
-    /** Cek wajah selfie (penanda untuk HRD) menyala. Mati = perilaku lama persis. */
-    faceVerifyEnabled?: boolean;
-}
-
-export function MyAttendanceClock({
-    faceVerifyEnabled = false,
-}: MyAttendanceClockProps) {
+export function MyAttendanceClock() {
     const [today, setToday] = useState<
         (TodayStatus & { staleDate?: string }) | null
     >(null);
@@ -145,17 +137,6 @@ export function MyAttendanceClock({
     const [geofenceLoadFailed, setGeofenceLoadFailed] = useState(false);
     const [showMap, setShowMap] = useState(false);
     const [pending, startTransition] = useTransition();
-    const { attachVideo, captureFace, consumeFace, clearFace } =
-        useSelfieFaceReading({ enabled: faceVerifyEnabled });
-
-    const handleSelfieCapture = useCallback(
-        (file: File | null) => {
-            setSelfieFile(file);
-            if (file) captureFace();
-            else clearFace();
-        },
-        [captureFace, clearFace],
-    );
 
     const refreshStatus = useCallback(async () => {
         const [attendanceResult, geofenceResult] = await Promise.all([
@@ -180,13 +161,18 @@ export function MyAttendanceClock({
 
     const geofence = geofenceInfo?.geofence ?? null;
     const configInvalid = geofenceInfo?.configInvalid ?? false;
-    const selfServiceOff = geofenceInfo !== null && !geofenceInfo.selfServiceEnabled;
+    const selfServiceOff =
+        geofenceInfo !== null && !geofenceInfo.selfServiceEnabled;
     const proximity = describeGeofenceProximity(geofence, location);
     const isProximityBlocked =
         proximity.kind === 'outside' ||
         proximity.kind === 'accuracy-poor' ||
         proximity.kind === 'waiting-gps';
-    const isBlocked = isProximityBlocked || selfServiceOff || configInvalid || geofenceLoadFailed;
+    const isBlocked =
+        isProximityBlocked ||
+        selfServiceOff ||
+        configInvalid ||
+        geofenceLoadFailed;
 
     const indicator = describeIndicator(
         proximity,
@@ -201,10 +187,7 @@ export function MyAttendanceClock({
     }, [refreshStatus]);
 
     const requestLocation = useCallback(() => {
-        if (
-            typeof navigator === 'undefined' ||
-            !navigator.geolocation
-        ) {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) {
             setLocationError('GPS tidak didukung di browser ini');
             return;
         }
@@ -256,9 +239,28 @@ export function MyAttendanceClock({
 
         startTransition(async () => {
             type UploadAttempt =
-                | { kind: 'nonJson'; status: number; contentType: string | null }
-                | { kind: 'jsonError'; status: number; parsed: { error?: string; publicUrl?: string; url?: string } | null }
-                | { kind: 'ok'; parsed: { error?: string; publicUrl?: string; url?: string } | null };
+                | {
+                      kind: 'nonJson';
+                      status: number;
+                      contentType: string | null;
+                  }
+                | {
+                      kind: 'jsonError';
+                      status: number;
+                      parsed: {
+                          error?: string;
+                          publicUrl?: string;
+                          url?: string;
+                      } | null;
+                  }
+                | {
+                      kind: 'ok';
+                      parsed: {
+                          error?: string;
+                          publicUrl?: string;
+                          url?: string;
+                      } | null;
+                  };
 
             async function doUploadAttempt(): Promise<UploadAttempt> {
                 const formData = new FormData();
@@ -270,13 +272,25 @@ export function MyAttendanceClock({
                 });
                 const rawText = await res.text();
                 const contentType = res.headers.get('content-type');
-                let parsed: { error?: string; publicUrl?: string; url?: string } | null = null;
+                let parsed: {
+                    error?: string;
+                    publicUrl?: string;
+                    url?: string;
+                } | null = null;
                 try {
                     const p = JSON.parse(rawText) as unknown;
-                    if (typeof p !== 'object' || p === null || Array.isArray(p)) {
+                    if (
+                        typeof p !== 'object' ||
+                        p === null ||
+                        Array.isArray(p)
+                    ) {
                         throw new Error('not plain object');
                     }
-                    parsed = p as { error?: string; publicUrl?: string; url?: string };
+                    parsed = p as {
+                        error?: string;
+                        publicUrl?: string;
+                        url?: string;
+                    };
                 } catch {
                     console.error('[uploadSelfie] non-JSON response', {
                         status: res.status,
@@ -324,14 +338,11 @@ export function MyAttendanceClock({
                     toast.error('Gagal upload foto: URL tidak valid');
                     return;
                 }
-
-                // Maks. 2 dtk; hasil wajah tidak pernah menahan atau menolak absen.
-                const face = await consumeFace();
-                const result = await selfServiceClockIn(photoUrl, location, face);
+                // Cek wajah dikerjakan server setelah absen; klien tidak mengirim apa pun.
+                const result = await selfServiceClockIn(photoUrl, location);
                 if (result.success) {
                     toast.success('Berhasil absen masuk!');
                     setSelfieFile(null);
-                    clearFace();
                     await refreshStatus();
                 } else {
                     toast.error(result.error ?? 'Gagal absen masuk');
@@ -425,7 +436,8 @@ export function MyAttendanceClock({
                     </div>
                 ) : geofenceLoadFailed ? (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                        Gagal memuat konfigurasi absensi. Coba muat ulang halaman.
+                        Gagal memuat konfigurasi absensi. Coba muat ulang
+                        halaman.
                     </div>
                 ) : null}
 
@@ -476,7 +488,10 @@ export function MyAttendanceClock({
                     <span className={indicator.tone}>{indicator.text}</span>
                     {location && (
                         <a
-                            href={googleMapsUrl(location.latitude, location.longitude)}
+                            href={googleMapsUrl(
+                                location.latitude,
+                                location.longitude,
+                            )}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
@@ -486,7 +501,11 @@ export function MyAttendanceClock({
                         </a>
                     )}
                     {!location && !gettingLocation && (
-                        <Button variant="ghost" size="sm" onClick={requestLocation}>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={requestLocation}
+                        >
                             Coba Lagi
                         </Button>
                     )}
@@ -527,15 +546,16 @@ export function MyAttendanceClock({
                 {currentStatus === 'NOT_CLOCKED_IN' && (
                     <div className="space-y-4">
                         <LiveSelfieCapture
-                            onCapture={handleSelfieCapture}
-                            onVideoElement={attachVideo}
+                            onCapture={setSelfieFile}
                             disabled={pending}
                             label="Selfie Masuk (wajib)"
                         />
                         <Button
                             className="w-full h-14 text-lg font-bold uppercase"
                             onClick={handleClockIn}
-                            disabled={pending || !selfieFile || !location || isBlocked}
+                            disabled={
+                                pending || !selfieFile || !location || isBlocked
+                            }
                         >
                             {pending ? (
                                 <Loader2 className="h-5 w-5 mr-2 animate-spin" />
@@ -583,8 +603,8 @@ export function MyAttendanceClock({
                             </p>
                             <p className="mt-1 text-xs text-amber-700/90">
                                 Hubungi HRD untuk koreksi — absensi tanggal
-                                tersebut perlu ditutup manual sebelum absen
-                                hari ini.
+                                tersebut perlu ditutup manual sebelum absen hari
+                                ini.
                             </p>
                         </div>
                         <p className="text-xs text-muted-foreground">

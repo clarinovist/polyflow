@@ -8,7 +8,8 @@ import {
 import { invalidateCachedGallery } from '@/lib/face/gallery-cache';
 import {
     isFaceSuggestEnabled,
-    recordKioskFace,
+    logKioskFaceSuggestion,
+    pruneOldEmbeddings,
     suggestEmployeesByFace,
 } from '../kiosk-face-service';
 
@@ -81,18 +82,14 @@ describe('suggestEmployeesByFace', () => {
     });
 });
 
-describe('recordKioskFace', () => {
+describe('logKioskFaceSuggestion', () => {
     const params = (face: unknown = { embedding: unit(), quality: 0.95 }) => ({
-        tenantKey: 't1',
         employeeId: 'emp-1',
-        sourcePhotoUrl: 'https://cdn/x.jpg',
         face,
     });
 
-    it('stores the embedding, prunes old ones and logs the accuracy sample', async () => {
-        db.employeeFaceEmbedding.findMany.mockResolvedValue([{ id: 'old-1' }]);
-
-        await recordKioskFace(
+    it('logs the accuracy sample from the client suggestion data', async () => {
+        await logKioskFaceSuggestion(
             prisma,
             params({
                 embedding: unit(),
@@ -102,27 +99,6 @@ describe('recordKioskFace', () => {
             }),
         );
 
-        expect(db.employeeFaceEmbedding.createMany).toHaveBeenCalledWith({
-            data: [
-                {
-                    employeeId: 'emp-1',
-                    embedding: unit(),
-                    sourcePhotoUrl: 'https://cdn/x.jpg',
-                    modelVersion: FACE_MODEL_VERSION,
-                    quality: 0.95,
-                },
-            ],
-            skipDuplicates: true,
-        });
-        expect(db.employeeFaceEmbedding.findMany).toHaveBeenCalledWith({
-            where: { employeeId: 'emp-1', modelVersion: FACE_MODEL_VERSION },
-            orderBy: { createdAt: 'desc' },
-            skip: FACE_MAX_EMBEDDINGS_PER_EMPLOYEE,
-            select: { id: true },
-        });
-        expect(db.employeeFaceEmbedding.deleteMany).toHaveBeenCalledWith({
-            where: { id: { in: ['old-1'] } },
-        });
         expect(db.kioskFaceSuggestionLog.create).toHaveBeenCalledWith({
             data: {
                 actualEmployeeId: 'emp-1',
@@ -133,10 +109,9 @@ describe('recordKioskFace', () => {
         });
     });
 
-    it('logs a null prediction when nothing was suggested and skips deletion when nothing is stale', async () => {
-        await recordKioskFace(prisma, params());
+    it('logs a null prediction when nothing was suggested', async () => {
+        await logKioskFaceSuggestion(prisma, params());
 
-        expect(db.employeeFaceEmbedding.deleteMany).not.toHaveBeenCalled();
         expect(db.kioskFaceSuggestionLog.create).toHaveBeenCalledWith({
             data: expect.objectContaining({
                 suggestedEmployeeId: null,
@@ -145,23 +120,41 @@ describe('recordKioskFace', () => {
         });
     });
 
-    it('invalidates the tenant gallery so the new face is matchable', async () => {
-        db.employeeFaceEmbedding.findMany.mockResolvedValue([]);
-        await suggestEmployeesByFace(prisma, 't1', unit()); // warm cache
-        db.employeeFaceEmbedding.findMany.mockClear();
+    it('never stores the client embedding or touches the reference table', async () => {
+        await logKioskFaceSuggestion(prisma, params());
 
-        await recordKioskFace(prisma, params());
-        db.employeeFaceEmbedding.findMany.mockClear();
-        await suggestEmployeesByFace(prisma, 't1', unit());
-
-        expect(db.employeeFaceEmbedding.findMany).toHaveBeenCalledTimes(1);
+        expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
+        expect(db.employeeFaceEmbedding.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('rejects an invalid embedding before touching the database', async () => {
+    it('rejects an invalid payload before touching the database', async () => {
         await expect(
-            recordKioskFace(prisma, params({ embedding: [1, 2, 3], quality: 1 })),
+            logKioskFaceSuggestion(prisma, params({ embedding: [1, 2, 3], quality: 1 })),
         ).rejects.toThrow();
-        expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
         expect(db.kioskFaceSuggestionLog.create).not.toHaveBeenCalled();
+    });
+});
+
+describe('pruneOldEmbeddings', () => {
+    it('keeps only the newest embeddings of the current model version', async () => {
+        db.employeeFaceEmbedding.findMany.mockResolvedValue([{ id: 'old-1' }]);
+
+        await pruneOldEmbeddings(prisma, 'emp-1');
+
+        expect(db.employeeFaceEmbedding.findMany).toHaveBeenCalledWith({
+            where: { employeeId: 'emp-1', modelVersion: FACE_MODEL_VERSION },
+            orderBy: { createdAt: 'desc' },
+            skip: FACE_MAX_EMBEDDINGS_PER_EMPLOYEE,
+            select: { id: true },
+        });
+        expect(db.employeeFaceEmbedding.deleteMany).toHaveBeenCalledWith({
+            where: { id: { in: ['old-1'] } },
+        });
+    });
+
+    it('does not delete anything when nothing is stale', async () => {
+        await pruneOldEmbeddings(prisma, 'emp-1');
+
+        expect(db.employeeFaceEmbedding.deleteMany).not.toHaveBeenCalled();
     });
 });

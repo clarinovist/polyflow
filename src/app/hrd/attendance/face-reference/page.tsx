@@ -6,9 +6,9 @@ import { FaceReferenceBackfill } from '@/components/hrd/FaceReferenceBackfill';
 
 /**
  * Halaman tersendiri (bukan tab pengaturan yang khusus ADMIN) supaya HRD bisa
- * membukanya. CSP di sini memberi 'wasm-unsafe-eval' (lihat csp.ts); CSP dipasang
- * pada respons dokumen, jadi halaman ini harus dibuka dengan muat ulang penuh
- * (tautan <a>), bukan navigasi lunak.
+ * membukanya. Embedding wajah dihitung di server (tanpa model di browser),
+ * jadi halaman ini tidak lagi butuh 'wasm-unsafe-eval' (lihat csp.ts) dan
+ * boleh dibuka lewat navigasi lunak.
  */
 export default async function FaceReferencePage() {
     const session = await auth();

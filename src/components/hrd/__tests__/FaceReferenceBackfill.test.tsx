@@ -10,57 +10,36 @@ import {
 } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-    list: vi.fn(),
-    save: vi.fn(),
-    createFaceEngine: vi.fn(),
-    analyzeImage: vi.fn(),
-    dispose: vi.fn(),
-    loadSelfieBitmap: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ runChunk: vi.fn() }));
 
 vi.mock('@/actions/hrd/face-reference-backfill', () => ({
-    listFaceBackfillCandidatesAction: () => mocks.list(),
-    saveFaceBackfillBatchAction: (items: unknown) => mocks.save(items),
-}));
-vi.mock('@/lib/face/browser/face-engine', () => ({
-    createFaceEngine: () => mocks.createFaceEngine(),
-}));
-vi.mock('@/lib/face/browser/load-selfie-bitmap', () => ({
-    loadSelfieBitmap: (url: string) => mocks.loadSelfieBitmap(url),
+    runFaceBackfillChunkAction: (cursor: unknown) => mocks.runChunk(cursor),
 }));
 
 import { FaceReferenceBackfill } from '../FaceReferenceBackfill';
 
 const BUTTON = /Bangun data wajah dari selfie lama/;
-const LISTING = {
-    candidates: [
-        {
-            employeeId: 'e1',
-            employeeName: 'Budi',
-            photoUrls: ['/api/images/t/attendance/e1/a.jpg', '/api/images/t/attendance/e1/b.jpg'],
-        },
-    ],
-    employeeCount: 1,
-    photoCount: 2,
+const REPORT = {
+    saved: 2,
+    alreadySaved: 0,
+    rejectedInconsistent: 0,
+    rejectedInvalid: 0,
+    noFace: 0,
+    failedPhotos: 0,
+};
+const DONE = {
+    report: REPORT,
+    processedPhotos: 2,
+    remainingPhotos: 0,
+    nextCursor: null,
+    isDone: true,
     isPartial: false,
 };
 
 beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    mocks.list.mockResolvedValue({ success: true, data: LISTING });
-    mocks.save.mockResolvedValue({
-        success: true,
-        data: { saved: 2, alreadySaved: 0, rejectedInconsistent: 0, rejectedInvalid: 0 },
-    });
-    mocks.analyzeImage.mockResolvedValue({ embedding: [1, 0], quality: 0.9, faceCount: 1 });
-    mocks.dispose.mockResolvedValue(undefined);
-    mocks.createFaceEngine.mockResolvedValue({
-        analyzeImage: mocks.analyzeImage,
-        dispose: mocks.dispose,
-    });
-    mocks.loadSelfieBitmap.mockResolvedValue({ close: vi.fn() });
+    mocks.runChunk.mockResolvedValue({ success: true, data: DONE });
 });
 
 afterEach(() => {
@@ -69,13 +48,12 @@ afterEach(() => {
 });
 
 describe('FaceReferenceBackfill', () => {
-    it('explains what it does and does not touch anything until clicked', () => {
+    it('explains what it does and calls nothing until clicked', () => {
         render(<FaceReferenceBackfill />);
 
         expect(screen.getByText(/jangan tutup halaman/i)).toBeTruthy();
         expect(screen.getByText(/data pribadi/i)).toBeTruthy();
-        expect(mocks.list).not.toHaveBeenCalled();
-        expect(mocks.createFaceEngine).not.toHaveBeenCalled();
+        expect(mocks.runChunk).not.toHaveBeenCalled();
     });
 
     it('runs, shows the summary, and re-enables the button when done', async () => {
@@ -85,16 +63,26 @@ describe('FaceReferenceBackfill', () => {
 
         await waitFor(() => expect(screen.getByText(/Selesai\./)).toBeTruthy());
         expect(screen.getByText(/2 wajah tersimpan/)).toBeTruthy();
-        expect(mocks.save).toHaveBeenCalledTimes(1);
+        expect(mocks.runChunk).toHaveBeenCalledTimes(1);
+        expect(mocks.runChunk).toHaveBeenCalledWith(null);
         expect(
             (screen.getByRole('button', { name: BUTTON }) as HTMLButtonElement).disabled,
         ).toBe(false);
     });
 
-    it('disables the button and shows x / y progress while running', async () => {
+    it('loops over server steps with the cursor and shows x / y progress while running', async () => {
         let release: (v: unknown) => void = () => undefined;
-        mocks.analyzeImage
-            .mockResolvedValueOnce({ embedding: [1, 0], quality: 0.9, faceCount: 1 })
+        mocks.runChunk
+            .mockResolvedValueOnce({
+                success: true,
+                data: {
+                    ...DONE,
+                    processedPhotos: 20,
+                    remainingPhotos: 20,
+                    nextCursor: { employeeName: 'Budi', employeeId: 'e1' },
+                    isDone: false,
+                },
+            })
             .mockImplementationOnce(
                 () => new Promise((resolve) => { release = resolve; }),
             );
@@ -102,33 +90,26 @@ describe('FaceReferenceBackfill', () => {
 
         fireEvent.click(screen.getByRole('button', { name: BUTTON }));
 
-        await waitFor(() => expect(screen.getByText('1 / 2 foto')).toBeTruthy());
+        await waitFor(() => expect(screen.getByText('20 / 40 foto')).toBeTruthy());
         expect(
             (screen.getByRole('button', { name: /Memproses/ }) as HTMLButtonElement).disabled,
         ).toBe(true);
+        expect(mocks.runChunk).toHaveBeenLastCalledWith({
+            employeeName: 'Budi',
+            employeeId: 'e1',
+        });
 
         await act(async () => {
-            release({ embedding: [1, 0], quality: 0.9, faceCount: 1 });
+            release({ success: true, data: { ...DONE, processedPhotos: 20 } });
         });
         await waitFor(() => expect(screen.getByText(/Selesai\./)).toBeTruthy());
     });
 
-    it('shows the reload hint when the model cannot be loaded', async () => {
-        mocks.createFaceEngine.mockRejectedValue(new Error('blocked'));
-        render(<FaceReferenceBackfill />);
-
-        fireEvent.click(screen.getByRole('button', { name: BUTTON }));
-
-        await waitFor(() =>
-            expect(screen.getByRole('alert').textContent).toContain('Muat ulang halaman'),
-        );
-        expect(
-            (screen.getByRole('button', { name: BUTTON }) as HTMLButtonElement).disabled,
-        ).toBe(false);
-    });
-
-    it('shows the server error when the listing is refused', async () => {
-        mocks.list.mockResolvedValue({ success: false, error: 'Unauthorized: Hanya admin atau HRD' });
+    it('shows the server error when the first step is refused', async () => {
+        mocks.runChunk.mockResolvedValue({
+            success: false,
+            error: 'Unauthorized: Hanya admin atau HRD',
+        });
         render(<FaceReferenceBackfill />);
 
         fireEvent.click(screen.getByRole('button', { name: BUTTON }));
@@ -136,12 +117,40 @@ describe('FaceReferenceBackfill', () => {
         await waitFor(() =>
             expect(screen.getByRole('alert').textContent).toContain('Unauthorized'),
         );
+        expect(
+            (screen.getByRole('button', { name: BUTTON }) as HTMLButtonElement).disabled,
+        ).toBe(false);
+    });
+
+    it('shows a mid-run failure next to the summary of what was saved', async () => {
+        mocks.runChunk
+            .mockResolvedValueOnce({
+                success: true,
+                data: {
+                    ...DONE,
+                    nextCursor: { employeeName: 'Budi', employeeId: 'e1' },
+                    remainingPhotos: 4,
+                    isDone: false,
+                },
+            })
+            .mockResolvedValueOnce({
+                success: false,
+                error: 'Gagal menyimpan data wajah. Coba lagi.',
+            });
+        render(<FaceReferenceBackfill />);
+
+        fireEvent.click(screen.getByRole('button', { name: BUTTON }));
+
+        await waitFor(() =>
+            expect(screen.getByRole('alert').textContent).toContain('Gagal menyimpan'),
+        );
+        expect(screen.getByText(/2 wajah tersimpan/)).toBeTruthy();
     });
 
     it('says so when there is nothing new to process', async () => {
-        mocks.list.mockResolvedValue({
+        mocks.runChunk.mockResolvedValue({
             success: true,
-            data: { candidates: [], employeeCount: 0, photoCount: 0, isPartial: false },
+            data: { ...DONE, report: { ...REPORT, saved: 0 }, processedPhotos: 0 },
         });
         render(<FaceReferenceBackfill />);
 
@@ -150,25 +159,37 @@ describe('FaceReferenceBackfill', () => {
         await waitFor(() =>
             expect(screen.getByText(/Tidak ada selfie baru/)).toBeTruthy(),
         );
-        expect(mocks.createFaceEngine).not.toHaveBeenCalled();
+    });
+
+    it('invites a re-run when the listing was cut short', async () => {
+        mocks.runChunk.mockResolvedValue({
+            success: true,
+            data: { ...DONE, isPartial: true },
+        });
+        render(<FaceReferenceBackfill />);
+
+        fireEvent.click(screen.getByRole('button', { name: BUTTON }));
+
+        await waitFor(() =>
+            expect(screen.getByText(/Jalankan lagi/)).toBeTruthy(),
+        );
     });
 
     it('warns before leaving the page only while running', async () => {
         let release: (v: unknown) => void = () => undefined;
-        mocks.analyzeImage.mockImplementation(
+        mocks.runChunk.mockImplementation(
             () => new Promise((resolve) => { release = resolve; }),
         );
         render(<FaceReferenceBackfill />);
 
         fireEvent.click(screen.getByRole('button', { name: BUTTON }));
-        await waitFor(() => expect(mocks.analyzeImage).toHaveBeenCalled());
+        await waitFor(() => expect(mocks.runChunk).toHaveBeenCalled());
         const event = new Event('beforeunload', { cancelable: true });
         window.dispatchEvent(event);
         expect(event.defaultPrevented).toBe(true);
 
-        mocks.analyzeImage.mockResolvedValue({ embedding: [1, 0], quality: 0.9, faceCount: 1 });
         await act(async () => {
-            release({ embedding: [1, 0], quality: 0.9, faceCount: 1 });
+            release({ success: true, data: DONE });
         });
         await waitFor(() => expect(screen.getByText(/Selesai\./)).toBeTruthy());
         const after = new Event('beforeunload', { cancelable: true });

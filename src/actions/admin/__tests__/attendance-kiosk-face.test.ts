@@ -6,12 +6,18 @@ import { FACE_EMBEDDING_DIM } from '@/lib/face/constants';
 
 const mocks = vi.hoisted(() => ({
     settingFindMany: vi.fn(),
-    recordKioskFace: vi.fn(),
+    logSuggestion: vi.fn(),
+    capture: vi.fn(),
+    schedule: vi.fn(),
+    embeddingCreateMany: vi.fn(),
 }));
 
 vi.mock('@/lib/core/tenant', () => ({ withTenant: (fn: unknown) => fn }));
 vi.mock('@/lib/core/prisma', () => ({
-    prisma: { appSetting: { findMany: mocks.settingFindMany } },
+    prisma: {
+        appSetting: { findMany: mocks.settingFindMany },
+        employeeFaceEmbedding: { createMany: mocks.embeddingCreateMany },
+    },
     getTenantIdFromContext: () => 'tenant-1',
 }));
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
@@ -32,7 +38,18 @@ vi.mock('@/services/hrd/kiosk-face-service', async (importOriginal) => ({
     ...(await importOriginal<
         typeof import('@/services/hrd/kiosk-face-service')
     >()),
-    recordKioskFace: mocks.recordKioskFace,
+    logKioskFaceSuggestion: mocks.logSuggestion,
+}));
+vi.mock('@/lib/storage/r2', () => ({ getTenantPrefix: vi.fn() }));
+vi.mock('@/services/hrd/server-face-deps', () => ({
+    defaultFaceServerDeps: {},
+}));
+vi.mock('@/services/hrd/server-face-jobs', async (importOriginal) => ({
+    ...(await importOriginal<
+        typeof import('@/services/hrd/server-face-jobs')
+    >()),
+    captureFaceJobContext: mocks.capture,
+    scheduleKioskReferenceBuild: mocks.schedule,
 }));
 
 const PHOTO = ' https://cdn.example/selfie.jpg ';
@@ -51,6 +68,8 @@ const FACE = {
     suggestedScore: 0.61,
 };
 
+const JOB_CONTEXT = { tenantKey: 'tenant-1', tenantPrefix: 'acme' };
+
 const armFlag = (value: string | null) =>
     mocks.settingFindMany.mockResolvedValue(
         value === null
@@ -64,11 +83,12 @@ describe('kioskClockIn with face evidence', () => {
         vi.mocked(AttendanceService.clockIn).mockResolvedValue(
             CLOCK_IN_RESULT as never,
         );
-        mocks.recordKioskFace.mockResolvedValue(undefined);
+        mocks.logSuggestion.mockResolvedValue(undefined);
+        mocks.capture.mockResolvedValue(JOB_CONTEXT);
         armFlag('true');
     });
 
-    it('saves the face for the employee returned by clockIn, not from the client', async () => {
+    it('logs the suggestion for the employee returned by clockIn, not from the client', async () => {
         const res = await kioskClockIn(
             'EMP-001',
             '1234',
@@ -79,32 +99,65 @@ describe('kioskClockIn with face evidence', () => {
         );
 
         expect(res.success).toBe(true);
-        expect(mocks.recordKioskFace).toHaveBeenCalledTimes(1);
-        const [, params] = mocks.recordKioskFace.mock.calls[0];
-        expect(params).toEqual({
-            tenantKey: 'tenant-1',
+        expect(mocks.logSuggestion).toHaveBeenCalledTimes(1);
+        const [, params] = mocks.logSuggestion.mock.calls[0];
+        expect(params).toEqual({ employeeId: 'emp-real', face: FACE });
+    });
+
+    it('no longer stores the client embedding as a reference', async () => {
+        await kioskClockIn('EMP-001', '1234', undefined, PHOTO, undefined, FACE);
+
+        expect(mocks.embeddingCreateMany).not.toHaveBeenCalled();
+    });
+
+    it('schedules the server reference job with the record photo URL, not the client one', async () => {
+        await kioskClockIn('EMP-001', '1234', undefined, PHOTO, undefined, FACE);
+
+        expect(mocks.schedule).toHaveBeenCalledTimes(1);
+        expect(mocks.schedule).toHaveBeenCalledWith(JOB_CONTEXT, {
             employeeId: 'emp-real',
-            sourcePhotoUrl: 'https://cdn.example/selfie.jpg',
-            face: FACE,
+            photoUrl: 'https://cdn.example/selfie.jpg',
         });
     });
 
-    it('saves only after clockIn succeeded', async () => {
+    it('schedules the job even when the client sent no face', async () => {
+        const res = await kioskClockIn('EMP-001', '1234', undefined, PHOTO);
+
+        expect(res.success).toBe(true);
+        expect(mocks.logSuggestion).not.toHaveBeenCalled();
+        expect(mocks.schedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('also schedules the job when only the /my face flag is on', async () => {
+        mocks.settingFindMany.mockResolvedValue([
+            { key: 'attendance.faceVerifySelfServiceEnabled', value: 'true' },
+        ]);
+
+        await kioskClockIn('EMP-001', '1234', undefined, PHOTO, undefined, FACE);
+
+        expect(mocks.schedule).toHaveBeenCalledTimes(1);
+        expect(mocks.logSuggestion).not.toHaveBeenCalled();
+    });
+
+    it('acts only after clockIn succeeded, logging before scheduling', async () => {
         const order: string[] = [];
         vi.mocked(AttendanceService.clockIn).mockImplementation(async () => {
             order.push('clockIn');
             return CLOCK_IN_RESULT as never;
         });
-        mocks.recordKioskFace.mockImplementation(async () => {
-            order.push('saveFace');
+        mocks.logSuggestion.mockImplementation(async () => {
+            order.push('logSuggestion');
+        });
+        mocks.schedule.mockImplementation(() => {
+            order.push('schedule');
         });
 
         await kioskClockIn('EMP-001', '1234', undefined, PHOTO, undefined, FACE);
 
-        expect(order).toEqual(['clockIn', 'saveFace']);
+        expect(order).toEqual(['clockIn', 'logSuggestion', 'schedule']);
     });
 
-    it('does not save when clockIn fails (wrong PIN)', async () => {
+    it('does nothing with faces when clockIn fails (wrong PIN)', async () => {
         vi.mocked(AttendanceService.clockIn).mockRejectedValue(
             new Error('PIN salah'),
         );
@@ -122,11 +175,12 @@ describe('kioskClockIn with face evidence', () => {
             success: false,
             error: 'PIN yang Anda masukkan salah',
         });
-        expect(mocks.recordKioskFace).not.toHaveBeenCalled();
+        expect(mocks.logSuggestion).not.toHaveBeenCalled();
+        expect(mocks.schedule).not.toHaveBeenCalled();
     });
 
-    it('still reports a successful clock-in when saving the face fails', async () => {
-        mocks.recordKioskFace.mockRejectedValue(new Error('db down'));
+    it('still reports a successful clock-in when logging the suggestion fails', async () => {
+        mocks.logSuggestion.mockRejectedValue(new Error('db down'));
 
         const res = await kioskClockIn(
             'EMP-001',
@@ -139,12 +193,26 @@ describe('kioskClockIn with face evidence', () => {
 
         expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
         expect(logger.error).toHaveBeenCalledWith(
-            'Save kiosk face failed',
+            'Log kiosk face suggestion failed',
+            expect.objectContaining({ module: 'AttendanceActions' }),
+        );
+        expect(mocks.schedule).toHaveBeenCalledTimes(1);
+    });
+
+    it('still reports a successful clock-in when the job cannot be scheduled', async () => {
+        mocks.capture.mockRejectedValue(new Error('no tenant'));
+
+        const res = await kioskClockIn('EMP-001', '1234', undefined, PHOTO);
+
+        expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith(
+            'Schedule kiosk face reference build failed',
             expect.objectContaining({ module: 'AttendanceActions' }),
         );
     });
 
-    it('ignores faceInput while the feature flag is off', async () => {
+    it('ignores faceInput and schedules nothing while both face flags are off', async () => {
         armFlag(null);
 
         const res = await kioskClockIn(
@@ -157,7 +225,9 @@ describe('kioskClockIn with face evidence', () => {
         );
 
         expect(res.success).toBe(true);
-        expect(mocks.recordKioskFace).not.toHaveBeenCalled();
+        expect(mocks.logSuggestion).not.toHaveBeenCalled();
+        expect(mocks.capture).not.toHaveBeenCalled();
+        expect(mocks.schedule).not.toHaveBeenCalled();
     });
 
     it('never returns the /my face check fields to the kiosk on clock-in', async () => {
@@ -192,7 +262,7 @@ describe('kioskClockIn with face evidence', () => {
         const res = await kioskClockIn('EMP-001', '1234', undefined, PHOTO);
 
         expect(res).toEqual({ success: true, data: CLOCK_IN_RESULT });
-        expect(mocks.recordKioskFace).not.toHaveBeenCalled();
+        expect(mocks.logSuggestion).not.toHaveBeenCalled();
         expect(AttendanceService.clockIn).toHaveBeenCalledTimes(1);
         expect(AttendanceService.clockIn).toHaveBeenCalledWith(
             expect.anything(),
@@ -252,7 +322,7 @@ describe('kioskClockIn with face evidence', () => {
             await run({ outcome: 'captured', durationMs: 900 }, FACE);
 
             expect(order).toEqual(['clockIn', 'log']);
-            expect(mocks.recordKioskFace).toHaveBeenCalledTimes(1);
+            expect(mocks.logSuggestion).toHaveBeenCalledTimes(1);
         });
 
         it('does not log when the clock-in fails', async () => {

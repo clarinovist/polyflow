@@ -21,7 +21,7 @@ import {
 
 const mocks = vi.hoisted(() => ({ prune: vi.fn() }));
 
-vi.mock('@/lib/core/prisma', () => ({ getTenantIdFromContext: () => 't1' }));
+vi.mock('@/lib/core/prisma', () => ({ getTenantIdFromContext: () => 'other-context-tenant' }));
 vi.mock('@/lib/config/logger', () => ({
     logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }));
@@ -75,6 +75,16 @@ describe('listFaceBackfillCandidates', () => {
         });
         expect(args.orderBy).toEqual({ clockInAt: 'desc' });
         expect(args.take).toBe(FACE_BACKFILL_SCAN_LIMIT);
+    });
+
+    it('leaves out selfies already judged MISMATCH, but keeps rows with no face status (null-safe)', async () => {
+        await listFaceBackfillCandidates(prisma);
+
+        const args = db.attendanceRecord.findMany.mock.calls[0][0];
+        expect(args.where.OR).toEqual([
+            { clockInFaceStatus: null },
+            { clockInFaceStatus: { not: 'MISMATCH' } },
+        ]);
     });
 
     it('keeps at most the 10 newest valid photos per employee, in order', async () => {
@@ -172,6 +182,46 @@ describe('listFaceBackfillCandidates', () => {
         expect(result.isPartial).toBe(true);
     });
 
+    it('limits the scan to one employee when employeeId is given', async () => {
+        await listFaceBackfillCandidates(prisma, { employeeId: 'e9' });
+
+        const args = db.attendanceRecord.findMany.mock.calls[0][0];
+        expect(args.where).toMatchObject({ employeeId: 'e9', status: 'PRESENT' });
+    });
+
+    it('scans every employee when no employeeId is given', async () => {
+        await listFaceBackfillCandidates(prisma);
+
+        const args = db.attendanceRecord.findMany.mock.calls[0][0];
+        expect(args.where).not.toHaveProperty('employeeId');
+    });
+
+    it('leaves out the excluded photo before taking the newest 10', async () => {
+        const rows = Array.from({ length: 11 }, (_, i) =>
+            scanned('e1', 'Budi', photo('e1', `p${i}`)),
+        );
+        db.attendanceRecord.findMany.mockResolvedValue(rows);
+
+        const result = await listFaceBackfillCandidates(prisma, {
+            excludePhotoUrl: photo('e1', 'p0'),
+        });
+
+        expect(result.candidates[0].photoUrls).toEqual(
+            Array.from({ length: 10 }, (_, i) => photo('e1', `p${i + 1}`)),
+        );
+    });
+
+    it('breaks name ties by employee id so the order is stable', async () => {
+        db.attendanceRecord.findMany.mockResolvedValue([
+            scanned('e2', 'Budi', photo('e2', 'a')),
+            scanned('e1', 'Budi', photo('e1', 'a')),
+        ]);
+
+        const result = await listFaceBackfillCandidates(prisma);
+
+        expect(result.candidates.map((c) => c.employeeId)).toEqual(['e1', 'e2']);
+    });
+
     it('skips the existing-embedding query when there are no records', async () => {
         const result = await listFaceBackfillCandidates(prisma);
 
@@ -232,7 +282,7 @@ describe('saveFaceBackfillBatch', () => {
             item('e1', `p${i}`, axis(0)),
         );
 
-        await expect(saveFaceBackfillBatch(prisma, items)).rejects.toBeInstanceOf(
+        await expect(saveFaceBackfillBatch(prisma, 't1', items)).rejects.toBeInstanceOf(
             ValidationError,
         );
         expect(db.attendanceRecord.findMany).not.toHaveBeenCalled();
@@ -240,12 +290,12 @@ describe('saveFaceBackfillBatch', () => {
 
     it('rejects a non-array payload', async () => {
         await expect(
-            saveFaceBackfillBatch(prisma, { not: 'an array' }),
+            saveFaceBackfillBatch(prisma, 't1', { not: 'an array' }),
         ).rejects.toBeInstanceOf(ValidationError);
     });
 
     it('counts malformed items as invalid without touching the database', async () => {
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             { ...item('e1', 'a', axis(0)), embedding: [1, 0] },
             null,
         ]);
@@ -263,7 +313,7 @@ describe('saveFaceBackfillBatch', () => {
     it('rejects a forged employee-photo pair (photo belongs to nobody or someone else)', async () => {
         db.attendanceRecord.findMany.mockResolvedValue([record('e2', 'a')]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
         ]);
 
@@ -275,7 +325,7 @@ describe('saveFaceBackfillBatch', () => {
     it('verifies pairs against ACTIVE employees via clock-in or clock-out photos', async () => {
         db.attendanceRecord.findMany.mockResolvedValue([]);
 
-        await saveFaceBackfillBatch(prisma, [item('e1', 'a', axis(0))]);
+        await saveFaceBackfillBatch(prisma, 't1', [item('e1', 'a', axis(0))]);
 
         const where = db.attendanceRecord.findMany.mock.calls[0][0].where;
         expect(where.employee).toEqual({ status: 'ACTIVE' });
@@ -299,7 +349,7 @@ describe('saveFaceBackfillBatch', () => {
             },
         ]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'out', axis(0)),
         ]);
 
@@ -312,7 +362,7 @@ describe('saveFaceBackfillBatch', () => {
         const at = new Date('2026-11-20T02:00:00Z');
         db.attendanceRecord.findMany.mockResolvedValue([record('e1', 'a', at)]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
         ]);
 
@@ -340,7 +390,7 @@ describe('saveFaceBackfillBatch', () => {
     it('rejects a duplicate pair inside the same batch', async () => {
         db.attendanceRecord.findMany.mockResolvedValue([record('e1', 'a')]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
             item('e1', 'a', axis(0)),
         ]);
@@ -357,7 +407,7 @@ describe('saveFaceBackfillBatch', () => {
             record('e1', 'x'),
         ]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
             item('e1', 'b', withCosine(0.9)),
             item('e1', 'c', withCosine(0.8)),
@@ -379,7 +429,7 @@ describe('saveFaceBackfillBatch', () => {
             { employeeId: 'e1', sourcePhotoUrl: photo('e1', 'old2'), embedding: withCosine(0.9) },
         ]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'new', axis(60)),
         ]);
 
@@ -393,7 +443,7 @@ describe('saveFaceBackfillBatch', () => {
             record('e1', 'b'),
         ]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
             item('e1', 'b', axis(70)),
         ]);
@@ -408,7 +458,7 @@ describe('saveFaceBackfillBatch', () => {
             { employeeId: 'e1', sourcePhotoUrl: photo('e1', 'a'), embedding: axis(0) },
         ]);
 
-        const result = await saveFaceBackfillBatch(prisma, [
+        const result = await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
         ]);
 
@@ -431,7 +481,7 @@ describe('saveFaceBackfillBatch', () => {
         writeCachedGallery('t1', []);
         expect(readCachedGallery('t1')).not.toBeNull();
 
-        await saveFaceBackfillBatch(prisma, [
+        await saveFaceBackfillBatch(prisma, 't1', [
             item('e1', 'a', axis(0)),
             item('e1', 'b', axis(1)),
             item('e2', 'c', axis(2)),
@@ -441,10 +491,21 @@ describe('saveFaceBackfillBatch', () => {
         expect(readCachedGallery('t1')).toBeNull();
     });
 
+    it('invalidates the explicit tenant key, not the one from the request context', async () => {
+        db.attendanceRecord.findMany.mockResolvedValue([record('e1', 'a')]);
+        writeCachedGallery('t1', []);
+        writeCachedGallery('other-context-tenant', []);
+
+        await saveFaceBackfillBatch(prisma, 't1', [item('e1', 'a', axis(0))]);
+
+        expect(readCachedGallery('t1')).toBeNull();
+        expect(readCachedGallery('other-context-tenant')).not.toBeNull();
+    });
+
     it('does not invalidate the cache when nothing was saved', async () => {
         writeCachedGallery('t1', []);
 
-        await saveFaceBackfillBatch(prisma, [item('e1', 'a', axis(0))]);
+        await saveFaceBackfillBatch(prisma, 't1', [item('e1', 'a', axis(0))]);
 
         expect(readCachedGallery('t1')).not.toBeNull();
         writeCachedGallery('t1', []);
@@ -459,7 +520,7 @@ describe('saveFaceBackfillBatch', () => {
         db.employeeFaceEmbedding.createMany.mockRejectedValue(leaky);
 
         await expect(
-            saveFaceBackfillBatch(prisma, [item('e1', 'a', axis(0))]),
+            saveFaceBackfillBatch(prisma, 't1', [item('e1', 'a', axis(0))]),
         ).rejects.toBeInstanceOf(BusinessRuleError);
 
         const logged = JSON.stringify(vi.mocked(logger.error).mock.calls);

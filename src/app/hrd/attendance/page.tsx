@@ -83,11 +83,10 @@ export default async function AttendancePage({
                                     size="sm"
                                     className="gap-2"
                                 >
-                                    {/* <a>, bukan <Link>: CSP model wajah dipasang pada respons dokumen, jadi halaman tujuan harus dimuat penuh. */}
-                                    <a href="/hrd/attendance/face-reference">
+                                    <Link href="/hrd/attendance/face-reference">
                                         <ScanFace className="h-4 w-4" />
                                         Data Wajah
-                                    </a>
+                                    </Link>
                                 </Button>
                             ) : null}
                             {canOpenSettings ? (

@@ -9,12 +9,8 @@ const mocks = vi.hoisted(() => ({
     selfServiceClockOut: vi.fn(),
     getMyTodayAttendance: vi.fn(),
     getMyGeofenceInfo: vi.fn(),
-    useSelfieFaceReading: vi.fn(),
-    attachVideo: vi.fn(),
-    captureFace: vi.fn(),
-    consumeFace: vi.fn(),
-    clearFace: vi.fn(),
     sampleBestPosition: vi.fn(),
+    createFaceEngine: vi.fn(),
 }));
 
 vi.mock('@/actions/employee/attendance', () => ({
@@ -23,30 +19,19 @@ vi.mock('@/actions/employee/attendance', () => ({
     getMyTodayAttendance: () => mocks.getMyTodayAttendance(),
     getMyGeofenceInfo: () => mocks.getMyGeofenceInfo(),
 }));
-vi.mock('@/components/employee/useSelfieFaceReading', () => ({
-    useSelfieFaceReading: (opts: unknown) => {
-        mocks.useSelfieFaceReading(opts);
-        return {
-            attachVideo: mocks.attachVideo,
-            captureFace: mocks.captureFace,
-            consumeFace: mocks.consumeFace,
-            clearFace: mocks.clearFace,
-        };
-    },
+vi.mock('@/lib/face/browser/face-engine', () => ({
+    createFaceEngine: (...a: unknown[]) => mocks.createFaceEngine(...a),
 }));
 vi.mock('@/components/hrd/LiveSelfieCapture', () => ({
     LiveSelfieCapture: ({
         onCapture,
-        onVideoElement,
     }: {
         onCapture: (f: File | null) => void;
-        onVideoElement?: (v: HTMLVideoElement | null) => void;
     }) => (
         <div>
             <button
                 type="button"
                 onClick={() => {
-                    onVideoElement?.(document.createElement('video'));
                     onCapture(new File(['x'], 'selfie.jpg', { type: 'image/jpeg' }));
                 }}
             >
@@ -86,7 +71,6 @@ beforeEach(() => {
     vi.stubGlobal('navigator', { ...navigator, geolocation: {} });
     mocks.sampleBestPosition.mockResolvedValue({ sample: LOCATION });
     mocks.selfServiceClockIn.mockResolvedValue({ success: true });
-    mocks.consumeFace.mockResolvedValue(undefined);
     vi.stubGlobal(
         'fetch',
         vi.fn().mockResolvedValue({
@@ -99,66 +83,35 @@ beforeEach(() => {
 });
 
 async function takeSelfieAndClockIn() {
-    render(<MyAttendanceClock faceVerifyEnabled />);
+    render(<MyAttendanceClock />);
     fireEvent.click(await screen.findByText('ambil'));
     const masuk = await screen.findByRole('button', { name: /Masuk/ });
     await waitFor(() => expect((masuk as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(masuk);
 }
 
-describe('MyAttendanceClock face verification wiring', () => {
-    it('passes the flag to the face hook (off by default)', async () => {
-        const { unmount } = render(<MyAttendanceClock />);
-        await screen.findByText('ambil');
-        expect(mocks.useSelfieFaceReading).toHaveBeenLastCalledWith({
-            enabled: false,
-        });
-        unmount();
+describe('MyAttendanceClock face check (server-side)', () => {
+    it('sends only the photo URL and location on clock-in: no face argument', async () => {
+        await takeSelfieAndClockIn();
 
-        render(<MyAttendanceClock faceVerifyEnabled />);
-        await screen.findByText('ambil');
-        expect(mocks.useSelfieFaceReading).toHaveBeenLastCalledWith({
-            enabled: true,
-        });
+        await waitFor(() => expect(mocks.selfServiceClockIn).toHaveBeenCalled());
+        expect(mocks.selfServiceClockIn.mock.calls[0]).toEqual([PHOTO_URL, LOCATION]);
     });
 
-    it('analyses the frame when the selfie is taken and clears it on retake', async () => {
-        render(<MyAttendanceClock faceVerifyEnabled />);
+    it('never loads the browser face model', async () => {
+        await takeSelfieAndClockIn();
+
+        await waitFor(() => expect(mocks.selfServiceClockIn).toHaveBeenCalled());
+        expect(mocks.createFaceEngine).not.toHaveBeenCalled();
+    });
+
+    it('lets the employee retake the selfie without any face bookkeeping', async () => {
+        render(<MyAttendanceClock />);
 
         fireEvent.click(await screen.findByText('ambil'));
-        expect(mocks.captureFace).toHaveBeenCalledTimes(1);
-
         fireEvent.click(screen.getByText('ulang'));
-        expect(mocks.clearFace).toHaveBeenCalledTimes(1);
-    });
 
-    it('sends the face reading as the third argument of clock-in and clears it afterwards', async () => {
-        const face = { embedding: [1, 0], quality: 0.9 };
-        mocks.consumeFace.mockResolvedValue(face);
-
-        await takeSelfieAndClockIn();
-
-        await waitFor(() =>
-            expect(mocks.selfServiceClockIn).toHaveBeenCalledWith(
-                PHOTO_URL,
-                LOCATION,
-                face,
-            ),
-        );
-        await waitFor(() => expect(mocks.clearFace).toHaveBeenCalled());
-    });
-
-    it('still clocks in without a face when no reading is available', async () => {
-        mocks.consumeFace.mockResolvedValue(undefined);
-
-        await takeSelfieAndClockIn();
-
-        await waitFor(() =>
-            expect(mocks.selfServiceClockIn).toHaveBeenCalledWith(
-                PHOTO_URL,
-                LOCATION,
-                undefined,
-            ),
-        );
+        const masuk = await screen.findByRole('button', { name: /Masuk/ });
+        expect((masuk as HTMLButtonElement).disabled).toBe(true);
     });
 });

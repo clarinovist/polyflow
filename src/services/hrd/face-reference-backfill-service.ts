@@ -18,11 +18,13 @@ import { selectConsistentEmbeddings } from '@/lib/face/consistency';
 import { validateEmbedding } from '@/lib/face/embedding';
 import { invalidateCachedGallery } from '@/lib/face/gallery-cache';
 import { isValidAttendancePhotoUrl } from '@/lib/media/attendance-photo-url';
-import { getFaceTenantKey, pruneOldEmbeddings } from './kiosk-face-service';
+import { pruneOldEmbeddings } from './kiosk-face-service';
 
 const MODULE = 'FaceReferenceBackfill';
 const SELFIE_SOURCES = ['KIOSK', 'SELF_SERVICE'] as const;
 const PHOTO_URL_PREFIX = '/api/images/';
+/** Selfie /my yang dinilai bukan wajah karyawannya tidak boleh jadi referensi. */
+const FACE_STATUS_MISMATCH = 'MISMATCH';
 const SAVE_FAILED_MESSAGE = 'Gagal menyimpan data wajah. Coba lagi.';
 
 /** Kunci pasangan (karyawan, foto); tab tidak muncul di ID maupun URL valid. */
@@ -37,11 +39,13 @@ interface ScannedRecord {
 
 function groupLatestPhotos(
     records: readonly ScannedRecord[],
+    excludePhotoUrl?: string,
 ): Map<string, FaceBackfillCandidate> {
     const byEmployee = new Map<string, FaceBackfillCandidate>();
     for (const record of records) {
         const url = record.clockInPhotoUrl?.trim();
         if (!url || !isValidAttendancePhotoUrl(url)) continue;
+        if (url === excludePhotoUrl) continue;
         const entry = byEmployee.get(record.employeeId) ?? {
             employeeId: record.employeeId,
             employeeName: record.employee.name,
@@ -91,6 +95,24 @@ function capTotalPhotos(candidates: readonly FaceBackfillCandidate[]) {
     return { kept, photoCount, isCapped: false };
 }
 
+export interface ListCandidatesOptions {
+    /** Batasi ke satu karyawan (job per karyawan setelah absen). */
+    employeeId?: string;
+    /** Foto yang tidak boleh ikut (mis. selfie yang sedang dicek /my). */
+    excludePhotoUrl?: string;
+}
+
+/** Urutan tetap: nama, lalu ID sebagai pemutus seri (dasar kursor chunk HRD). */
+export function compareCandidates(
+    a: Pick<FaceBackfillCandidate, 'employeeName' | 'employeeId'>,
+    b: Pick<FaceBackfillCandidate, 'employeeName' | 'employeeId'>,
+): number {
+    return (
+        a.employeeName.localeCompare(b.employeeName, 'id') ||
+        a.employeeId.localeCompare(b.employeeId)
+    );
+}
+
 /**
  * Selfie lama yang belum punya embedding: maks 10 terbaru per karyawan ACTIVE
  * (KIOSK + SELF_SERVICE, PRESENT), dua query datar. Sepuluh terbaru dipilih
@@ -98,13 +120,21 @@ function capTotalPhotos(candidates: readonly FaceBackfillCandidate[]) {
  */
 export async function listFaceBackfillCandidates(
     db: PrismaClient,
+    { employeeId, excludePhotoUrl }: ListCandidatesOptions = {},
 ): Promise<FaceBackfillListing> {
     const records = await db.attendanceRecord.findMany({
         where: {
+            ...(employeeId ? { employeeId } : {}),
             status: 'PRESENT',
             source: { in: [...SELFIE_SOURCES] },
             clockInAt: { not: null },
             clockInPhotoUrl: { startsWith: PHOTO_URL_PREFIX },
+            // Null-aman: `not` saja membuang baris berstatus NULL (selfie kiosk
+            // dan yang diambil saat cek wajah /my mati) di Postgres.
+            OR: [
+                { clockInFaceStatus: null },
+                { clockInFaceStatus: { not: FACE_STATUS_MISMATCH } },
+            ],
             employee: { status: 'ACTIVE' },
         },
         orderBy: { clockInAt: 'desc' },
@@ -115,7 +145,7 @@ export async function listFaceBackfillCandidates(
             employee: { select: { name: true } },
         },
     });
-    const latest = groupLatestPhotos(records);
+    const latest = groupLatestPhotos(records, excludePhotoUrl);
     const existing = await loadExistingPhotoKeys(db, [...latest.keys()]);
 
     const pending = [...latest.values()]
@@ -126,7 +156,7 @@ export async function listFaceBackfillCandidates(
             ),
         }))
         .filter((entry) => entry.photoUrls.length > 0)
-        .sort((a, b) => a.employeeName.localeCompare(b.employeeName, 'id'));
+        .sort(compareCandidates);
 
     const { kept, photoCount, isCapped } = capTotalPhotos(pending);
     return {
@@ -310,6 +340,7 @@ function selectPerEmployee(
 
 async function persistReferences(
     db: PrismaClient,
+    tenantKey: string,
     toSave: readonly VerifiedItem[],
 ): Promise<number> {
     if (toSave.length === 0) return 0;
@@ -331,7 +362,7 @@ async function persistReferences(
     for (const employeeId of new Set(toSave.map((i) => i.employeeId))) {
         await pruneOldEmbeddings(db, employeeId);
     }
-    if (result.count > 0) invalidateCachedGallery(getFaceTenantKey());
+    if (result.count > 0) invalidateCachedGallery(tenantKey);
     return result.count;
 }
 
@@ -348,14 +379,16 @@ function assertBatchShape(rawItems: unknown): unknown[] {
 }
 
 /**
- * Simpan satu batch embedding hasil hitung browser HRD. Klien tidak dipercaya:
- * pasangan (karyawan, foto) diverifikasi ke AttendanceRecord, embedding dan
- * kualitas divalidasi, lalu disaring konsistensi per karyawan. Embedding tidak
- * pernah dicatat di log; galat DB diganti pesan umum (pesan Prisma dapat
- * memuat argumen).
+ * Simpan satu batch embedding (dihitung mesin server). Pasangan (karyawan,
+ * foto) tetap diverifikasi ke AttendanceRecord, embedding dan kualitas
+ * divalidasi, lalu disaring konsistensi per karyawan. `tenantKey` eksplisit
+ * (bukan dari konteks) supaya job lepas tetap mengosongkan cache tenant yang
+ * benar. Embedding tidak pernah dicatat di log; galat DB diganti pesan umum
+ * (pesan Prisma dapat memuat argumen).
  */
 export async function saveFaceBackfillBatch(
     db: PrismaClient,
+    tenantKey: string,
     rawItems: unknown,
 ): Promise<FaceBackfillSummary> {
     const rawList = assertBatchShape(rawItems);
@@ -372,7 +405,7 @@ export async function saveFaceBackfillBatch(
         const groups = groupByEmployee(verified);
         const existing = await loadExistingReferences(db, [...groups.keys()]);
         const selection = selectPerEmployee(groups, existing);
-        const saved = await persistReferences(db, selection.toSave);
+        const saved = await persistReferences(db, tenantKey, selection.toSave);
         return {
             saved,
             alreadySaved: selection.alreadySaved,

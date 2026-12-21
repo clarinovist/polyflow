@@ -1,11 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-    listFaceBackfillCandidatesAction,
-    saveFaceBackfillBatchAction,
-} from '@/actions/hrd/face-reference-backfill';
-import { loadSelfieBitmap } from '@/lib/face/browser/load-selfie-bitmap';
+import { runFaceBackfillChunkAction } from '@/actions/hrd/face-reference-backfill';
 import {
     BackfillError,
     EMPTY_BACKFILL_REPORT,
@@ -34,16 +30,9 @@ const INITIAL_STATE: FaceReferenceBackfillState = {
 const UNEXPECTED_ERROR_MESSAGE = 'Proses berhenti karena galat tak terduga.';
 const LEAVE_WARNING = 'Proses bangun data wajah masih berjalan.';
 
-/** Model dimuat malas (import dinamis) hanya saat tombol ditekan. */
+/** Pekerjaan berat dikerjakan server; browser hanya memanggil langkah berulang. */
 const defaultDeps: BackfillDeps = {
-    listCandidates: () => listFaceBackfillCandidatesAction(),
-    saveBatch: (items) => saveFaceBackfillBatchAction(items),
-    createEngine: async () => {
-        const { createFaceEngine } =
-            await import('@/lib/face/browser/face-engine');
-        return createFaceEngine();
-    },
-    loadImage: loadSelfieBitmap,
+    runChunk: (cursor) => runFaceBackfillChunkAction(cursor),
 };
 
 function describeError(error: unknown): string {

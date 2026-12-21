@@ -11,7 +11,6 @@ import {
     FACE_ALIGN_SIZE,
     FACE_DETECT_MAX_SIDE,
     YUNET_INPUT_SIZE,
-    YUNET_STRIDES,
 } from '../constants';
 import { l2Normalize } from '../embedding';
 import { similarityTransformToTemplate, toCanvasTransform } from '../align';
@@ -19,9 +18,9 @@ import { detectionScale, rgbaToPlanar } from '../preprocess';
 import {
     detectFaces,
     pickLargestFace,
+    readYuNetOutputs,
     secondFaceAreaRatio,
     type Point,
-    type YuNetOutputs,
 } from '../yunet';
 
 export const FACE_ORT_BASE_URL = '/ort/';
@@ -210,19 +209,6 @@ async function detectLargestFace(
         secondFaceAreaRatio: secondFaceAreaRatio(faces),
         face: largest,
         scale,
-    };
-}
-
-function readYuNetOutputs(result: Record<string, Ort.Tensor>): YuNetOutputs {
-    const read = (prefix: string) =>
-        YUNET_STRIDES.map(
-            (stride) => result[`${prefix}_${stride}`].data as Float32Array,
-        );
-    return {
-        cls: read('cls'),
-        obj: read('obj'),
-        bbox: read('bbox'),
-        kps: read('kps'),
     };
 }
 

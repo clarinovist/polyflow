@@ -1,9 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-    FACE_BACKFILL_MAX_BATCH_ITEMS,
-    STORED_SELFIE_IS_MIRRORED,
-} from '@/lib/face/constants';
-import type { FaceBackfillListing } from '@/lib/face/backfill-types';
+import { describe, expect, it, vi } from 'vitest';
+import type { BackfillChunkResult } from '@/lib/face/backfill-types';
 import {
     BackfillError,
     EMPTY_BACKFILL_REPORT,
@@ -11,289 +7,212 @@ import {
     type BackfillDeps,
 } from '../faceReferenceBackfillRunner';
 
-const mocks = vi.hoisted(() => ({
-    listCandidates: vi.fn(),
-    saveBatch: vi.fn(),
-    createEngine: vi.fn(),
-    loadImage: vi.fn(),
-    analyzeImage: vi.fn(),
-    dispose: vi.fn(),
-    close: vi.fn(),
-}));
-
-const deps: BackfillDeps = {
-    listCandidates: () => mocks.listCandidates(),
-    saveBatch: (items) => mocks.saveBatch(items),
-    createEngine: () => mocks.createEngine(),
-    loadImage: (url) => mocks.loadImage(url),
-};
-
-const url = (id: string, n: number) => `/api/images/t/attendance/${id}/${n}.jpg`;
-const listing = (
-    entries: Array<[string, number]>,
-    extra: Partial<FaceBackfillListing> = {},
-): FaceBackfillListing => ({
-    candidates: entries.map(([id, count]) => ({
-        employeeId: id,
-        employeeName: id,
-        photoUrls: Array.from({ length: count }, (_, n) => url(id, n)),
-    })),
-    employeeCount: entries.length,
-    photoCount: entries.reduce((sum, [, count]) => sum + count, 0),
-    isPartial: false,
-    ...extra,
+const report = (patch: Partial<typeof EMPTY_BACKFILL_REPORT> = {}) => ({
+    ...EMPTY_BACKFILL_REPORT,
+    ...patch,
 });
-const READING = { embedding: [1, 0], quality: 0.95, faceCount: 1 };
-const SUMMARY = {
-    saved: 0,
-    alreadySaved: 0,
-    rejectedInconsistent: 0,
-    rejectedInvalid: 0,
-};
+
+const chunk = (patch: Partial<BackfillChunkResult> = {}): BackfillChunkResult => ({
+    report: report(),
+    processedPhotos: 0,
+    remainingPhotos: 0,
+    nextCursor: null,
+    isDone: true,
+    isPartial: false,
+    ...patch,
+});
+
+const cursor = (id: string) => ({ employeeName: `Nama ${id}`, employeeId: id });
 
 const options = (isCancelled = () => false) => ({
     onProgress: vi.fn(),
     isCancelled,
 });
 
-beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.createEngine.mockResolvedValue({
-        analyzeImage: mocks.analyzeImage,
-        dispose: mocks.dispose,
-    });
-    mocks.dispose.mockResolvedValue(undefined);
-    mocks.analyzeImage.mockResolvedValue(READING);
-    mocks.loadImage.mockResolvedValue({ close: mocks.close });
-    mocks.saveBatch.mockImplementation(async (items: unknown[]) => ({
-        success: true,
-        data: { ...SUMMARY, saved: items.length },
-    }));
-});
-
 describe('runFaceBackfill', () => {
-    it('throws a readable error when the candidate list cannot be loaded', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: false,
-            error: 'Unauthorized: Hanya admin atau HRD',
-        });
-
-        await expect(runFaceBackfill(deps, options())).rejects.toThrow(
-            'Unauthorized: Hanya admin atau HRD',
-        );
-        expect(mocks.createEngine).not.toHaveBeenCalled();
-    });
-
-    it('does not load the model when there is nothing to process', async () => {
-        mocks.listCandidates.mockResolvedValue({ success: true, data: listing([]) });
-
-        const outcome = await runFaceBackfill(deps, options());
-
-        expect(outcome.total).toBe(0);
-        expect(outcome.report).toEqual(EMPTY_BACKFILL_REPORT);
-        expect(mocks.createEngine).not.toHaveBeenCalled();
-    });
-
-    it('turns a model load failure into a reload hint', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([['e1', 1]]),
-        });
-        mocks.createEngine.mockRejectedValue(new Error('CSP blocked wasm'));
-
-        const error = await runFaceBackfill(deps, options()).catch((e) => e);
-
-        expect(error).toBeInstanceOf(BackfillError);
-        expect(error.message).toContain('Muat ulang halaman');
-    });
-
-    it('analyzes each photo (mirrored), reports progress x / y, and saves per employee', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([
-                ['e1', 2],
-                ['e2', 1],
-            ]),
-        });
-        const opts = options();
-
-        const outcome = await runFaceBackfill(deps, opts);
-
-        expect(mocks.analyzeImage).toHaveBeenCalledTimes(3);
-        expect(mocks.analyzeImage).toHaveBeenCalledWith(expect.anything(), {
-            mirror: STORED_SELFIE_IS_MIRRORED,
-        });
-        const processedSeries = opts.onProgress.mock.calls.map(
-            (c) => c[0].processed,
-        );
-        expect(processedSeries.slice(0, 3)).toEqual([1, 2, 3]);
-        expect(opts.onProgress.mock.calls[0][0].total).toBe(3);
-        expect(mocks.saveBatch).toHaveBeenCalledTimes(1);
-        expect(mocks.saveBatch.mock.calls[0][0]).toEqual([
-            { employeeId: 'e1', photoUrl: url('e1', 0), embedding: [1, 0], quality: 0.95 },
-            { employeeId: 'e1', photoUrl: url('e1', 1), embedding: [1, 0], quality: 0.95 },
-            { employeeId: 'e2', photoUrl: url('e2', 0), embedding: [1, 0], quality: 0.95 },
-        ]);
-        expect(outcome.report.saved).toBe(3);
-        expect(outcome.processed).toBe(3);
-        expect(mocks.close).toHaveBeenCalledTimes(3);
-        expect(mocks.dispose).toHaveBeenCalledTimes(1);
-    });
-
-    it('sends only photos with exactly one face', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([['e1', 4]]),
-        });
-        mocks.analyzeImage
-            .mockResolvedValueOnce(READING)
-            .mockResolvedValueOnce({ ...READING, faceCount: 2 })
-            .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({ ...READING, faceCount: 0 });
-
-        const outcome = await runFaceBackfill(deps, options());
-
-        expect(mocks.saveBatch.mock.calls[0][0]).toHaveLength(1);
-        expect(outcome.report.noFace).toBe(3);
-    });
-
-    it('keeps going when a photo fails to load or analyze', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([['e1', 3]]),
-        });
-        mocks.loadImage
-            .mockRejectedValueOnce(new Error('403'))
-            .mockResolvedValue({ close: mocks.close });
-        mocks.analyzeImage
-            .mockRejectedValueOnce(new Error('ort crash'))
-            .mockResolvedValue(READING);
-
-        const outcome = await runFaceBackfill(deps, options());
-
-        expect(outcome.report.failedPhotos).toBe(2);
-        expect(mocks.saveBatch.mock.calls[0][0]).toHaveLength(1);
-        expect(outcome.processed).toBe(3);
-        // bitmap dari foto yang gagal dianalisis tetap ditutup
-        expect(mocks.close).toHaveBeenCalledTimes(2);
-    });
-
-    it('never splits one employee across batches and caps each batch', async () => {
-        const perEmployee = 10;
-        const employees = 6; // 60 foto > batas 50
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing(
-                Array.from({ length: employees }, (_, i) => [`e${i}`, perEmployee] as [string, number]),
-            ),
-        });
-
-        await runFaceBackfill(deps, options());
-
-        const batches = mocks.saveBatch.mock.calls.map((c) => c[0] as Array<{ employeeId: string }>);
-        expect(batches.length).toBeGreaterThan(1);
-        for (const batch of batches) {
-            expect(batch.length).toBeLessThanOrEqual(FACE_BACKFILL_MAX_BATCH_ITEMS);
-        }
-        const owners = batches.map((b) => new Set(b.map((i) => i.employeeId)));
-        const all = owners.flatMap((s) => [...s]);
-        expect(new Set(all).size).toBe(all.length); // tiap karyawan hanya di satu batch
-        expect(batches.flat()).toHaveLength(employees * perEmployee);
-    });
-
-    it('records a failed save, shows its message, and continues with the next batch', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing(
-                Array.from({ length: 6 }, (_, i) => [`e${i}`, 10] as [string, number]),
-            ),
-        });
-        mocks.saveBatch
-            .mockResolvedValueOnce({ success: false, error: 'Gagal menyimpan data wajah. Coba lagi.' })
-            .mockImplementation(async (items: unknown[]) => ({
+    it('calls the server until it reports done, passing the cursor along', async () => {
+        const runChunk = vi
+            .fn<BackfillDeps['runChunk']>()
+            .mockResolvedValueOnce({
                 success: true,
-                data: { ...SUMMARY, saved: items.length },
-            }));
+                data: chunk({
+                    processedPhotos: 20,
+                    remainingPhotos: 25,
+                    nextCursor: cursor('e2'),
+                    isDone: false,
+                    report: report({ saved: 15, noFace: 5 }),
+                }),
+            })
+            .mockResolvedValueOnce({
+                success: true,
+                data: chunk({
+                    processedPhotos: 25,
+                    report: report({ saved: 20, rejectedInconsistent: 5 }),
+                }),
+            });
 
-        const outcome = await runFaceBackfill(deps, options());
+        const outcome = await runFaceBackfill({ runChunk }, options());
 
-        expect(outcome.report.saveFailed).toBe(50);
-        expect(outcome.report.saved).toBe(10);
-        expect(outcome.saveError).toBe('Gagal menyimpan data wajah. Coba lagi.');
+        expect(runChunk.mock.calls.map((c) => c[0])).toEqual([null, cursor('e2')]);
+        expect(outcome).toMatchObject({
+            processed: 45,
+            total: 45,
+            isPartial: false,
+            error: null,
+            isCancelled: false,
+        });
+        expect(outcome.report).toEqual(
+            report({ saved: 35, noFace: 5, rejectedInconsistent: 5 }),
+        );
     });
 
-    it('counts a thrown save as failed without aborting', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([['e1', 2]]),
-        });
-        mocks.saveBatch.mockRejectedValue(new Error('network'));
+    it('reports progress after every step with the total seen so far', async () => {
+        const onProgress = vi.fn();
+        const runChunk = vi
+            .fn<BackfillDeps['runChunk']>()
+            .mockResolvedValueOnce({
+                success: true,
+                data: chunk({
+                    processedPhotos: 10,
+                    remainingPhotos: 30,
+                    nextCursor: cursor('e1'),
+                    isDone: false,
+                }),
+            })
+            .mockResolvedValueOnce({
+                success: true,
+                data: chunk({ processedPhotos: 30 }),
+            });
 
-        const outcome = await runFaceBackfill(deps, options());
+        await runFaceBackfill({ runChunk }, { onProgress, isCancelled: () => false });
 
-        expect(outcome.report.saveFailed).toBe(2);
-        expect(outcome.saveError).toBe('Gagal menghubungi server');
+        expect(onProgress.mock.calls.map(([p]) => [p.processed, p.total])).toEqual([
+            [10, 40],
+            [40, 40],
+        ]);
     });
 
-    it('adds the server summary counters to the report', async () => {
-        mocks.listCandidates.mockResolvedValue({
-            success: true,
-            data: listing([['e1', 1]]),
-        });
-        mocks.saveBatch.mockResolvedValue({
-            success: true,
-            data: { saved: 0, alreadySaved: 1, rejectedInconsistent: 2, rejectedInvalid: 3 },
+    it('stops after a run where every photo has no face (cursor always advances)', async () => {
+        let calls = 0;
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => {
+            calls += 1;
+            return {
+                success: true,
+                data: chunk({
+                    processedPhotos: 10,
+                    remainingPhotos: calls < 5 ? 10 : 0,
+                    nextCursor: calls < 5 ? cursor(`e${calls}`) : null,
+                    isDone: calls >= 5,
+                    report: report({ noFace: 10 }),
+                }),
+            };
         });
 
-        const outcome = await runFaceBackfill(deps, options());
+        const outcome = await runFaceBackfill({ runChunk }, options());
 
-        expect(outcome.report).toMatchObject({
-            alreadySaved: 1,
-            rejectedInconsistent: 2,
-            rejectedInvalid: 3,
-        });
+        expect(calls).toBe(5);
+        expect(outcome.report.noFace).toBe(50);
     });
 
-    it('stops between employees when cancelled, flushes what it has, and disposes the engine', async () => {
-        mocks.listCandidates.mockResolvedValue({
+    it('stops when the server gives no cursor even if it does not say done', async () => {
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => ({
             success: true,
-            data: listing([
-                ['e1', 1],
-                ['e2', 1],
-            ]),
-        });
-        let cancelled = false;
-        mocks.analyzeImage.mockImplementation(async () => {
-            cancelled = true;
-            return READING;
-        });
+            data: chunk({ isDone: false, nextCursor: null, processedPhotos: 1 }),
+        }));
 
-        const outcome = await runFaceBackfill(deps, options(() => cancelled));
+        await runFaceBackfill({ runChunk }, options());
 
-        expect(mocks.analyzeImage).toHaveBeenCalledTimes(1);
-        expect(mocks.saveBatch.mock.calls[0][0]).toHaveLength(1);
-        expect(outcome.isCancelled).toBe(true);
-        expect(mocks.dispose).toHaveBeenCalledTimes(1);
+        expect(runChunk).toHaveBeenCalledTimes(1);
     });
 
-    it('passes through the partial flag from the server listing', async () => {
-        mocks.listCandidates.mockResolvedValue({
+    it('keeps the partial flag from the last step', async () => {
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => ({
             success: true,
-            data: listing([['e1', 1]], { isPartial: true }),
-        });
+            data: chunk({ isPartial: true }),
+        }));
 
-        const outcome = await runFaceBackfill(deps, options());
+        const outcome = await runFaceBackfill({ runChunk }, options());
 
         expect(outcome.isPartial).toBe(true);
     });
 
-    it('ignores a failing dispose', async () => {
-        mocks.listCandidates.mockResolvedValue({
+    it('reports an empty run when there is nothing to process', async () => {
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => ({
             success: true,
-            data: listing([['e1', 1]]),
-        });
-        mocks.dispose.mockRejectedValue(new Error('release failed'));
+            data: chunk(),
+        }));
 
-        await expect(runFaceBackfill(deps, options())).resolves.toBeDefined();
+        const outcome = await runFaceBackfill({ runChunk }, options());
+
+        expect(outcome).toMatchObject({ processed: 0, total: 0, error: null });
+    });
+
+    it('throws a BackfillError when the first step is refused', async () => {
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => ({
+            success: false,
+            error: 'Unauthorized: Hanya admin atau HRD',
+        }));
+
+        await expect(runFaceBackfill({ runChunk }, options())).rejects.toThrow(
+            new BackfillError('Unauthorized: Hanya admin atau HRD'),
+        );
+    });
+
+    it('turns a network failure on the first step into a BackfillError', async () => {
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => {
+            throw new Error('fetch failed');
+        });
+
+        await expect(runFaceBackfill({ runChunk }, options())).rejects.toThrow(
+            'Gagal menghubungi server',
+        );
+    });
+
+    it('stops on a later failure and keeps what was already saved', async () => {
+        const runChunk = vi
+            .fn<BackfillDeps['runChunk']>()
+            .mockResolvedValueOnce({
+                success: true,
+                data: chunk({
+                    processedPhotos: 20,
+                    remainingPhotos: 20,
+                    nextCursor: cursor('e3'),
+                    isDone: false,
+                    report: report({ saved: 18 }),
+                }),
+            })
+            .mockResolvedValueOnce({
+                success: false,
+                error: 'Gagal menyimpan data wajah. Coba lagi.',
+            });
+
+        const outcome = await runFaceBackfill({ runChunk }, options());
+
+        expect(runChunk).toHaveBeenCalledTimes(2);
+        expect(outcome.error).toBe('Gagal menyimpan data wajah. Coba lagi.');
+        expect(outcome.report.saved).toBe(18);
+        expect(outcome.processed).toBe(20);
+    });
+
+    it('stops between steps when cancelled and says so', async () => {
+        let cancelled = false;
+        const runChunk = vi.fn<BackfillDeps['runChunk']>(async () => {
+            cancelled = true;
+            return {
+                success: true,
+                data: chunk({
+                    processedPhotos: 5,
+                    remainingPhotos: 5,
+                    nextCursor: cursor('e1'),
+                    isDone: false,
+                }),
+            };
+        });
+
+        const outcome = await runFaceBackfill({ runChunk }, options(() => cancelled));
+
+        expect(runChunk).toHaveBeenCalledTimes(1);
+        expect(outcome.isCancelled).toBe(true);
+        expect(outcome.processed).toBe(5);
     });
 });

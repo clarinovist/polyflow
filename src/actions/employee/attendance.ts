@@ -11,10 +11,13 @@ import {
 } from '@/services/hrd/attendance-location';
 import { readAttendanceSettings } from '@/services/hrd/attendance-settings-reader';
 import { omitFaceFields } from '@/services/hrd/attendance-face-fields';
+import { isFaceVerifySelfServiceEnabled } from '@/services/hrd/self-service-face-service';
 import {
-    isFaceVerifySelfServiceEnabled,
-    runSelfServiceFaceCheck,
-} from '@/services/hrd/self-service-face-service';
+    captureFaceJobContext,
+    scheduleSelfServiceFaceCheck,
+} from '@/services/hrd/server-face-jobs';
+import { describeFaceError } from '@/services/hrd/server-face-reference-service';
+import { logger } from '@/lib/config/logger';
 import { rateLimit } from '@/lib/api/rate-limit';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
@@ -29,6 +32,30 @@ async function getClientIp(): Promise<string> {
         h.get('x-real-ip') ||
         'unknown'
     );
+}
+
+/**
+ * Cek wajah selfie dikerjakan server SETELAH absen sah, sebagai job lepas
+ * (tidak ditunggu). Gagal menjadwalkan tidak boleh menggagalkan absen.
+ */
+async function scheduleServerFaceCheck(
+    settings: Record<string, string | null | undefined>,
+    employeeId: string,
+    record: { id: string; clockInPhotoUrl: string | null },
+): Promise<void> {
+    const photoUrl = record.clockInPhotoUrl;
+    if (!photoUrl || !isFaceVerifySelfServiceEnabled(settings)) return;
+    try {
+        scheduleSelfServiceFaceCheck(await captureFaceJobContext(), {
+            record: { id: record.id, employeeId },
+            photoUrl,
+        });
+    } catch (error) {
+        logger.error('Schedule self-service face check failed', {
+            module: 'SelfServiceAttendance',
+            ...describeFaceError(error),
+        });
+    }
 }
 
 function mapError(error: unknown): string {
@@ -63,8 +90,8 @@ function mapError(error: unknown): string {
 export const selfServiceClockIn = withTenant(async function selfServiceClockIn(
     clockInPhotoUrl: string,
     locationEvidence: { latitude: number; longitude: number; accuracy: number },
-    /** Bukti wajah dari klien (tidak dipercaya): {embedding, quality} | {noFace:true}. */
-    face?: unknown,
+    /** Tidak dipakai: wajah dihitung server. Parameter dipertahankan untuk klien lama yang masih mengirimnya. */
+    _face?: unknown,
 ) {
     try {
         const session = await requireEmployeeSession();
@@ -109,13 +136,8 @@ export const selfServiceClockIn = withTenant(async function selfServiceClockIn(
             },
             settings,
         );
-        // Penanda untuk HRD; gagal apa pun tidak boleh menggagalkan absen yang sudah sah.
-        await runSelfServiceFaceCheck(db, settings, {
-            direction: 'in',
-            record: { id: result.id, employeeId: session.employeeId },
-            photoUrl: result.clockInPhotoUrl,
-            face,
-        });
+        // Penanda untuk HRD, dihitung di server tanpa menunggu; absen sudah sah.
+        await scheduleServerFaceCheck(settings, session.employeeId, result);
 
         revalidatePath('/my/absensi');
         revalidatePath('/hrd/attendance');
@@ -134,7 +156,8 @@ export const selfServiceClockOut = withTenant(
             accuracy: number;
         },
         clockOutPhotoUrl?: string,
-        face?: unknown,
+        /** Tidak dipakai (klien lama); absen pulang tidak dicek wajah. */
+        _face?: unknown,
     ) {
         try {
             const session = await requireEmployeeSession();
@@ -171,12 +194,6 @@ export const selfServiceClockOut = withTenant(
                 },
                 settings,
             );
-            await runSelfServiceFaceCheck(db, settings, {
-                direction: 'out',
-                record: { id: result.id, employeeId: session.employeeId },
-                photoUrl: result.clockOutPhotoUrl,
-                face,
-            });
 
             revalidatePath('/my/absensi');
             revalidatePath('/hrd/attendance');
@@ -208,23 +225,6 @@ export const getMyGeofenceInfo = withTenant(async function getMyGeofenceInfo() {
         return { success: false, error: 'Gagal memuat konfigurasi absensi' };
     }
 });
-
-/**
- * Klien /my hanya memuat model wajah bila ini true. Gagal apa pun = false
- * supaya halaman absen berjalan seperti biasa.
- */
-export const getSelfServiceFaceVerifyEnabled = withTenant(
-    async function getSelfServiceFaceVerifyEnabled(): Promise<boolean> {
-        try {
-            const session = await requireEmployeeSession();
-            if (!session) return false;
-            const settings = await readAttendanceSettings(db);
-            return isFaceVerifySelfServiceEnabled(settings);
-        } catch {
-            return false;
-        }
-    },
-);
 
 export const getMyTodayAttendance = withTenant(
     async function getMyTodayAttendance() {

@@ -139,6 +139,25 @@ export function nonMaxSuppression(
     return kept;
 }
 
+/**
+ * Ambil keluaran per stride dari hasil sesi ORT (nama cls_8, obj_16, dst.).
+ * Dipakai mesin browser dan mesin server; hanya `data` tiap tensor yang dibaca.
+ */
+export function readYuNetOutputs(
+    result: Readonly<Record<string, { readonly data: unknown }>>,
+): YuNetOutputs {
+    const read = (prefix: string) =>
+        YUNET_STRIDES.map(
+            (stride) => result[`${prefix}_${stride}`].data as Float32Array,
+        );
+    return {
+        cls: read('cls'),
+        obj: read('obj'),
+        bbox: read('bbox'),
+        kps: read('kps'),
+    };
+}
+
 export function detectFaces(
     outputs: YuNetOutputs,
     options: DecodeOptions,

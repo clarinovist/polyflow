@@ -10,8 +10,31 @@ import type { NextConfig } from 'next';
 const FACE_MODEL_CACHE_CONTROL = 'public, max-age=2592000';
 const FACE_ORT_CACHE_CONTROL = 'public, max-age=604800';
 
+/**
+ * Mesin wajah SERVER memuat onnxruntime-web (export `node`) dan sharp lewat
+ * require/import biasa, bukan dibundel. Berkas WASM ORT dimuat lewat path
+ * runtime (tidak terlihat penelusur statis), jadi dimasukkan eksplisit ke trace
+ * route yang memanggil job wajah (selfie /my, kiosk, halaman data wajah HRD).
+ * Dockerfile memeriksa hasilnya di image akhir (scripts/check-face-runtime.mjs).
+ */
+const ORT_NODE_TRACE_FILES = [
+    './node_modules/onnxruntime-web/package.json',
+    './node_modules/onnxruntime-web/dist/ort.node.min.mjs',
+    './node_modules/onnxruntime-web/dist/ort.node.min.js',
+    './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
+    './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+    './node_modules/onnxruntime-common/package.json',
+    './node_modules/onnxruntime-common/dist/**/*',
+];
+
 const nextConfig: NextConfig = {
     output: 'standalone',
+    serverExternalPackages: ['onnxruntime-web', 'sharp'],
+    outputFileTracingIncludes: {
+        '/my/absensi': ORT_NODE_TRACE_FILES,
+        '/kiosk/**': ORT_NODE_TRACE_FILES,
+        '/hrd/attendance/face-reference': ORT_NODE_TRACE_FILES,
+    },
     poweredByHeader: false,
     // Version-skew protection: with an id per deployment the client compares
     // its id against the server's and hard-navigates (full reload) on a

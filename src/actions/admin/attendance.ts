@@ -37,10 +37,15 @@ import {
     type KioskFaceInput,
 } from '@/lib/face/face-input';
 import {
-    getFaceTenantKey,
     isFaceSuggestEnabled,
-    recordKioskFace,
+    logKioskFaceSuggestion,
 } from '@/services/hrd/kiosk-face-service';
+import {
+    captureFaceJobContext,
+    isServerFaceJobEnabled,
+    scheduleKioskReferenceBuild,
+} from '@/services/hrd/server-face-jobs';
+import { describeFaceError } from '@/services/hrd/server-face-reference-service';
 import { omitFaceFields } from '@/services/hrd/attendance-face-fields';
 import { logActivity } from '@/lib/tools/audit';
 import { requireHrdApprover, requireHrdFinance } from '@/lib/auth/hrd-access';
@@ -520,31 +525,54 @@ export const getKioskGeofenceMode = withTenant(
     },
 );
 
-/**
- * Simpan wajah SETELAH clock-in berhasil. Gagal menyimpan hanya dicatat:
- * absen yang sudah sah tidak boleh gagal gara-gara fitur saran wajah.
- * Karyawan diambil dari hasil clock-in (lolos PIN), bukan dari klien.
- */
-async function saveFaceAfterClockIn(
+/** Catat sampel akurasi saran dari data saran klien (embedding klien tidak disimpan). */
+async function logFaceSuggestion(
     settings: Record<string, string | null>,
-    attendance: { employeeId: string; clockInPhotoUrl: string | null },
-    fallbackPhotoUrl: string,
+    employeeId: string,
     faceInput: KioskFaceInput | undefined,
 ): Promise<void> {
     if (!faceInput || !isFaceSuggestEnabled(settings)) return;
     try {
-        await recordKioskFace(db, {
-            tenantKey: getFaceTenantKey(),
-            employeeId: attendance.employeeId,
-            sourcePhotoUrl: attendance.clockInPhotoUrl ?? fallbackPhotoUrl,
-            face: faceInput,
-        });
+        await logKioskFaceSuggestion(db, { employeeId, face: faceInput });
     } catch (error) {
-        logger.error('Save kiosk face failed', {
-            error,
+        logger.error('Log kiosk face suggestion failed', {
             module: 'AttendanceActions',
+            ...describeFaceError(error),
         });
     }
+}
+
+/** Jadwalkan pembangunan referensi di server (tidak ditunggu); gagal hanya dicatat. */
+async function scheduleReferenceBuild(
+    settings: Record<string, string | null>,
+    attendance: { employeeId: string; clockInPhotoUrl: string | null },
+): Promise<void> {
+    if (!isServerFaceJobEnabled(settings)) return;
+    try {
+        scheduleKioskReferenceBuild(await captureFaceJobContext(), {
+            employeeId: attendance.employeeId,
+            photoUrl: attendance.clockInPhotoUrl,
+        });
+    } catch (error) {
+        logger.error('Schedule kiosk face reference build failed', {
+            module: 'AttendanceActions',
+            ...describeFaceError(error),
+        });
+    }
+}
+
+/**
+ * Setelah clock-in SAH: catat sampel saran (dari klien) dan jadwalkan job
+ * server yang membangun referensi dari selfie. Karyawan diambil dari hasil
+ * clock-in (lolos PIN), bukan dari klien. Tidak pernah menggagalkan absen.
+ */
+async function afterKioskClockIn(
+    settings: Record<string, string | null>,
+    attendance: { employeeId: string; clockInPhotoUrl: string | null },
+    faceInput: KioskFaceInput | undefined,
+): Promise<void> {
+    await logFaceSuggestion(settings, attendance.employeeId, faceInput);
+    await scheduleReferenceBuild(settings, attendance);
 }
 
 /**
@@ -605,12 +633,7 @@ export const kioskClockIn = withTenant(async function kioskClockIn(
             },
             settings,
         );
-        await saveFaceAfterClockIn(
-            settings,
-            result,
-            clockInPhotoUrl.trim(),
-            faceInput,
-        );
+        await afterKioskClockIn(settings, result, faceInput);
         logFaceCaptureDiagnostics(settings, faceDiagnostics);
         revalidatePath('/kiosk/attendance');
         revalidatePath('/hrd/attendance');

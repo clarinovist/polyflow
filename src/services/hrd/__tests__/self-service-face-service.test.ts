@@ -13,15 +13,13 @@ import {
 import {
     decideFaceCheck,
     isFaceVerifySelfServiceEnabled,
-    parseSelfServiceFace,
     recordSelfServiceFaceCheck,
-    runSelfServiceFaceCheck,
+    type FaceCheckInput,
 } from '../self-service-face-service';
-import { logger } from '@/lib/config/logger';
 
-vi.mock('@/lib/core/prisma', () => ({ getTenantIdFromContext: () => 't1' }));
-vi.mock('@/lib/config/logger', () => ({
-    logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
+// Konteks request menunjuk tenant lain: kunci cache harus berasal dari parameter.
+vi.mock('@/lib/core/prisma', () => ({
+    getTenantIdFromContext: () => 'context-tenant',
 }));
 
 const db = {
@@ -45,7 +43,11 @@ function withCosine(cosine: number): number[] {
     return v;
 }
 
-const reading = (embedding: number[]) => ({ embedding, quality: 0.95 });
+const reading = (embedding: number[]): FaceCheckInput => ({
+    kind: 'reading',
+    embedding,
+    quality: 0.95,
+});
 const RECORD = { id: 'rec-1', employeeId: 'emp-1' };
 const PHOTO = '/api/images/t/attendance/emp-1/in.jpg';
 
@@ -66,44 +68,17 @@ describe('isFaceVerifySelfServiceEnabled', () => {
     });
 });
 
-describe('parseSelfServiceFace', () => {
-    it('accepts a valid reading', () => {
-        expect(parseSelfServiceFace(reading(unit()))).toEqual({
-            kind: 'reading',
-            embedding: unit(),
-            quality: 0.95,
-        });
-    });
-
-    it('maps {noFace:true} to noFace', () => {
-        expect(parseSelfServiceFace({ noFace: true })).toEqual({ kind: 'noFace' });
-    });
-
-    it.each([
-        ['undefined', undefined],
-        ['null', null],
-        ['a string', 'x'],
-        ['noFace false', { noFace: false }],
-        ['short embedding', { embedding: [1, 2, 3], quality: 1 }],
-        ['bad quality', { embedding: unit(), quality: 7 }],
-        ['unnormalised', { embedding: unit().map((v) => v * 5), quality: 1 }],
-    ])('treats %s as missing', (_label, input) => {
-        expect(parseSelfServiceFace(input)).toEqual({ kind: 'missing' });
-    });
-});
-
 describe('decideFaceCheck', () => {
-    const face = (embedding: number[]) =>
-        parseSelfServiceFace(reading(embedding));
+    const face = reading;
 
-    it('is NOT_CHECKED when the client sent nothing usable', () => {
+    it('is NOT_CHECKED when the server could not read the selfie', () => {
         expect(decideFaceCheck({ kind: 'missing' }, [unit()])).toEqual({
             status: 'NOT_CHECKED',
             score: null,
         });
     });
 
-    it('is NO_FACE when the client saw no single face', () => {
+    it('is NO_FACE when the server saw no single face', () => {
         expect(decideFaceCheck({ kind: 'noFace' }, [unit()])).toEqual({
             status: 'NO_FACE',
             score: null,
@@ -146,8 +121,8 @@ describe('decideFaceCheck', () => {
 });
 
 describe('recordSelfServiceFaceCheck', () => {
-    const params = (face: unknown, direction: 'in' | 'out' = 'in') => ({
-        direction,
+    const params = (face: FaceCheckInput) => ({
+        tenantKey: 't1',
         record: RECORD,
         photoUrl: PHOTO,
         face,
@@ -192,17 +167,6 @@ describe('recordSelfServiceFaceCheck', () => {
         expect(readCachedGallery('t1')).toBeNull();
     });
 
-    it('writes the clock-out columns for direction out', async () => {
-        db.employeeFaceEmbedding.findMany.mockResolvedValue([{ embedding: unit(0) }]);
-
-        await recordSelfServiceFaceCheck(prisma, params(reading(unit(1)), 'out'));
-
-        expect(db.attendanceRecord.update).toHaveBeenCalledWith({
-            where: { id: 'rec-1' },
-            data: { clockOutFaceStatus: 'MISMATCH', clockOutFaceScore: 0 },
-        });
-    });
-
     it.each([
         ['MISMATCH', [{ embedding: unit(1) }]],
         ['NO_REFERENCE', []],
@@ -232,8 +196,8 @@ describe('recordSelfServiceFaceCheck', () => {
     });
 
     it('records NO_FACE and NOT_CHECKED without loading references or saving faces', async () => {
-        await recordSelfServiceFaceCheck(prisma, params({ noFace: true }));
-        await recordSelfServiceFaceCheck(prisma, params(undefined));
+        await recordSelfServiceFaceCheck(prisma, params({ kind: 'noFace' }));
+        await recordSelfServiceFaceCheck(prisma, params({ kind: 'missing' }));
 
         expect(db.employeeFaceEmbedding.findMany).not.toHaveBeenCalled();
         expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
@@ -247,77 +211,15 @@ describe('recordSelfServiceFaceCheck', () => {
         });
     });
 
-    it('never updates the cache of another tenant', async () => {
+    it('invalidates only the explicit tenant key, not the request-context tenant', async () => {
         db.employeeFaceEmbedding.findMany.mockResolvedValue([{ embedding: unit(0) }]);
-        writeCachedGallery('t2', []);
+        writeCachedGallery('t1', []);
+        writeCachedGallery('context-tenant', []);
 
         await recordSelfServiceFaceCheck(prisma, params(reading(unit(0))));
 
-        expect(readCachedGallery('t2')).not.toBeNull();
-        invalidateCachedGallery('t2');
-    });
-});
-
-describe('runSelfServiceFaceCheck', () => {
-    const ON = { 'attendance.faceVerifySelfServiceEnabled': 'true' };
-    const base = {
-        direction: 'in' as const,
-        record: RECORD,
-        photoUrl: PHOTO,
-        face: reading(unit(0)),
-    };
-
-    it('does nothing at all when the flag is off', async () => {
-        await runSelfServiceFaceCheck(prisma, {}, base);
-        await runSelfServiceFaceCheck(
-            prisma,
-            { 'attendance.faceVerifySelfServiceEnabled': 'false' },
-            base,
-        );
-
-        expect(db.employeeFaceEmbedding.findMany).not.toHaveBeenCalled();
-        expect(db.attendanceRecord.update).not.toHaveBeenCalled();
-    });
-
-    it('leaves clock-out columns null when there is no clock-out photo', async () => {
-        await runSelfServiceFaceCheck(prisma, ON, {
-            ...base,
-            direction: 'out',
-            photoUrl: null,
-        });
-
-        expect(db.attendanceRecord.update).not.toHaveBeenCalled();
-    });
-
-    it('checks clock-out when a clock-out photo exists', async () => {
-        await runSelfServiceFaceCheck(prisma, ON, {
-            ...base,
-            direction: 'out',
-            face: undefined,
-        });
-
-        expect(db.attendanceRecord.update).toHaveBeenCalledWith({
-            where: { id: 'rec-1' },
-            data: { clockOutFaceStatus: 'NOT_CHECKED', clockOutFaceScore: null },
-        });
-    });
-
-    it('swallows DB errors and logs only the error name/code, never the embedding', async () => {
-        const failure = Object.assign(new Error('bad args: ' + unit(0).join(',')), {
-            name: 'PrismaClientValidationError',
-            code: 'P2000',
-        });
-        db.employeeFaceEmbedding.findMany.mockRejectedValue(failure);
-
-        await expect(
-            runSelfServiceFaceCheck(prisma, ON, base),
-        ).resolves.toBeUndefined();
-
-        expect(logger.error).toHaveBeenCalledTimes(1);
-        const logged = JSON.stringify(vi.mocked(logger.error).mock.calls[0]);
-        expect(logged).toContain('PrismaClientValidationError');
-        expect(logged).toContain('P2000');
-        expect(logged).not.toContain('bad args');
-        expect(logged).not.toContain('"embedding"');
+        expect(readCachedGallery('t1')).toBeNull();
+        expect(readCachedGallery('context-tenant')).not.toBeNull();
+        invalidateCachedGallery('context-tenant');
     });
 });
