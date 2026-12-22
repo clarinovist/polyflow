@@ -11,6 +11,7 @@ import { sumHoursByDate } from './manual-overtime';
 import type { ApprovedLeaveInput } from './payroll-attendance-basis';
 import { wibDateFrom } from './shift-window';
 import type { WeeklyHoliday } from './weekly-holiday';
+import { loadWeeklyHolidays } from './weekly-holiday-reader';
 import type { WeeklyLoanLine } from './weekly-loan-deduction';
 import { loadWeeklyLoans } from './weekly-loan-deduction-reader';
 import {
@@ -169,52 +170,6 @@ function groupOvertimeByEmployee(
     );
 }
 
-interface HolidayEmployeeRow {
-    employeeId: string;
-    date: Date;
-    dailyRateSnapshot: DecimalLike;
-    holiday: { name: string; isPaid: boolean };
-}
-
-function groupHolidaysByEmployee(
-    rows: readonly HolidayEmployeeRow[],
-): Map<string, readonly WeeklyHoliday[]> {
-    const grouped = new Map<string, WeeklyHoliday[]>();
-    for (const row of rows) {
-        const holiday = {
-            date: row.date.toISOString().slice(0, 10),
-            name: row.holiday.name,
-            isPaid: row.holiday.isPaid,
-            dailyRate: toNullableAmount(row.dailyRateSnapshot) ?? 0,
-        };
-        grouped.set(row.employeeId, [
-            ...(grouped.get(row.employeeId) ?? []),
-            holiday,
-        ]);
-    }
-    return grouped;
-}
-
-function findHolidayRows(
-    db: DbClient,
-    employeeIds: string[],
-    weekStart: Date,
-    weekEnd: Date,
-) {
-    return db.companyHolidayEmployee.findMany({
-        where: {
-            employeeId: { in: employeeIds },
-            date: { gte: weekStart, lte: weekEnd },
-        },
-        select: {
-            employeeId: true,
-            date: true,
-            dailyRateSnapshot: true,
-            holiday: { select: { name: true, isPaid: true } },
-        },
-    });
-}
-
 /**
  * Jumlah query tetap berapa pun jumlah karyawan: izin yang disetujui, kasbon,
  * libur perusahaan, penerima premi hadir (hanya bila premi hadir aktif), dan lembur disetujui
@@ -263,7 +218,7 @@ export async function loadWeeklyPayrollSources(
                       select: { employeeId: true, workDate: true, hours: true },
                   })
                 : [],
-            findHolidayRows(db, ids, weekStart, weekEnd),
+            loadWeeklyHolidays(db, ids, weekStart, weekEnd),
         ]);
 
     return {
@@ -276,7 +231,7 @@ export async function loadWeeklyPayrollSources(
         ),
         loansByEmployee,
         approvedOvertimeByEmployee: groupOvertimeByEmployee(overtime),
-        holidaysByEmployee: groupHolidaysByEmployee(holidays),
+        holidaysByEmployee: holidays,
     };
 }
 

@@ -14,6 +14,7 @@ function day(
     return {
         date,
         status: 'PRESENT',
+        statusWithoutHoliday: 'PRESENT',
         isLate: false,
         leaveTypes: [],
         actualHours: 8,

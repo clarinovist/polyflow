@@ -22,6 +22,7 @@ const mockDb = {
     employeeAttendanceBonus: { findMany: vi.fn() },
     overtimeRequest: { findMany: vi.fn() },
     companyHolidayEmployee: { findMany: vi.fn() },
+    employeeSalaryHistory: { findMany: vi.fn() },
 };
 const db = mockDb as never;
 
@@ -140,6 +141,7 @@ beforeEach(() => {
     ]);
     mockDb.overtimeRequest.findMany.mockResolvedValue([]);
     mockDb.companyHolidayEmployee.findMany.mockResolvedValue([]);
+    mockDb.employeeSalaryHistory.findMany.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -476,6 +478,39 @@ describe('premi hadir dengan libur perusahaan', () => {
 
         expect((await run()).attendanceBonusStatus).toBe('NOT_MET');
     });
+
+    it.each([false, true])(
+        'izin yang dihitung hadir tidak hilang karena libur (libur dihitung: %s)',
+        async (isHolidayCounted) => {
+            storeRules({
+                attendanceBonus: bonusRule(
+                    isHolidayCounted,
+                    'APPROVED_LEAVE_COUNTS',
+                ),
+            });
+            mockDb.attendanceRecord.findMany.mockResolvedValue(
+                fiveDays().slice(1),
+            );
+            mockDb.leaveRequest.findMany.mockResolvedValue([
+                {
+                    employeeId: 'emp-1',
+                    type: 'SICK',
+                    startDate: utc(SATURDAY),
+                    endDate: utc(SATURDAY),
+                },
+            ]);
+            mockDb.companyHolidayEmployee.findMany.mockResolvedValue([
+                holiday(SATURDAY),
+            ]);
+
+            // 4 hadir + 1 izin di tanggal libur = 5 hari, bukan 6.
+            const week = await run();
+            expect(week.attendanceBonusStatus).toBe('NOT_MET');
+
+            mockDb.attendanceRecord.findMany.mockResolvedValue(fiveDays());
+            expect((await run()).attendanceBonusStatus).toBe('EARNED');
+        },
+    );
 
     it('minggu penuh izin tanpa libur tidak berubah oleh pilihan itu', async () => {
         storeRules({

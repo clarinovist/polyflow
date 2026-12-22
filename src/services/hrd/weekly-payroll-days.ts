@@ -67,6 +67,8 @@ export interface WeeklyPayrollDay {
     /** YYYY-MM-DD. */
     date: string;
     status: WeeklyDayStatus;
+    /** Status hari itu seandainya bukan libur perusahaan (mis. sedang izin). */
+    statusWithoutHoliday: WeeklyDayStatus;
     isLate: boolean;
     /** Izin APPROVED yang menaungi tanggal ini. */
     leaveTypes: LeaveType[];
@@ -173,6 +175,7 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
     return {
         date,
         status: holiday ? 'HOLIDAY' : STATUS_BY_OUTCOME[outcome],
+        statusWithoutHoliday: STATUS_BY_OUTCOME[outcome],
         isLate:
             outcome === 'present' &&
             records.some((r) => isLateArrival(r, date, input.lateGraceMinutes)),

@@ -358,6 +358,8 @@ export interface AttendanceBonusDayInput {
     /** YYYY-MM-DD. */
     date: string;
     status: WeeklyDayStatus;
+    /** Diisi untuk hari libur: izin yang dihitung hadir tetap dihitung. */
+    statusWithoutHoliday?: WeeklyDayStatus;
     isLate: boolean;
 }
 
@@ -384,17 +386,25 @@ const QUALIFYING_STATUSES: Record<BonusLeaveRule, readonly WeeklyDayStatus[]> =
     };
 
 /**
- * Libur perusahaan yang ikut memenuhi syarat premi: bukan hari Minggu, dan hanya
- * bila minggu itu ada minimal satu hari masuk kerja.
+ * Hari yang memenuhi syarat premi, tiap tanggal paling banyak sekali. Izin yang
+ * dihitung hadir tetap dihitung walau jatuh di hari libur. Libur perusahaan
+ * dihitung bila pilihannya aktif: bukan hari Minggu, dan hanya bila minggu itu
+ * ada minimal satu hari masuk kerja.
  */
-function countQualifyingHolidays(
+function countQualifyingDays(
     rule: WeeklyPayrollPolicy['attendanceBonus'],
     days: readonly AttendanceBonusDayInput[],
 ): number {
-    if (!rule.holidayCountsAsPresent) return 0;
-    if (!days.some((day) => day.status === 'PRESENT')) return 0;
+    const counted = QUALIFYING_STATUSES[rule.leaveRule];
+    const isHolidayCounted =
+        rule.holidayCountsAsPresent &&
+        days.some((day) => day.status === 'PRESENT');
     return days.filter(
-        (day) => day.status === 'HOLIDAY' && !isSundayDateKey(day.date),
+        (day) =>
+            counted.includes(day.statusWithoutHoliday ?? day.status) ||
+            (isHolidayCounted &&
+                day.status === 'HOLIDAY' &&
+                !isSundayDateKey(day.date)),
     ).length;
 }
 
@@ -402,10 +412,7 @@ export function evaluateAttendanceBonus(
     input: AttendanceBonusInput,
 ): AttendanceBonusResult {
     const { rule, recipient, days } = input;
-    const counted = QUALIFYING_STATUSES[rule.leaveRule];
-    const qualifyingDays =
-        days.filter((day) => counted.includes(day.status)).length +
-        countQualifyingHolidays(rule, days);
+    const qualifyingDays = countQualifyingDays(rule, days);
     const none = (status: AttendanceBonusStatus): AttendanceBonusResult => ({
         amount: 0,
         status,

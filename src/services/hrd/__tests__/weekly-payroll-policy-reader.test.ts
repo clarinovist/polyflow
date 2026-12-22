@@ -24,6 +24,7 @@ const db = {
     employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
     companyHolidayEmployee: { findMany: vi.fn() },
+    employeeSalaryHistory: { findMany: vi.fn() },
 };
 const client = db as never;
 
@@ -53,6 +54,7 @@ beforeEach(() => {
     db.employeeLoan.findMany.mockResolvedValue([]);
     db.employeeAttendanceBonus.findMany.mockResolvedValue([]);
     db.companyHolidayEmployee.findMany.mockResolvedValue([]);
+    db.employeeSalaryHistory.findMany.mockResolvedValue([]);
 });
 
 describe('readWeeklyPayrollSettings', () => {

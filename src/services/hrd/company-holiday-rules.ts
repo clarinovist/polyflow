@@ -8,7 +8,8 @@ import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors/errors';
 import { isCalendarDate, shiftDate } from './overtime-request-rules';
 
-export const MAX_HOLIDAY_NAME_LENGTH = 100;
+/** Nama dicetak di kolom sempit slip mingguan. */
+export const MAX_HOLIDAY_NAME_LENGTH = 60;
 export const MAX_HOLIDAY_EMPLOYEES = 2000;
 /** Maksimal satu tahun ke belakang dan ke depan dari hari ini (WIB). */
 export const HOLIDAY_DATE_WINDOW_DAYS = 365;

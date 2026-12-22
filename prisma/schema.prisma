@@ -379,7 +379,7 @@ model CompanyHolidayEmployee {
   employeeId        String
   /// Salinan CompanyHoliday.date supaya keunikan per karyawan dijaga database.
   date              DateTime @db.Date
-  /// Tarif harian saat libur dicatat; null untuk karyawan tanpa tarif harian.
+  /// Tarif harian saat libur dicatat; cadangan bila riwayat gaji karyawan kosong.
   dailyRateSnapshot Decimal? @db.Decimal(12, 2)
   createdAt         DateTime @default(now())
 

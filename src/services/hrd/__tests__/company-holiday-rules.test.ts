@@ -54,7 +54,7 @@ describe('parseCompanyHolidayInput', () => {
 
     it.each([
         [{ name: '   ' }, 'Nama libur wajib diisi'],
-        [{ name: 'a'.repeat(101) }, 'Nama libur maksimal 100 karakter'],
+        [{ name: 'a'.repeat(61) }, 'Nama libur maksimal 60 karakter'],
         [{ isPaid: 'true' }, 'Pilihan bayaran libur tidak valid'],
         [{ employeeIds: [] }, 'Pilih minimal satu karyawan'],
         [{ employeeIds: ['emp-1', 'emp-1'] }, 'Ada karyawan yang terpilih dua kali'],
@@ -65,8 +65,8 @@ describe('parseCompanyHolidayInput', () => {
         expect(() => parse(override)).toThrow(BusinessRuleError);
     });
 
-    it('accepts a 100 character name', () => {
-        expect(parse({ name: 'a'.repeat(100) }).name).toHaveLength(100);
+    it('accepts a 60 character name', () => {
+        expect(parse({ name: 'a'.repeat(60) }).name).toHaveLength(60);
     });
 
     it('limits the number of employees', () => {
