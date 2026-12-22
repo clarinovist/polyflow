@@ -90,8 +90,12 @@ describe('createServerFaceEngine', () => {
             createRunner: async () => runnerWith(async () => NO_FACE_OUTPUTS),
         });
 
+        // Siapkan PNG dulu: await di antara keduanya membuat penolakan `bad`
+        // terjadi sebelum ada yang menangkapnya.
+        const png = await tinyPng();
+
         const bad = engine.analyzeImageBuffer(Uint8Array.from([1, 2, 3]));
-        const good = engine.analyzeImageBuffer(await tinyPng());
+        const good = engine.analyzeImageBuffer(png);
 
         await expect(bad).rejects.toThrow();
         await expect(good).resolves.toBeNull();

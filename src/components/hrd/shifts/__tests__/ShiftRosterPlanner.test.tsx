@@ -692,7 +692,8 @@ describe('ShiftRosterPlanner', () => {
                 ),
             );
             expect(mocks.save).not.toHaveBeenCalled();
-            expect(saveButton().disabled).toBe(false);
+            // Toast muncul sebelum tombol kembali dari keadaan menyimpan.
+            await waitFor(() => expect(saveButton().disabled).toBe(false));
         });
     });
 
