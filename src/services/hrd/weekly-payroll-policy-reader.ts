@@ -10,6 +10,7 @@ import { getLateGraceMinutes } from './attendance-location';
 import { sumHoursByDate } from './manual-overtime';
 import type { ApprovedLeaveInput } from './payroll-attendance-basis';
 import { wibDateFrom } from './shift-window';
+import type { WeeklyHoliday } from './weekly-holiday';
 import type { WeeklyLoanLine } from './weekly-loan-deduction';
 import { loadWeeklyLoans } from './weekly-loan-deduction-reader';
 import {
@@ -40,6 +41,8 @@ export interface WeeklyPayrollSources {
         string,
         ReadonlyMap<string, number>
     >;
+    /** Libur perusahaan di minggu gajian, per karyawan. */
+    holidaysByEmployee: ReadonlyMap<string, readonly WeeklyHoliday[]>;
 }
 
 export const EMPTY_WEEKLY_PAYROLL_SOURCES: WeeklyPayrollSources = Object.freeze(
@@ -51,6 +54,7 @@ export const EMPTY_WEEKLY_PAYROLL_SOURCES: WeeklyPayrollSources = Object.freeze(
             string,
             ReadonlyMap<string, number>
         >(),
+        holidaysByEmployee: new Map<string, readonly WeeklyHoliday[]>(),
     },
 );
 
@@ -165,9 +169,55 @@ function groupOvertimeByEmployee(
     );
 }
 
+interface HolidayEmployeeRow {
+    employeeId: string;
+    date: Date;
+    dailyRateSnapshot: DecimalLike;
+    holiday: { name: string; isPaid: boolean };
+}
+
+function groupHolidaysByEmployee(
+    rows: readonly HolidayEmployeeRow[],
+): Map<string, readonly WeeklyHoliday[]> {
+    const grouped = new Map<string, WeeklyHoliday[]>();
+    for (const row of rows) {
+        const holiday = {
+            date: row.date.toISOString().slice(0, 10),
+            name: row.holiday.name,
+            isPaid: row.holiday.isPaid,
+            dailyRate: toNullableAmount(row.dailyRateSnapshot) ?? 0,
+        };
+        grouped.set(row.employeeId, [
+            ...(grouped.get(row.employeeId) ?? []),
+            holiday,
+        ]);
+    }
+    return grouped;
+}
+
+function findHolidayRows(
+    db: DbClient,
+    employeeIds: string[],
+    weekStart: Date,
+    weekEnd: Date,
+) {
+    return db.companyHolidayEmployee.findMany({
+        where: {
+            employeeId: { in: employeeIds },
+            date: { gte: weekStart, lte: weekEnd },
+        },
+        select: {
+            employeeId: true,
+            date: true,
+            dailyRateSnapshot: true,
+            holiday: { select: { name: true, isPaid: true } },
+        },
+    });
+}
+
 /**
  * Jumlah query tetap berapa pun jumlah karyawan: izin yang disetujui, kasbon,
- * penerima premi hadir (hanya bila premi hadir aktif), dan lembur disetujui
+ * libur perusahaan, penerima premi hadir (hanya bila premi hadir aktif), dan lembur disetujui
  * (hanya bila aturan lembur = MANUAL).
  */
 export async function loadWeeklyPayrollSources(
@@ -180,39 +230,41 @@ export async function loadWeeklyPayrollSources(
     if (employeeIds.length === 0) return EMPTY_WEEKLY_PAYROLL_SOURCES;
     const ids = [...employeeIds];
 
-    const [leaves, recipients, loansByEmployee, overtime] = await Promise.all([
-        db.leaveRequest.findMany({
-            where: {
-                employeeId: { in: ids },
-                status: 'APPROVED',
-                startDate: { lte: weekEnd },
-                endDate: { gte: weekStart },
-            },
-            select: {
-                employeeId: true,
-                type: true,
-                startDate: true,
-                endDate: true,
-            },
-        }),
-        policy.attendanceBonus.enabled
-            ? db.employeeAttendanceBonus.findMany({
-                  where: { employeeId: { in: ids } },
-                  select: { employeeId: true, amount: true },
-              })
-            : [],
-        loadWeeklyLoans(db, ids, { weekStart, weekEnd }),
-        policy.overtime.source === 'MANUAL'
-            ? db.overtimeRequest.findMany({
-                  where: {
-                      employeeId: { in: ids },
-                      status: 'APPROVED',
-                      workDate: { gte: weekStart, lte: weekEnd },
-                  },
-                  select: { employeeId: true, workDate: true, hours: true },
-              })
-            : [],
-    ]);
+    const [leaves, recipients, loansByEmployee, overtime, holidays] =
+        await Promise.all([
+            db.leaveRequest.findMany({
+                where: {
+                    employeeId: { in: ids },
+                    status: 'APPROVED',
+                    startDate: { lte: weekEnd },
+                    endDate: { gte: weekStart },
+                },
+                select: {
+                    employeeId: true,
+                    type: true,
+                    startDate: true,
+                    endDate: true,
+                },
+            }),
+            policy.attendanceBonus.enabled
+                ? db.employeeAttendanceBonus.findMany({
+                      where: { employeeId: { in: ids } },
+                      select: { employeeId: true, amount: true },
+                  })
+                : [],
+            loadWeeklyLoans(db, ids, { weekStart, weekEnd }),
+            policy.overtime.source === 'MANUAL'
+                ? db.overtimeRequest.findMany({
+                      where: {
+                          employeeId: { in: ids },
+                          status: 'APPROVED',
+                          workDate: { gte: weekStart, lte: weekEnd },
+                      },
+                      select: { employeeId: true, workDate: true, hours: true },
+                  })
+                : [],
+            findHolidayRows(db, ids, weekStart, weekEnd),
+        ]);
 
     return {
         leavesByEmployee: groupLeavesByEmployee(leaves),
@@ -224,6 +276,7 @@ export async function loadWeeklyPayrollSources(
         ),
         loansByEmployee,
         approvedOvertimeByEmployee: groupOvertimeByEmployee(overtime),
+        holidaysByEmployee: groupHolidaysByEmployee(holidays),
     };
 }
 

@@ -25,7 +25,7 @@ describe('HRD sidebar', () => {
         expect(entries('ALL')).toEqual([
             ['Ringkasan', '/hrd', []],
             ['Karyawan', '/hrd/employees', ['/hrd/employees', '/hrd/disciplinary', '/hrd/alerts']],
-            ['Kehadiran', '/hrd/attendance', ['/hrd/attendance', '/hrd/leave', '/hrd/overtime', '/hrd/shifts']],
+            ['Kehadiran', '/hrd/attendance', ['/hrd/attendance', '/hrd/leave', '/hrd/overtime', '/hrd/shifts', '/hrd/holidays']],
             [
                 'Penggajian',
                 '/hrd/payroll',

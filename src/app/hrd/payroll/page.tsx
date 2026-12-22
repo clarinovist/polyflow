@@ -59,6 +59,16 @@ interface ColumnFlags {
     hasLoan: boolean;
 }
 
+/** Libur dibayar sudah termasuk di kolom upah harian; ini hanya keterangannya. */
+function HolidayPayNote({ amount }: { amount: number }) {
+    if (!(amount > 0)) return null;
+    return (
+        <span className="block text-xs font-normal text-muted-foreground">
+            termasuk Libur dibayar {formatIdr(amount)}
+        </span>
+    );
+}
+
 function BonusCell({ row }: { row: WeeklyPayroll }) {
     if (row.attendanceBonusStatus === 'EARNED') {
         return <>{formatIdr(row.attendanceBonus)}</>;
@@ -151,6 +161,7 @@ function PayrollRow({
             </td>
             <td className="p-3 text-right">
                 {formatIdr(row.totalDailyEarnings)}
+                <HolidayPayNote amount={row.totalHolidayPay} />
             </td>
             <td className="p-3 text-right">
                 {formatIdr(row.totalOvertimeEarnings)}
@@ -230,6 +241,9 @@ function TotalsRow({
             </td>
             <td className="p-3 text-right">
                 {formatIdr(sumOf(rows, (r) => r.totalDailyEarnings))}
+                <HolidayPayNote
+                    amount={sumOf(rows, (r) => r.totalHolidayPay)}
+                />
             </td>
             <td className="p-3 text-right">
                 {formatIdr(sumOf(rows, (r) => r.totalOvertimeEarnings))}

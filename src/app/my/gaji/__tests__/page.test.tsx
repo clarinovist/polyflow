@@ -128,3 +128,34 @@ describe('MyGajiPage weekly estimate', () => {
         expect(screen.queryByText(/KSB-2/)).toBeNull();
     });
 });
+
+describe('MyGajiPage libur dibayar', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+        vi.mocked(requireEmployeeSession).mockResolvedValue({
+            employeeId: 'e-1',
+        } as never);
+        vi.mocked(getMyPayslips).mockResolvedValue({
+            success: true,
+            data: [],
+        } as never);
+        vi.mocked(getMyLoansAndBpjs).mockResolvedValue({
+            success: true,
+            data: { loans: [], bpjs: { participant: false, deduction: 0 } },
+        } as never);
+    });
+
+    it('menampilkan libur dibayar bila nilainya lebih dari 0', async () => {
+        await renderPage(weekly({ totalHolidayPay: 88000 }));
+
+        expect(screen.getByText(/Libur dibayar/).textContent).toContain(
+            '88.000',
+        );
+    });
+
+    it('tidak menampilkannya bila 0', async () => {
+        await renderPage(weekly({ totalHolidayPay: 0 }));
+
+        expect(screen.queryByText(/Libur dibayar/)).toBeNull();
+    });
+});

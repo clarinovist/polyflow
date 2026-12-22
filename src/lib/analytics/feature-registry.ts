@@ -553,6 +553,13 @@ const FEATURE_REGISTRY: FeatureDefinition[] = [
         priority: 90,
     },
     {
+        featureKey: 'hrd.holidays',
+        moduleKey: 'hrd',
+        label: 'Libur Perusahaan',
+        pattern: /^\/hrd\/holidays(?:\/.*)?$/,
+        priority: 90,
+    },
+    {
         featureKey: 'hrd.disciplinary',
         moduleKey: 'hrd',
         label: 'Tindakan Disiplin',

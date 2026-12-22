@@ -9,6 +9,7 @@ import type {
     ManualOvertimeBasis,
     OvertimeSource,
     RoundingDirection,
+    SundayWorkMode,
     WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 
@@ -86,6 +87,20 @@ export const MANUAL_OVERTIME_BASIS_OPTIONS: readonly RuleOption<ManualOvertimeBa
                 'Jam yang disetujui dibayar penuh dengan tarif lembur karyawan, selama karyawan hadir di tanggal itu. Contoh: disetujui 3 jam, absensi mencatat 1 jam lebih → dibayar 3 jam (asal hadir hari itu).',
         },
     ];
+
+export const SUNDAY_WORK_OPTIONS: readonly RuleOption<SundayWorkMode>[] = [
+    {
+        value: 'NORMAL',
+        label: 'Sama seperti hari lain',
+        description: 'Upah hari Minggu tidak ditambah. Pilihan bawaan.',
+    },
+    {
+        value: 'DOUBLE',
+        label: 'Dibayar 2x upah harian',
+        description:
+            'Karyawan harian yang masuk di hari Minggu mendapat dua kali upah harian. Lembur tidak dikali dua.',
+    },
+];
 
 export const BONUS_LEAVE_OPTIONS: readonly RuleOption<BonusLeaveRule>[] = [
     {

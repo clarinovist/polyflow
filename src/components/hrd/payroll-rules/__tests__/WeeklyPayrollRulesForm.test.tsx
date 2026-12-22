@@ -327,6 +327,7 @@ describe('WeeklyPayrollRulesForm', () => {
                     minDaysPresent: 5,
                     leaveRule: 'PAID_LEAVE_COUNTS',
                     lateForfeits: true,
+                    holidayCountsAsPresent: false,
                 },
             }),
         );
@@ -563,5 +564,60 @@ describe('WeeklyPayrollRulesForm', () => {
         expect(radio('Sesuai jam kerja').getAttribute('aria-checked')).toBe(
             'true',
         );
+    });
+});
+
+describe('WeeklyPayrollRulesForm — Minggu 2x dan libur', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-23T03:00:00.000Z'));
+        mocks.save.mockImplementation(async (policy: WeeklyPayrollPolicy) => ({
+            success: true,
+            data: { policy },
+        }));
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        cleanup();
+    });
+
+    const startDate = () =>
+        screen.getByLabelText('Mulai berlaku tanggal') as HTMLInputElement;
+
+    it('mengisi tanggal mulai dengan awal minggu berjalan dan bisa diubah', async () => {
+        renderForm();
+        expect(screen.queryByLabelText('Mulai berlaku tanggal')).toBeNull();
+
+        fireEvent.click(radio('Dibayar 2x upah harian'));
+
+        expect(startDate().value).toBe('2026-12-21');
+        fireEvent.change(startDate(), { target: { value: '2026-12-28' } });
+        await saveAndConfirm();
+        await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+        expect(mocks.save.mock.calls[0][0].sundayWork).toEqual({
+            mode: 'DOUBLE',
+            effectiveFrom: '2026-12-28',
+        });
+    });
+
+    it('menyimpan pilihan libur dihitung untuk premi hadir', async () => {
+        renderForm({
+            ...base,
+            attendanceBonus: { ...base.attendanceBonus, enabled: true },
+        });
+
+        fireEvent.click(
+            screen.getByRole('switch', {
+                name: 'Libur perusahaan dihitung hadir',
+            }),
+        );
+        await saveAndConfirm();
+
+        await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+        expect(
+            mocks.save.mock.calls[0][0].attendanceBonus.holidayCountsAsPresent,
+        ).toBe(true);
     });
 });

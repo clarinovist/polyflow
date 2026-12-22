@@ -346,3 +346,21 @@ describe('PayrollPage kasbon', () => {
         expect(screen.queryByRole('button', { name: 'Simpan potongan' })).toBeNull();
     });
 });
+
+describe('PayrollPage libur dibayar', () => {
+    beforeEach(() => vi.resetAllMocks());
+
+    it('menjelaskan libur dibayar di dalam upah harian dan totalnya', async () => {
+        await renderPage([row({ totalHolidayPay: 40000 })]);
+
+        const notes = screen.getAllByText(/termasuk Libur dibayar/);
+        expect(notes).toHaveLength(2);
+        expect(notes[0].textContent).toContain('40.000');
+    });
+
+    it('tidak menampilkan apa pun bila tidak ada libur dibayar', async () => {
+        await renderPage([row({ totalHolidayPay: 0 })]);
+
+        expect(screen.queryByText(/Libur dibayar/)).toBeNull();
+    });
+});

@@ -35,6 +35,7 @@ import {
     ROUNDING_KEY_BY_UNIT,
     ROUNDING_UNIT_BY_KEY,
     ROUNDING_UNIT_OPTIONS,
+    SUNDAY_WORK_OPTIONS,
     WEEK_START_OPTIONS,
 } from './rule-options';
 
@@ -229,6 +230,60 @@ export function OvertimeSection({
     );
 }
 
+export function SundayWorkSection({
+    value,
+    onChange,
+    disabled,
+    defaultStartDate,
+}: SectionProps<'sundayWork'> & {
+    /** Isi awal tanggal mulai saat 2x pertama kali dipilih. */
+    defaultStartDate: string;
+}) {
+    const id = useId();
+    return (
+        <RuleSection
+            title={WEEKLY_PAYROLL_SECTION_LABELS.sundayWork}
+            description="Upah karyawan harian yang masuk di hari Minggu."
+        >
+            <RuleChoice
+                legend="Upah kerja hari Minggu"
+                value={value.mode}
+                options={SUNDAY_WORK_OPTIONS}
+                onChange={(mode) =>
+                    onChange({
+                        mode,
+                        effectiveFrom: value.effectiveFrom ?? defaultStartDate,
+                    })
+                }
+                disabled={disabled}
+            />
+            {value.mode === 'DOUBLE' && (
+                <div className="space-y-2 pl-7">
+                    <Label htmlFor={id}>Mulai berlaku tanggal</Label>
+                    <Input
+                        id={id}
+                        type="date"
+                        className="max-w-[200px]"
+                        value={value.effectiveFrom ?? ''}
+                        disabled={disabled}
+                        onChange={(e) =>
+                            onChange({
+                                ...value,
+                                effectiveFrom: e.target.value || null,
+                            })
+                        }
+                    />
+                    <p className="text-xs text-muted-foreground">
+                        Berlaku untuk hari Minggu sejak tanggal ini, hanya
+                        karyawan harian. Lembur tidak dikali dua. Sif yang mulai
+                        Sabtu malam dihitung hari Sabtu.
+                    </p>
+                </div>
+            )}
+        </RuleSection>
+    );
+}
+
 function SwitchRow({
     label,
     hint,
@@ -359,6 +414,15 @@ export function AttendanceBonusSection({
                         checked={value.lateForfeits}
                         onChange={(lateForfeits) =>
                             onChange({ ...value, lateForfeits })
+                        }
+                        disabled={disabled}
+                    />
+                    <SwitchRow
+                        label="Libur perusahaan dihitung hadir"
+                        hint="Aktif: hari libur dari perusahaan ikut dihitung untuk minimal hari hadir, asal minggu itu ada minimal satu hari masuk. Libur yang jatuh di hari Minggu tidak dihitung."
+                        checked={value.holidayCountsAsPresent}
+                        onChange={(holidayCountsAsPresent) =>
+                            onChange({ ...value, holidayCountsAsPresent })
                         }
                         disabled={disabled}
                     />

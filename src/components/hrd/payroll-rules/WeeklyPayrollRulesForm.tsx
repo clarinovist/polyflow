@@ -24,8 +24,10 @@ import {
     PayWeekSection,
     PieceWorkSection,
     RoundingSection,
+    SundayWorkSection,
 } from './rule-sections';
 import {
+    currentPayWeekStart,
     describeRetroactiveChanges,
     isDraftChanged,
     policyFromDraft,
@@ -160,6 +162,14 @@ export function WeeklyPayrollRulesForm({
                     setDraft((prev) => ({ ...prev, overtimeToleranceMinutes }))
                 }
             />
+            <SundayWorkSection
+                value={draft.policy.sundayWork}
+                onChange={(value) => setSection('sundayWork', value)}
+                disabled={disabled}
+                defaultStartDate={currentPayWeekStart(
+                    draft.policy.weekStartDay,
+                )}
+            />
             <PieceWorkSection
                 value={draft.policy.pieceWork}
                 onChange={(value) => setSection('pieceWork', value)}
@@ -216,7 +226,8 @@ export function WeeklyPayrollRulesForm({
                             yang dibuka, termasuk minggu yang sudah lewat. Unduh
                             atau cetak rekap minggu berjalan sebelum mengubah
                             aturan. Waktu potong BPJS sebaiknya diubah di awal
-                            bulan.
+                            bulan. Khusus upah 2x hari Minggu, berlakunya sejak
+                            tanggal mulai yang dipilih.
                         </p>
                     </div>
                     {!canEdit && (

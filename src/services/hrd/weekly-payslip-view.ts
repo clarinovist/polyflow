@@ -18,6 +18,7 @@ import {
     describeAttendanceBonusShortfall,
     type WeeklyDayStatus,
 } from './weekly-payroll-policy';
+import { isSundayDateKey } from './weekly-sunday-work';
 
 const LEAVE_LABELS: Record<LeaveType, string> = {
     ANNUAL: 'Cuti',
@@ -32,9 +33,10 @@ const ABSENT_LABEL = 'Alpa';
 const OPEN_DAY_LABEL = 'Absen pulang belum tercatat';
 
 const NO_RECORD_LABEL = 'Tanpa keterangan';
-const SUNDAY = 0;
+const HOLIDAY_LABEL = 'Libur';
+const SUNDAY_DOUBLE_LABEL = 'Minggu 2x';
 
-/** Hari yang selalu tampil di slip: hadir, izin, atau alpa. */
+/** Catatan kehadiran (hadir, izin, atau alpa): selalu tampil dan membuat slip dicetak. */
 const SLIP_ROW_STATUSES: readonly WeeklyDayStatus[] = [
     'PRESENT',
     'PAID_LEAVE',
@@ -103,21 +105,18 @@ function leaveLabel(
     return type ? LEAVE_LABELS[type] : GENERIC_LEAVE_LABEL;
 }
 
-function isSunday(date: string): boolean {
-    return new Date(date + 'T00:00:00.000Z').getUTCDay() === SUNDAY;
-}
-
 /**
- * Hari tampil di slip bila ada catatan kehadiran, ada nominal, atau hari kerja
- * (bukan Minggu) yang belum ada catatannya; hari yang belum tiba dan Minggu
- * kosong dilewati.
+ * Hari tampil di slip bila ada catatan kehadiran, libur perusahaan, ada nominal,
+ * atau hari kerja (bukan Minggu) yang belum ada catatannya; hari yang belum tiba
+ * dan Minggu kosong dilewati.
  */
 function isRowShown(day: WeeklyPayrollDay): boolean {
     if (SLIP_ROW_STATUSES.includes(day.status) || day.amount !== 0) return true;
-    return day.status === 'NO_RECORD' && !isSunday(day.date);
+    if (day.status === 'HOLIDAY') return true;
+    return day.status === 'NO_RECORD' && !isSundayDateKey(day.date);
 }
 
-function rowNote(day: WeeklyPayrollDay): string | null {
+function statusNote(day: WeeklyPayrollDay): string | null {
     switch (day.status) {
         case 'PAID_LEAVE':
             return leaveLabel(day.leaveTypes, PAID_LEAVE_TYPES);
@@ -127,6 +126,8 @@ function rowNote(day: WeeklyPayrollDay): string | null {
             return GENERIC_LEAVE_LABEL;
         case 'ABSENT':
             return ABSENT_LABEL;
+        case 'HOLIDAY':
+            return `${HOLIDAY_LABEL}: ${day.holidayName}`;
         case 'PRESENT':
             return day.actualHours === null ? OPEN_DAY_LABEL : null;
         case 'NO_RECORD':
@@ -136,13 +137,24 @@ function rowNote(day: WeeklyPayrollDay): string | null {
     }
 }
 
+function rowNote(day: WeeklyPayrollDay): string | null {
+    const notes = [
+        statusNote(day),
+        day.isSundayDouble ? SUNDAY_DOUBLE_LABEL : null,
+    ].filter((note): note is string => note !== null);
+    return notes.length > 0 ? notes.join(', ') : null;
+}
+
 function toRow(day: WeeklyPayrollDay, isPiece: boolean): WeeklyPayslipRow {
     return {
         date: day.date,
         hasWage: day.status === 'PRESENT' || day.amount !== 0,
         note: rowNote(day),
         isLate: day.isLate,
-        dailyWage: isPiece ? day.pieceEarnings : day.dailyWage,
+        // Libur dibayar dicetak di kolom "Perhari" supaya baris tetap berjumlah.
+        dailyWage: isPiece
+            ? day.pieceEarnings
+            : round2(day.dailyWage + day.holidayPay),
         overtimePay: isPiece ? 0 : day.overtimePay,
         amount: day.amount,
     };
@@ -195,7 +207,11 @@ export function hasWeeklyPayslip(payroll: WeeklyPayroll): boolean {
     return (
         payroll.netPay !== 0 ||
         payroll.loanDeduction !== 0 ||
-        payroll.days.some((day) => SLIP_ROW_STATUSES.includes(day.status))
+        // Libur tanpa upah saja tidak cukup untuk mencetak slip.
+        payroll.days.some(
+            (day) =>
+                SLIP_ROW_STATUSES.includes(day.status) || day.holidayPay > 0,
+        )
     );
 }
 

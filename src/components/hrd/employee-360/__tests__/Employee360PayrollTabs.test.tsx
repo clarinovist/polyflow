@@ -282,3 +282,19 @@ describe('Employee360PayrollWeeklyTab weekly rules', () => {
         );
     });
 });
+
+describe('Employee360PayrollWeeklyTab libur dibayar', () => {
+    beforeEach(() => vi.resetAllMocks());
+
+    it('menjelaskan libur dibayar di dalam upah harian', async () => {
+        vi.mocked(getEmployeeWeeklyPayroll).mockResolvedValue({
+            success: true,
+            data: weekly({ totalHolidayPay: 88000 }),
+        } as never);
+
+        render(<Employee360PayrollWeeklyTab employeeId="e-1" />);
+
+        const note = await screen.findByText(/Libur dibayar/);
+        expect(note.textContent).toContain('88.000');
+    });
+});

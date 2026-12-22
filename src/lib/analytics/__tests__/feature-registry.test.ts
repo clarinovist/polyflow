@@ -155,6 +155,10 @@ describe('Feature Registry', () => {
         expect(resolveFeatureFromPath('/hrd/piece-rates')?.featureKey).toBe('hrd.piece-rates');
     });
 
+    it('resolves the HRD company holiday page', () => {
+        expect(resolveFeatureFromPath('/hrd/holidays')?.featureKey).toBe('hrd.holidays');
+    });
+
     it('resolves sales reports individually', () => {
         expect(resolveFeatureFromPath('/sales/reports/margin')?.featureKey).toBe('sales.reports.margin');
         expect(resolveFeatureFromPath('/sales/pipeline')?.featureKey).toBe('sales.pipeline');

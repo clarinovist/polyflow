@@ -299,6 +299,7 @@ export const PERMISSION_CATALOG: PermissionNode[] = [
             { key: '/hrd/leave', label: 'Cuti' },
             { key: '/hrd/overtime', label: 'Lembur' },
             { key: '/hrd/shifts', label: 'Jam Shift' },
+            { key: '/hrd/holidays', label: 'Libur Perusahaan' },
             { key: '/hrd/disciplinary', label: 'Disiplin' },
         ],
     },

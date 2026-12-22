@@ -33,6 +33,7 @@ export const hrdSidebarLabels = {
     leave: 'Cuti & Izin',
     overtime: 'Lembur',
     shifts: 'Jam Shift',
+    holidays: 'Libur Perusahaan',
     disciplinary: 'Sanksi Disiplin',
     alerts: 'Peringatan HR',
     employees: 'Karyawan',

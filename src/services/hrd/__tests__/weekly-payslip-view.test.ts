@@ -21,6 +21,9 @@ function day(
         overtimePay: 0,
         pieceEarnings: 0,
         amount: 88000,
+        holidayName: null,
+        holidayPay: 0,
+        isSundayDouble: false,
         ...overrides,
     };
 }
@@ -46,6 +49,7 @@ function payroll(overrides: Partial<WeeklyPayroll> = {}): WeeklyPayroll {
         totalActualHours: 24,
         totalOvertimeHours: 0,
         totalDailyEarnings: 264000,
+        totalHolidayPay: 0,
         totalOvertimeEarnings: 0,
         totalPieceEarnings: 0,
         totalKgPaid: 0,
@@ -388,6 +392,78 @@ describe('kasbon on the weekly payslip', () => {
         expect(
             hasWeeklyPayslip(
                 payroll({ netPay: 0, loanDeduction: 100000, days: [] }),
+            ),
+        ).toBe(true);
+    });
+});
+
+describe('slip mingguan — libur dan Minggu 2x', () => {
+    const holidayDay = (date: string, holidayPay: number) =>
+        day(date, {
+            status: 'HOLIDAY',
+            actualHours: null,
+            dailyWage: 0,
+            holidayName: 'Libur bersama',
+            holidayPay,
+            amount: holidayPay,
+        });
+
+    it('menampilkan libur dibayar beserta nominalnya', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({ days: [holidayDay('2026-12-17', 88000)] }),
+        );
+
+        expect(slip.rows).toEqual([
+            expect.objectContaining({
+                note: 'Libur: Libur bersama',
+                hasWage: true,
+                dailyWage: 88000,
+                amount: 88000,
+            }),
+        ]);
+    });
+
+    it('menampilkan libur tidak dibayar sebagai keterangan', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({ days: [holidayDay('2026-12-17', 0)] }),
+        );
+
+        expect(slip.rows[0]).toMatchObject({
+            note: 'Libur: Libur bersama',
+            hasWage: false,
+            amount: 0,
+        });
+    });
+
+    it('memberi catatan "Minggu 2x" dan menggabungkannya', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                days: [
+                    day('2026-12-13', { isSundayDouble: true }),
+                    day('2026-12-20', {
+                        isSundayDouble: true,
+                        actualHours: null,
+                    }),
+                ],
+            }),
+        );
+
+        expect(slip.rows.map((r) => r.note)).toEqual([
+            'Minggu 2x',
+            'Absen pulang belum tercatat, Minggu 2x',
+        ]);
+    });
+
+    it('tidak membuat slip kosong untuk libur tanpa upah saja', () => {
+        const nothing = {
+            netPay: 0,
+            days: [holidayDay('2026-12-17', 0)],
+        };
+
+        expect(hasWeeklyPayslip(payroll(nothing))).toBe(false);
+        expect(
+            hasWeeklyPayslip(
+                payroll({ days: [holidayDay('2026-12-17', 88000)] }),
             ),
         ).toBe(true);
     });

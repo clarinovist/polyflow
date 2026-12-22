@@ -45,7 +45,9 @@ describe('DEFAULT_WEEKLY_PAYROLL_POLICY', () => {
                 minDaysPresent: 6,
                 leaveRule: 'STRICT',
                 lateForfeits: false,
+                holidayCountsAsPresent: false,
             },
+            sundayWork: { mode: 'NORMAL', effectiveFrom: null },
             bpjs: { timing: 'MONTH_END_WEEK' },
             rounding: { unit: 0, direction: 'NEAREST' },
             pieceWork: { requireAttendance: true },
@@ -93,7 +95,9 @@ describe('parseWeeklyPayrollPolicy', () => {
                 minDaysPresent: 5,
                 leaveRule: 'PAID_LEAVE_COUNTS',
                 lateForfeits: true,
+                holidayCountsAsPresent: true,
             },
+            sundayWork: { mode: 'DOUBLE', effectiveFrom: '2026-12-21' },
             bpjs: { timing: 'EVERY_WEEK' },
             rounding: { unit: 1000, direction: 'DOWN' },
             pieceWork: { requireAttendance: false },
@@ -250,7 +254,7 @@ describe('parseWeeklyPayrollPolicy', () => {
 
     it('flags every section when the stored value is not an object', () => {
         expect(parseWeeklyPayrollPolicyDetailed('[1,2]').invalidSections).toHaveLength(
-            7,
+            8,
         );
     });
 });
@@ -499,9 +503,16 @@ describe('evaluateAttendanceBonus', () => {
         minDaysPresent: 6,
         leaveRule: 'STRICT',
         lateForfeits: false,
+        holidayCountsAsPresent: false,
     } as const;
+    /** Tanggal hanya dipakai untuk mengenali libur di hari Minggu. */
+    const WEEKDAY = '2026-07-13';
     const present = (n: number): AttendanceBonusDayInput[] =>
-        Array.from({ length: n }, () => ({ status: 'PRESENT', isLate: false }));
+        Array.from({ length: n }, () => ({
+            date: WEEKDAY,
+            status: 'PRESENT',
+            isLate: false,
+        }));
     const recipient = { amount: null };
 
     it('pays the standard amount after enough present days', () => {
@@ -566,7 +577,7 @@ describe('evaluateAttendanceBonus', () => {
     it('counts leave only as far as the chosen leave rule allows', () => {
         const withLeave = (status: AttendanceBonusDayInput['status']) => [
             ...present(5),
-            { status, isLate: false },
+            { date: WEEKDAY, status, isLate: false },
         ];
         const statusFor = (
             leaveRule: WeeklyPayrollPolicy['attendanceBonus']['leaveRule'],
@@ -591,7 +602,10 @@ describe('evaluateAttendanceBonus', () => {
     });
 
     it('is forfeited by a late day only when that rule is chosen', () => {
-        const days = [...present(5), { status: 'PRESENT', isLate: true }] as const;
+        const days: readonly AttendanceBonusDayInput[] = [
+            ...present(5),
+            { date: WEEKDAY, status: 'PRESENT', isLate: true },
+        ];
         expect(
             evaluateAttendanceBonus({
                 rule,
@@ -775,6 +789,7 @@ describe('describeWeeklyPayrollPolicy', () => {
                     minDaysPresent: 6,
                     leaveRule: 'PAID_LEAVE_COUNTS',
                     lateForfeits: true,
+                    holidayCountsAsPresent: false,
                 },
                 bpjs: { timing: 'EVERY_WEEK' },
                 rounding: { unit: 1000, direction: 'DOWN' },

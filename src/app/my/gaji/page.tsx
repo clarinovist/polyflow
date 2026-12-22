@@ -152,6 +152,12 @@ export default async function MyGajiPage({
                                 </div>
                             )}
                         </div>
+                        {weekly.totalHolidayPay > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                                Libur dibayar: {fmtIdr(weekly.totalHolidayPay)}{' '}
+                                (sudah termasuk di Harian)
+                            </div>
+                        )}
                         {weekly.attendanceBonus > 0 && (
                             <div className="text-xs">
                                 Premi hadir minggu ini: +

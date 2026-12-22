@@ -21,6 +21,7 @@ const mockDb = {
     employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
     overtimeRequest: { findMany: vi.fn() },
+    companyHolidayEmployee: { findMany: vi.fn() },
 };
 const db = mockDb as never;
 
@@ -112,6 +113,7 @@ const bonusRule = (
     minDaysPresent: 6,
     leaveRule: 'STRICT',
     lateForfeits: false,
+    holidayCountsAsPresent: false,
     ...overrides,
 });
 
@@ -131,6 +133,7 @@ beforeEach(() => {
     mockDb.employeeLoan.findMany.mockResolvedValue([]);
     mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([]);
     mockDb.overtimeRequest.findMany.mockResolvedValue([]);
+    mockDb.companyHolidayEmployee.findMany.mockResolvedValue([]);
 });
 
 afterEach(() => {

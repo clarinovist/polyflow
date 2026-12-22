@@ -17,6 +17,11 @@ import {
 } from './payroll-attendance-basis';
 import { round2 } from './payroll-monthly-math';
 import { isLateForShift } from './shift-window';
+import {
+    findHoliday,
+    holidayPayOf,
+    type WeeklyHoliday,
+} from './weekly-holiday';
 import type { WeeklyDayStatus } from './weekly-payroll-policy';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -45,6 +50,8 @@ export interface WeeklyDayRecordInput {
     actualHours: number | null;
     /** Upah harian setelah aturan diterapkan. */
     dailyWage: number;
+    /** true bila upah harian record ini dibayar 2x karena hari Minggu. */
+    isSundayDouble?: boolean;
     /** Upah lembur setelah aturan diterapkan. */
     overtimePay: number;
 }
@@ -67,7 +74,12 @@ export interface WeeklyPayrollDay {
     dailyWage: number;
     overtimePay: number;
     pieceEarnings: number;
-    /** dailyWage + overtimePay, atau pieceEarnings untuk borongan. */
+    /** Nama libur perusahaan; null kecuali status HOLIDAY. */
+    holidayName: string | null;
+    /** Upah libur dibayar (karyawan harian); 0 selain itu. */
+    holidayPay: number;
+    isSundayDouble: boolean;
+    /** dailyWage + overtimePay + holidayPay, atau pieceEarnings untuk borongan. */
     amount: number;
 }
 
@@ -83,6 +95,10 @@ export interface BuildWeeklyDaysInput {
     pieceLines: readonly WeeklyDayPieceInput[];
     lateGraceMinutes: number;
     isPiece: boolean;
+    /** Karyawan harian: satu-satunya yang dibayar di hari libur. */
+    isDaily?: boolean;
+    /** Libur perusahaan karyawan ini di minggu gajian. */
+    holidays?: readonly WeeklyHoliday[];
 }
 
 function utcDateOnly(date: Date): number {
@@ -127,12 +143,19 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
     );
     const leaveTypes = coveringLeaveTypes(input.leaves, day);
     const joinTime = input.joinDate ? input.joinDate.getTime() : -Infinity;
+    const isElapsed = time <= input.today.getTime() && time >= joinTime;
     const outcome = classifyDay(
         day,
         recordFlags(records),
         leaveTypes,
-        time <= input.today.getTime() && time >= joinTime,
+        isElapsed,
     );
+    // Hadir mengalahkan libur; libur mengalahkan izin, alpa, dan tanpa catatan.
+    const holiday =
+        isElapsed && outcome !== 'present'
+            ? findHoliday(input.holidays, date)
+            : null;
+    const holidayPay = holidayPayOf(holiday, input.isDaily === true);
     const workedHours = records
         .filter((r) => r.status === 'PRESENT')
         .map((r) => r.actualHours)
@@ -149,7 +172,7 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
 
     return {
         date,
-        status: STATUS_BY_OUTCOME[outcome],
+        status: holiday ? 'HOLIDAY' : STATUS_BY_OUTCOME[outcome],
         isLate:
             outcome === 'present' &&
             records.some((r) => isLateArrival(r, date, input.lateGraceMinutes)),
@@ -158,7 +181,12 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
         dailyWage,
         overtimePay,
         pieceEarnings,
-        amount: input.isPiece ? pieceEarnings : round2(dailyWage + overtimePay),
+        holidayName: holiday?.name ?? null,
+        holidayPay,
+        isSundayDouble: records.some((r) => r.isSundayDouble === true),
+        amount: input.isPiece
+            ? pieceEarnings
+            : round2(dailyWage + overtimePay + holidayPay),
     };
 }
 

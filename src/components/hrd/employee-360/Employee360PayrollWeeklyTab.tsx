@@ -63,6 +63,8 @@ type WeeklyPayroll = {
     totalActualHours: number;
     totalOvertimeHours: number;
     totalDailyEarnings: number;
+    /** Sudah termasuk di totalDailyEarnings. */
+    totalHolidayPay?: number;
     totalOvertimeEarnings: number;
     totalPieceEarnings: number;
     totalKgPaid: number;
@@ -269,6 +271,14 @@ export function Employee360PayrollWeeklyTab({
                                     <div className="text-lg font-bold">
                                         {formatIdr(payroll.totalDailyEarnings)}
                                     </div>
+                                    {(payroll.totalHolidayPay ?? 0) > 0 && (
+                                        <div className="text-xs text-muted-foreground">
+                                            termasuk Libur dibayar{' '}
+                                            {formatIdr(
+                                                payroll.totalHolidayPay ?? 0,
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                                 <div className="bg-primary/5 p-3 rounded-lg border border-primary/10">
                                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">

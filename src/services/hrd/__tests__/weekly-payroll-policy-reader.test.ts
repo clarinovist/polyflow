@@ -23,6 +23,7 @@ const db = {
     leaveRequest: { findMany: vi.fn() },
     employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
+    companyHolidayEmployee: { findMany: vi.fn() },
 };
 const client = db as never;
 
@@ -51,6 +52,7 @@ beforeEach(() => {
     db.leaveRequest.findMany.mockResolvedValue([]);
     db.employeeLoan.findMany.mockResolvedValue([]);
     db.employeeAttendanceBonus.findMany.mockResolvedValue([]);
+    db.companyHolidayEmployee.findMany.mockResolvedValue([]);
 });
 
 describe('readWeeklyPayrollSettings', () => {
@@ -232,6 +234,46 @@ describe('loadWeeklyPayrollSources', () => {
         expect(sources.bonusByEmployee.get('emp-2')).toEqual({ amount: 75000 });
         expect(sources.bonusByEmployee.get('emp-3')).toEqual({ amount: 60000 });
         expect(sources.bonusByEmployee.get('emp-4')).toBeUndefined();
+    });
+
+    it('groups company holidays by employee, without a rate as 0', async () => {
+        db.companyHolidayEmployee.findMany.mockResolvedValue([
+            {
+                employeeId: 'emp-1',
+                date: utc('2026-12-15'),
+                dailyRateSnapshot: null,
+                holiday: { name: 'Libur bersama', isPaid: true },
+            },
+        ]);
+
+        const sources = await loadWeeklyPayrollSources(
+            client,
+            ['emp-1'],
+            WEEK_START,
+            WEEK_END,
+            DEFAULT_WEEKLY_PAYROLL_POLICY,
+        );
+
+        expect(sources.holidaysByEmployee.get('emp-1')).toEqual([
+            {
+                date: '2026-12-15',
+                name: 'Libur bersama',
+                isPaid: true,
+                dailyRate: 0,
+            },
+        ]);
+        expect(db.companyHolidayEmployee.findMany).toHaveBeenCalledWith({
+            where: {
+                employeeId: { in: ['emp-1'] },
+                date: { gte: WEEK_START, lte: WEEK_END },
+            },
+            select: {
+                employeeId: true,
+                date: true,
+                dailyRateSnapshot: true,
+                holiday: { select: { name: true, isPaid: true } },
+            },
+        });
     });
 
     it('runs no query for an empty employee list', async () => {

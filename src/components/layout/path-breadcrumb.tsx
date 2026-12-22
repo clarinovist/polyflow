@@ -108,6 +108,7 @@ const PATH_LABELS: Record<string, string> = {
     'payroll-monthly': 'Gaji Bulanan',
     loans: 'Kasbon Karyawan',
     leave: 'Cuti & Izin',
+    holidays: 'Libur Perusahaan',
     disciplinary: 'Sanksi Disiplin',
     alerts: 'Peringatan HR',
 };

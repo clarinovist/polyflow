@@ -48,10 +48,7 @@ export function RetroactiveConfirmDialog({
                     </AlertDialogTitle>
                     <AlertDialogDescription asChild>
                         <div className="space-y-3 text-left">
-                            <p>
-                                Aturan baru ikut dipakai untuk minggu yang sudah
-                                lewat:
-                            </p>
+                            <p>Perubahan ini memengaruhi hitungan berikut:</p>
                             <ul
                                 aria-label="Dampak perubahan"
                                 className="list-disc space-y-1 pl-5"

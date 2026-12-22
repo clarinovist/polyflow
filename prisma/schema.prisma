@@ -98,6 +98,7 @@ model User {
   disciplinaryActionsIssued      DisciplinaryAction[]
   leaveRequestsReviewed          LeaveRequest[]
   overtimeRequestsCreated        OvertimeRequest[]                @relation("OvertimeRequestCreator")
+  companyHolidaysCreated CompanyHoliday[] @relation("CompanyHolidayCreator")
   overtimeRequestsReviewed       OvertimeRequest[]                @relation("OvertimeRequestReviewer")
   // ── Fase 5 ──
   loansApproved                  EmployeeLoan[]                   @relation("LoanApprover")
@@ -179,6 +180,7 @@ model Employee {
   disciplinaryActions      DisciplinaryAction[]
   leaveRequests            LeaveRequest[]
   overtimeRequests         OvertimeRequest[]
+  companyHolidays          CompanyHolidayEmployee[]
   // ── Fase 5: monthly payroll / kasbon / BPJS ──
   monthlySalary            Decimal?                  @db.Decimal(12, 2)
   bpjsParticipant          Boolean                   @default(false)
@@ -351,6 +353,41 @@ model OvertimeRequest {
 
   @@index([employeeId, workDate])
   @@index([status, workDate])
+}
+
+/// Libur perusahaan pada satu tanggal; karyawan yang diliburkan ada di `employees`.
+model CompanyHoliday {
+  id          String   @id @default(uuid())
+  date        DateTime @db.Date
+  name        String
+  /// true = karyawan harian dibayar satu kali upah harian untuk tanggal ini.
+  isPaid      Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User?                    @relation("CompanyHolidayCreator", fields: [createdById], references: [id])
+  employees CompanyHolidayEmployee[]
+
+  @@index([date])
+}
+
+/// Satu karyawan paling banyak punya satu libur perusahaan per tanggal.
+model CompanyHolidayEmployee {
+  id                String   @id @default(uuid())
+  holidayId         String
+  employeeId        String
+  /// Salinan CompanyHoliday.date supaya keunikan per karyawan dijaga database.
+  date              DateTime @db.Date
+  /// Tarif harian saat libur dicatat; null untuk karyawan tanpa tarif harian.
+  dailyRateSnapshot Decimal? @db.Decimal(12, 2)
+  createdAt         DateTime @default(now())
+
+  holiday  CompanyHoliday @relation(fields: [holidayId], references: [id], onDelete: Cascade)
+  employee Employee       @relation(fields: [employeeId], references: [id])
+
+  @@unique([employeeId, date])
+  @@index([holidayId])
 }
 
 enum OvertimeRequestStatus {

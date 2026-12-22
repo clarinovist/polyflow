@@ -151,6 +151,34 @@ describe('payroll export access', () => {
     });
 });
 
+describe('payroll export libur dibayar', () => {
+    const row = (totalHolidayPay: number) => ({
+        employeeCode: 'E1',
+        employeeName: 'Budi',
+        payType: 'DAILY',
+        totalHolidayPay,
+    });
+    const linesFor = async (rows: unknown[]) => {
+        mocks.auth.mockResolvedValue(sessionFor('HRD'));
+        mocks.weekly.mockImplementation(weekOf(rows));
+        return (await (await call('?date=2026-07-15')).text()).split('\n');
+    };
+
+    it('appends the column at the end when some row has paid holiday', async () => {
+        const [header, first, second] = await linesFor([row(88000), row(0)]);
+
+        expect(header.endsWith(',Kasbon,Libur Dibayar')).toBe(true);
+        expect(first.endsWith(',88000')).toBe(true);
+        expect(second.endsWith(',0')).toBe(true);
+    });
+
+    it('leaves the file unchanged without paid holiday', async () => {
+        const [header] = await linesFor([row(0)]);
+
+        expect(header.endsWith(',Kasbon')).toBe(true);
+    });
+});
+
 describe('payroll export default week (WIB)', () => {
     beforeEach(() => {
         vi.useFakeTimers();

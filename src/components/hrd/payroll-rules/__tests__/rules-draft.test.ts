@@ -4,6 +4,7 @@ import {
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 import {
+    currentPayWeekStart,
     describeRetroactiveChanges,
     isDraftChanged,
     parseIntegerInRange,
@@ -412,5 +413,84 @@ describe('describeRetroactiveChanges', () => {
         expect(changes).toHaveLength(2);
         expect(changes[0]).toContain('Jumat–Kamis');
         expect(changes[1]).toContain('BPJS');
+    });
+});
+
+const sunday = (effectiveFrom: string): WeeklyPayrollPolicy => ({
+    ...base,
+    sundayWork: { mode: 'DOUBLE', effectiveFrom },
+});
+
+describe('Minggu 2x', () => {
+    it('isi awal tanggal mulai = hari pertama minggu gajian berjalan', () => {
+        expect(currentPayWeekStart(1, '2026-12-23')).toBe('2026-12-21');
+        expect(currentPayWeekStart(5, '2026-12-23')).toBe('2026-12-18');
+    });
+
+    it('menolak 2x tanpa tanggal mulai', () => {
+        const draft = toDraft({
+            ...base,
+            sundayWork: { mode: 'DOUBLE', effectiveFrom: null },
+        });
+
+        expect(policyFromDraft(draft)).toEqual({
+            ok: false,
+            error: 'Isi tanggal mulai upah 2x hari Minggu',
+        });
+    });
+
+    it('dinyalakan lalu dimatikan lagi bukan perubahan', () => {
+        const draft = toDraft({
+            ...base,
+            sundayWork: { mode: 'NORMAL', effectiveFrom: '2026-12-21' },
+        });
+
+        expect(isDraftChanged(draft, base)).toBe(false);
+    });
+
+    it('membuang tanggal mulai bila tidak dipakai', () => {
+        const draft = toDraft({
+            ...base,
+            sundayWork: { mode: 'NORMAL', effectiveFrom: '2026-12-21' },
+        });
+
+        expect(policyFromDraft(draft)).toMatchObject({
+            ok: true,
+            policy: { sundayWork: { mode: 'NORMAL', effectiveFrom: null } },
+        });
+    });
+
+    it.each([
+        ['dinyalakan', base, sunday('2026-12-21'), '21 Des 2026'],
+        ['dimatikan', sunday('2026-12-07'), base, '7 Des 2026'],
+        [
+            'digeser',
+            sunday('2026-12-21'),
+            sunday('2026-12-07'),
+            '7 Des 2026',
+        ],
+    ])(
+        'dampak mundur saat %s menyebut tanggalnya',
+        (_label, saved, next, date) => {
+            const lines = describeRetroactiveChanges(saved, next);
+
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain(`sejak ${date}`);
+            expect(lines[0]).not.toContain('termasuk di minggu yang sudah');
+        },
+    );
+
+    it('libur dihitung hadir termasuk perubahan premi hadir', () => {
+        const next: WeeklyPayrollPolicy = {
+            ...bonusPolicy,
+            attendanceBonus: {
+                ...bonusPolicy.attendanceBonus,
+                holidayCountsAsPresent: true,
+            },
+        };
+
+        expect(describeRetroactiveChanges(bonusPolicy, next)).toEqual([
+            expect.stringContaining('premi hadir'),
+        ]);
     });
 });

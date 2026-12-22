@@ -3,10 +3,13 @@
  * supaya kolom boleh dikosongkan saat mengetik; diubah ke aturan saat disimpan.
  */
 
+import { todayWibDateString } from '@/services/hrd/shift-window';
 import {
     MAX_OVERTIME_TOLERANCE_MINUTES,
     MAX_TOLERANCE_MINUTES,
     describePayWeek,
+    formatPolicyDate,
+    payWeekFor,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 
@@ -33,6 +36,26 @@ export function toDraft(policy: WeeklyPayrollPolicy): RulesDraft {
         overtimeToleranceMinutes: String(policy.overtime.toleranceMinutes),
         minDaysPresent: String(policy.attendanceBonus.minDaysPresent),
     };
+}
+
+/** Hari pertama minggu gajian yang sedang berjalan (YYYY-MM-DD, WIB). */
+export function currentPayWeekStart(
+    weekStartDay: number,
+    today: string = todayWibDateString(),
+): string {
+    return payWeekFor(new Date(today + 'T00:00:00.000Z'), { weekStartDay })
+        .weekStart.toISOString()
+        .slice(0, 10);
+}
+
+/**
+ * Tanggal mulai hanya berarti selama 2x dipakai. Dibuang saat disimpan supaya
+ * saat dinyalakan lagi tidak diam-diam berlaku mundur ke tanggal lama.
+ */
+function normalizeSundayWork(
+    rule: WeeklyPayrollPolicy['sundayWork'],
+): WeeklyPayrollPolicy['sundayWork'] {
+    return rule.mode === 'DOUBLE' ? rule : { ...rule, effectiveFrom: null };
 }
 
 export function parseIntegerInRange(
@@ -85,10 +108,15 @@ export function policyFromDraft(draft: RulesDraft): DraftResult {
             error: `Isi minimal hari hadir dengan angka ${MIN_DAYS_PRESENT}–${MAX_DAYS_PRESENT}`,
         };
     }
+    const { mode, effectiveFrom } = policy.sundayWork;
+    if (mode === 'DOUBLE' && !effectiveFrom) {
+        return { ok: false, error: 'Isi tanggal mulai upah 2x hari Minggu' };
+    }
     return {
         ok: true,
         policy: {
             ...policy,
+            sundayWork: normalizeSundayWork(policy.sundayWork),
             dailyWage: {
                 ...policy.dailyWage,
                 toleranceMinutes:
@@ -111,7 +139,16 @@ export function isDraftChanged(
     draft: RulesDraft,
     saved: WeeklyPayrollPolicy,
 ): boolean {
-    return JSON.stringify(draft) !== JSON.stringify(toDraft(saved));
+    // Isian tanggal yang tersisa setelah 2x dimatikan lagi bukan perubahan.
+    const comparable = (value: RulesDraft) =>
+        JSON.stringify({
+            ...value,
+            policy: {
+                ...value.policy,
+                sundayWork: normalizeSundayWork(value.policy.sundayWork),
+            },
+        });
+    return comparable(draft) !== comparable(toDraft(saved));
 }
 
 const RECALCULATED_NOTE = 'termasuk di minggu yang sudah dibayar';
@@ -155,7 +192,8 @@ function isAttendanceBonusChanged(saved: Policy, next: Policy): boolean {
         before.defaultAmount !== after.defaultAmount ||
         before.minDaysPresent !== after.minDaysPresent ||
         before.leaveRule !== after.leaveRule ||
-        before.lateForfeits !== after.lateForfeits
+        before.lateForfeits !== after.lateForfeits ||
+        before.holidayCountsAsPresent !== after.holidayCountsAsPresent
     );
 }
 
@@ -166,6 +204,24 @@ function isRoundingChanged(saved: Policy, next: Policy): boolean {
         next.rounding.unit !== 0 &&
         saved.rounding.direction !== next.rounding.direction
     );
+}
+
+function doubleSince(policy: Policy): string | null {
+    const { mode, effectiveFrom } = policy.sundayWork;
+    return mode === 'DOUBLE' ? effectiveFrom : null;
+}
+
+/** Minggu 2x punya tanggal mulai: dampaknya hanya sejak tanggal paling awal. */
+function sundayWorkChangeLines(saved: Policy, next: Policy): string[] {
+    const before = doubleSince(saved);
+    const after = doubleSince(next);
+    if (before === after) return [];
+    const [since] = [before, after]
+        .filter((date): date is string => date !== null)
+        .sort();
+    return [
+        `Upah kerja hari Minggu berubah. Hari Minggu sejak ${formatPolicyDate(since)} dihitung ulang, termasuk yang sudah dibayar sejak tanggal itu.`,
+    ];
 }
 
 function lineWhen(isChanged: boolean, line: string): string[] {
@@ -208,6 +264,7 @@ export function describeRetroactiveChanges(
             isDailyWageChanged(saved, next),
             `Cara hitung upah harian berubah. Upah harian dihitung ulang dengan cara baru, ${RECALCULATED_NOTE}.`,
         ),
+        ...sundayWorkChangeLines(saved, next),
         ...lineWhen(
             isAttendanceBonusChanged(saved, next),
             `Aturan premi hadir berubah. Premi hadir dihitung ulang dengan cara baru, ${RECALCULATED_NOTE}.`,

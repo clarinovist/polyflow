@@ -65,6 +65,8 @@ const mockDb = {
     employeeLoan: { findMany: vi.fn() },
     employeeAttendanceBonus: { findMany: vi.fn() },
     overtimeRequest: { findMany: vi.fn() },
+    // Tanpa libur perusahaan.
+    companyHolidayEmployee: { findMany: vi.fn(async () => []) },
 };
 const db = mockDb as unknown as PrismaClient;
 

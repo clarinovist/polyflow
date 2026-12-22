@@ -11,6 +11,7 @@
 
 import { z } from 'zod';
 import { round2 } from './payroll-monthly-math';
+import { isSundayDateKey } from './weekly-sunday-work';
 import { endOfWeek, isLastWeekOfMonth, startOfWeek } from './week-range';
 
 export const WEEKLY_PAYROLL_POLICY_KEY = 'payroll.weeklyRules';
@@ -33,6 +34,7 @@ export const BONUS_LEAVE_RULES = [
 ] as const;
 export const BPJS_TIMINGS = ['MONTH_END_WEEK', 'EVERY_WEEK'] as const;
 export const ROUNDING_DIRECTIONS = ['NEAREST', 'UP', 'DOWN'] as const;
+export const SUNDAY_WORK_MODES = ['NORMAL', 'DOUBLE'] as const;
 
 export const MAX_TOLERANCE_MINUTES = 240;
 /** Batas toleransi lembur (menit); lembur sekecil ini tidak dihitung. */
@@ -57,6 +59,17 @@ const DAY_NAMES = [
 ] as const;
 
 // ── Bentuk aturan ──
+
+const sundayWorkSchema = z
+    .object({
+        mode: z.enum(SUNDAY_WORK_MODES),
+        /** Tanggal mulai berlaku (YYYY-MM-DD), supaya minggu lama tidak berubah. */
+        effectiveFrom: z.iso.date().nullable(),
+    })
+    .refine((rule) => rule.mode !== 'DOUBLE' || rule.effectiveFrom !== null, {
+        message: 'Tanggal mulai upah 2x hari Minggu wajib diisi',
+        path: ['effectiveFrom'],
+    });
 
 export const weeklyPayrollPolicySchema = z.object({
     /** Hari pertama minggu gajian, mengikuti Date#getUTCDay (0 = Minggu … 6 = Sabtu). */
@@ -86,6 +99,7 @@ export const weeklyPayrollPolicySchema = z.object({
          */
         earlyArrivalCountsAsOvertime: z.boolean().default(true),
     }),
+    sundayWork: sundayWorkSchema,
     attendanceBonus: z.object({
         enabled: z.boolean(),
         /** Nominal standar untuk penerima tanpa nominal khusus. */
@@ -93,6 +107,11 @@ export const weeklyPayrollPolicySchema = z.object({
         minDaysPresent: z.number().int().min(1).max(DAYS_PER_WEEK),
         leaveRule: z.enum(BONUS_LEAVE_RULES),
         lateForfeits: z.boolean(),
+        /**
+         * true: libur perusahaan (selain hari Minggu) ikut dihitung sebagai hari
+         * memenuhi syarat. Aturan tersimpan lama tanpa kunci ini memakai false.
+         */
+        holidayCountsAsPresent: z.boolean().default(false),
     }),
     bpjs: z.object({
         timing: z.enum(BPJS_TIMINGS),
@@ -124,6 +143,7 @@ export type ManualOvertimeBasis = (typeof MANUAL_OVERTIME_BASES)[number];
 export type BonusLeaveRule = (typeof BONUS_LEAVE_RULES)[number];
 export type BpjsTiming = (typeof BPJS_TIMINGS)[number];
 export type RoundingDirection = (typeof ROUNDING_DIRECTIONS)[number];
+export type SundayWorkMode = (typeof SUNDAY_WORK_MODES)[number];
 
 function deepFreeze<T>(value: T): T {
     if (value && typeof value === 'object') {
@@ -143,12 +163,14 @@ export const DEFAULT_WEEKLY_PAYROLL_POLICY: WeeklyPayrollPolicy = deepFreeze({
         toleranceMinutes: 0,
         earlyArrivalCountsAsOvertime: true,
     },
+    sundayWork: { mode: 'NORMAL', effectiveFrom: null },
     attendanceBonus: {
         enabled: false,
         defaultAmount: 0,
         minDaysPresent: 6,
         leaveRule: 'STRICT',
         lateForfeits: false,
+        holidayCountsAsPresent: false,
     },
     bpjs: { timing: 'MONTH_END_WEEK' },
     rounding: { unit: 0, direction: 'NEAREST' },
@@ -321,6 +343,7 @@ export type WeeklyDayStatus =
     | 'UNPAID_LEAVE'
     | 'LEAVE'
     | 'ABSENT'
+    | 'HOLIDAY'
     | 'NO_RECORD'
     | 'UPCOMING';
 
@@ -332,6 +355,8 @@ export type AttendanceBonusStatus =
     | 'EARNED';
 
 export interface AttendanceBonusDayInput {
+    /** YYYY-MM-DD. */
+    date: string;
     status: WeeklyDayStatus;
     isLate: boolean;
 }
@@ -358,14 +383,29 @@ const QUALIFYING_STATUSES: Record<BonusLeaveRule, readonly WeeklyDayStatus[]> =
         APPROVED_LEAVE_COUNTS: ['PRESENT', 'PAID_LEAVE', 'UNPAID_LEAVE'],
     };
 
+/**
+ * Libur perusahaan yang ikut memenuhi syarat premi: bukan hari Minggu, dan hanya
+ * bila minggu itu ada minimal satu hari masuk kerja.
+ */
+function countQualifyingHolidays(
+    rule: WeeklyPayrollPolicy['attendanceBonus'],
+    days: readonly AttendanceBonusDayInput[],
+): number {
+    if (!rule.holidayCountsAsPresent) return 0;
+    if (!days.some((day) => day.status === 'PRESENT')) return 0;
+    return days.filter(
+        (day) => day.status === 'HOLIDAY' && !isSundayDateKey(day.date),
+    ).length;
+}
+
 export function evaluateAttendanceBonus(
     input: AttendanceBonusInput,
 ): AttendanceBonusResult {
     const { rule, recipient, days } = input;
     const counted = QUALIFYING_STATUSES[rule.leaveRule];
-    const qualifyingDays = days.filter((day) =>
-        counted.includes(day.status),
-    ).length;
+    const qualifyingDays =
+        days.filter((day) => counted.includes(day.status)).length +
+        countQualifyingHolidays(rule, days);
     const none = (status: AttendanceBonusStatus): AttendanceBonusResult => ({
         amount: 0,
         status,
@@ -447,6 +487,28 @@ export function applyGrossRounding(
 
 // ── Ringkasan untuk manusia (audit log, keterangan halaman) ──
 
+const policyDateFormat = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+});
+
+/** `isoDate` = YYYY-MM-DD, mis. "13 Jul 2026". */
+export function formatPolicyDate(isoDate: string): string {
+    return policyDateFormat.format(new Date(isoDate + 'T00:00:00.000Z'));
+}
+
+function describeSundayWork(rule: WeeklyPayrollPolicy['sundayWork']): string[] {
+    if (rule.mode !== 'DOUBLE') return [];
+    const since = rule.effectiveFrom
+        ? `sejak ${formatPolicyDate(rule.effectiveFrom)}`
+        : '(tanggal mulai belum diisi)';
+    return [
+        `Kerja hari Minggu ${since} dibayar 2x upah harian (lembur tidak dikali dua)`,
+    ];
+}
+
 const formatRupiah = (n: number) =>
     `Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(n)}`;
 
@@ -498,7 +560,10 @@ function describeAttendanceBonus(
     const late = rule.lateForfeits
         ? 'telat menghanguskan'
         : 'telat tidak menghanguskan';
-    return `Premi hadir ${formatRupiah(rule.defaultAmount)} bila hadir minimal ${rule.minDaysPresent} hari (${LEAVE_RULE_TEXT[rule.leaveRule]}; ${late})`;
+    const holiday = rule.holidayCountsAsPresent
+        ? '; libur perusahaan dihitung hadir, kecuali yang jatuh di hari Minggu'
+        : '';
+    return `Premi hadir ${formatRupiah(rule.defaultAmount)} bila hadir minimal ${rule.minDaysPresent} hari (${LEAVE_RULE_TEXT[rule.leaveRule]}; ${late}${holiday})`;
 }
 
 function describeRounding(rule: WeeklyPayrollPolicy['rounding']): string {
@@ -530,6 +595,7 @@ export const WEEKLY_PAYROLL_SECTION_LABELS: Record<
     weekStartDay: 'Minggu gajian',
     dailyWage: 'Upah harian',
     overtime: 'Lembur',
+    sundayWork: 'Kerja hari Minggu',
     attendanceBonus: 'Premi hadir',
     bpjs: 'Potongan BPJS',
     rounding: 'Pembulatan total',
@@ -560,6 +626,7 @@ export function describeWeeklyPayrollPolicy(
         `Minggu gajian ${describePayWeek(policy.weekStartDay)}`,
         describeDailyWage(policy.dailyWage),
         describeOvertime(policy.overtime),
+        ...describeSundayWork(policy.sundayWork),
         describePieceWork(policy.pieceWork),
         describeAttendanceBonus(policy.attendanceBonus),
         describeBpjsTiming(policy.bpjs.timing),

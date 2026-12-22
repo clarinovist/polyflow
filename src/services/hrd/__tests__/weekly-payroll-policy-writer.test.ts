@@ -37,6 +37,7 @@ const nextPolicy: WeeklyPayrollPolicy = {
         minDaysPresent: 6,
         leaveRule: 'PAID_LEAVE_COUNTS',
         lateForfeits: false,
+        holidayCountsAsPresent: false,
     },
     rounding: { unit: 1000, direction: 'NEAREST' },
 };

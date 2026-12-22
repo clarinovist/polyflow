@@ -27,6 +27,8 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
         ),
     );
 
+    // Libur dibayar sudah termasuk di Daily; kolomnya hanya ada bila terpakai.
+    const hasHolidayPay = rows.some((r) => r.totalHolidayPay > 0);
     const header = [
         'Kode',
         'Nama',
@@ -48,6 +50,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
         'Premi Hadir',
         'Pembulatan',
         'Kasbon',
+        ...(hasHolidayPay ? ['Libur Dibayar'] : []),
     ];
     const lines = rows.map((r) =>
         csvRow([
@@ -72,6 +75,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
             r.attendanceBonus,
             r.roundingAdjustment,
             r.loanDeduction,
+            ...(hasHolidayPay ? [r.totalHolidayPay] : []),
         ]),
     );
     const csv = [header.join(','), ...lines].join('\n');

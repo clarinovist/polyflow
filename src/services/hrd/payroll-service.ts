@@ -26,6 +26,7 @@ import {
     type WeeklyDayRecordInput,
     type WeeklyPayrollDay,
 } from '@/services/hrd/weekly-payroll-days';
+import { applySundayWork } from '@/services/hrd/weekly-sunday-work';
 import {
     DEFAULT_WEEKLY_PAYROLL_POLICY,
     payWeekFor,
@@ -83,6 +84,8 @@ export interface WeeklyPayroll {
     totalActualHours: number;
     totalOvertimeHours: number;
     totalDailyEarnings: number;
+    /** Upah libur dibayar; sudah termasuk di totalDailyEarnings. */
+    totalHolidayPay: number;
     totalOvertimeEarnings: number;
     totalPieceEarnings: number;
     totalKgPaid: number;
@@ -257,17 +260,17 @@ function resolveRecordOvertime(
     };
 }
 
-/** Upah satu record absensi setelah aturan upah harian dan lembur diterapkan. */
+/** Upah satu record absensi setelah aturan upah harian, hari Minggu, dan lembur. */
 function toPayrollRecord(
     r: AttendanceWithShift,
-    rules: Pick<WeeklyPayrollPolicy, 'dailyWage' | 'overtime'>,
+    rules: Pick<WeeklyPayrollPolicy, 'dailyWage' | 'overtime' | 'sundayWork'>,
     adjustedOvertime: AdjustedOvertime,
     manualPay: ManualOvertimePay = NO_OVERTIME_PAY,
-): PayrollRecord {
+): { record: PayrollRecord; isSundayDouble: boolean } {
     const actualHours = r.actualHours == null ? null : toNum(r.actualHours);
     const storedDaily = toNum(r.dailyEarnings);
     const storedOvertime = toNum(r.overtimeEarnings);
-    const dailyEarnings = resolveDailyWage(
+    const resolvedDaily = resolveDailyWage(
         {
             status: r.status,
             actualHours,
@@ -279,6 +282,14 @@ function toPayrollRecord(
         },
         rules.dailyWage,
     );
+    const { dailyEarnings, isSundayDouble } = applySundayWork(
+        {
+            dateKey: dateKeyFromWorkDate(r.workDate),
+            status: r.status,
+            dailyEarnings: resolvedDaily,
+        },
+        rules.sundayWork,
+    );
     const overtime = resolveRecordOvertime(
         adjustedOvertime,
         rules.overtime,
@@ -288,7 +299,7 @@ function toPayrollRecord(
     const isStoredPay =
         dailyEarnings === storedDaily && overtimeEarnings === storedOvertime;
 
-    return {
+    const record = {
         date: r.workDate,
         shiftName: r.workShift.name,
         status: r.status,
@@ -300,11 +311,12 @@ function toPayrollRecord(
             ? toNum(r.totalEarnings)
             : round2(dailyEarnings + overtimeEarnings),
     };
+    return { record, isSundayDouble };
 }
 
 function toDayRecord(
     r: AttendanceWithShift,
-    record: PayrollRecord,
+    { record, isSundayDouble }: ReturnType<typeof toPayrollRecord>,
     isPiece: boolean,
 ): WeeklyDayRecordInput {
     return {
@@ -316,6 +328,7 @@ function toDayRecord(
         actualHours: record.actualHours,
         // Borongan dibayar per kg: uang absensi tidak ikut dibayar.
         dailyWage: isPiece ? 0 : record.dailyEarnings,
+        isSundayDouble: !isPiece && isSundayDouble,
         overtimePay: isPiece ? 0 : record.overtimeEarnings,
     };
 }
@@ -398,7 +411,6 @@ export const PayrollService = {
         });
 
         let daysWorked = 0;
-        let daysAbsent = 0;
         let totalActualHours = 0;
         let totalOvertimeHours = 0;
         let totalDailyEarnings = 0;
@@ -421,25 +433,25 @@ export const PayrollService = {
                 : [];
 
         const computed = attendance.map((r, index) => {
-            const record = toPayrollRecord(
+            const resolved = toPayrollRecord(
                 r,
                 wageRules,
                 adjustedOvertime[index],
                 manualOvertime[index],
             );
+            const { record } = resolved;
 
             if (r.status === 'PRESENT') {
                 daysWorked += 1;
                 attendedDates.add(dateKeyFromWorkDate(r.workDate));
             }
-            if (r.status === 'ABSENT') daysAbsent += 1;
             if (record.actualHours != null)
                 totalActualHours += record.actualHours;
             totalOvertimeHours += record.overtimeHours;
             totalDailyEarnings += record.dailyEarnings;
             totalOvertimeEarnings += record.overtimeEarnings;
 
-            return { record, dayRecord: toDayRecord(r, record, isPiece) };
+            return { record, dayRecord: toDayRecord(r, resolved, isPiece) };
         });
         const records: PayrollRecord[] = computed.map((c) => c.record);
 
@@ -529,11 +541,6 @@ export const PayrollService = {
             totalOvertimeEarnings = 0;
         }
 
-        const totalEarnings =
-            employee.payType === 'PIECE'
-                ? totalPieceEarnings
-                : totalDailyEarnings + totalOvertimeEarnings;
-
         const days = buildWeeklyDays({
             weekStart,
             weekEnd,
@@ -549,7 +556,24 @@ export const PayrollService = {
                 })),
             lateGraceMinutes: context.lateGraceMinutes,
             isPiece,
+            isDaily: employee.payType === EmployeePayType.DAILY,
+            holidays: sources.holidaysByEmployee.get(employee.id) ?? [],
         });
+        // Libur dibayar tidak punya record absensi: ditambahkan dari baris hari.
+        const totalHolidayPay = days.reduce((sum, d) => sum + d.holidayPay, 0);
+        totalDailyEarnings += totalHolidayPay;
+        const totalEarnings = isPiece
+            ? totalPieceEarnings
+            : totalDailyEarnings + totalOvertimeEarnings;
+        // Record alpa di tanggal libur perusahaan bukan alpa.
+        const holidayDates = new Set(
+            days.filter((d) => d.status === 'HOLIDAY').map((d) => d.date),
+        );
+        const daysAbsent = attendance.filter(
+            (r) =>
+                r.status === 'ABSENT' &&
+                !holidayDates.has(dateKeyFromWorkDate(r.workDate)),
+        ).length;
         // Premi hadir, pembulatan, dan BPJS mengikuti aturan tenant. Aturan bawaan =
         // hitungan lama: BPJS penuh di minggu yang memuat akhir bulan, hanya untuk
         // DAILY/PIECE; MONTHLY lewat slip bulanan.
@@ -586,6 +610,7 @@ export const PayrollService = {
             totalActualHours: Math.round(totalActualHours * 100) / 100,
             totalOvertimeHours: Math.round(totalOvertimeHours * 100) / 100,
             totalDailyEarnings: Math.round(totalDailyEarnings * 100) / 100,
+            totalHolidayPay: round2(totalHolidayPay),
             totalOvertimeEarnings:
                 Math.round(totalOvertimeEarnings * 100) / 100,
             totalPieceEarnings: Math.round(totalPieceEarnings * 100) / 100,

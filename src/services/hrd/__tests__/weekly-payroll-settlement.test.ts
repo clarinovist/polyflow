@@ -21,7 +21,11 @@ const MONTH_END = {
 };
 
 const presentDays = (n: number): AttendanceBonusDayInput[] =>
-    Array.from({ length: n }, () => ({ status: 'PRESENT', isLate: false }));
+    Array.from({ length: n }, () => ({
+        date: '2026-07-13',
+        status: 'PRESENT',
+        isLate: false,
+    }));
 
 function policyWith(
     overrides: Partial<WeeklyPayrollPolicy>,
@@ -35,6 +39,7 @@ const bonusOn = (minDaysPresent: number) => ({
     minDaysPresent,
     leaveRule: 'STRICT' as const,
     lateForfeits: false,
+    holidayCountsAsPresent: false,
 });
 
 function settle(overrides: Partial<WeeklySettlementInput> = {}) {

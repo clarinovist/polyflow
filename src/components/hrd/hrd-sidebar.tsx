@@ -14,6 +14,7 @@ import {
     Shield,
     Timer,
     CalendarClock,
+    CalendarOff,
 } from 'lucide-react';
 import { PortalSidebarBase } from '@/components/layout/portal-sidebar-base';
 import { PortalNavGroup } from '@/components/layout/portal-nav-item';
@@ -87,6 +88,11 @@ const hrdLinks = [
                 href: '/hrd/shifts',
                 icon: CalendarClock,
                 label: hrdSidebarLabels.shifts,
+            },
+            {
+                href: '/hrd/holidays',
+                icon: CalendarOff,
+                label: hrdSidebarLabels.holidays,
             },
             {
                 href: '/hrd/payroll',

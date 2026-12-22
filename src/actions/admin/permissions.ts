@@ -400,6 +400,7 @@ const DEFAULT_PERMISSIONS: Record<Role, string[]> = {
         '/hrd/leave',
         '/hrd/overtime',
         '/hrd/shifts',
+        '/hrd/holidays',
         '/hrd/disciplinary',
     ],
     MARKETING: [
