@@ -420,3 +420,44 @@ describe('GET /api/images/[...path]', () => {
         });
     });
 });
+
+describe('GET /api/images: HRD face photos', () => {
+    const faceKey = ['acme', 'hrd-docs', 'face', 'emp-1', 'abc-def.jpg'];
+    const userOf = (role: string, tenantSubdomain = 'acme') => ({
+        user: { id: 'u9', role, roles: [role], tenantSubdomain },
+    });
+
+    it.each([
+        ['anonymous on the tenant host', null],
+        ['FINANCE', userOf('FINANCE')],
+        ['HRD of another tenant', userOf('HRD', 'globex')],
+        ['ADMIN of another tenant', userOf('ADMIN', 'globex')],
+    ])('hides a face photo from %s', async (_label, session) => {
+        mockAuth.mockResolvedValue(session);
+
+        const res = await call(faceKey);
+
+        expect(res.status).toBe(404);
+        expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    it.each(['HRD', 'ADMIN'])('serves a face photo to %s', async (role) => {
+        mockAuth.mockResolvedValue(userOf(role));
+
+        const res = await call(faceKey);
+
+        expect(res.status).toBe(200);
+    });
+
+    // Next memecah path lalu men-decode: %2F menjadi "/" di dalam satu segmen.
+    it.each([
+        [['acme', 'hrd-docs/face', 'emp-1', 'abc-def.jpg']],
+        [['acme', 'hrd-docs/face/emp-1/abc-def.jpg']],
+        [['acme', 'hrd-docs\\face', 'emp-1', 'abc-def.jpg']],
+    ])('rejects an encoded separator that would skip the guard: %j', async (path) => {
+        const res = await call(path);
+
+        expect(res.status).toBe(404);
+        expect(mockSend).not.toHaveBeenCalled();
+    });
+});

@@ -5,7 +5,10 @@ import { auth } from '@/auth';
 import { extractSubdomain } from '@/lib/core/subdomain';
 import { r2Client, BUCKET } from '@/lib/storage/r2';
 import { hasAnyRole } from '@/lib/auth/roles';
-import { HRD_DOC_FINANCE_ROLES, rolesForHrdDocCategory } from '@/lib/hrd/hrd-doc-access';
+import {
+    HRD_DOC_FINANCE_ROLES,
+    rolesForHrdDocCategory,
+} from '@/lib/hrd/hrd-doc-access';
 
 /**
  * Proxy endpoint for R2 images.
@@ -35,20 +38,34 @@ const CONTENT_TYPE_BY_EXTENSION: ReadonlyMap<string, string> = new Map([
     ['png', 'image/png'],
     ['webp', 'image/webp'],
 ]);
-const ALLOWED_EXTENSIONS: ReadonlySet<string> = new Set(CONTENT_TYPE_BY_EXTENSION.keys());
+const ALLOWED_EXTENSIONS: ReadonlySet<string> = new Set(
+    CONTENT_TYPE_BY_EXTENSION.keys(),
+);
 
 const HRD_DOCS_SEGMENT = 'hrd-docs';
+const SEPARATOR_PATTERN = /[/\\]/;
 const ATTENDANCE_SEGMENT = 'attendance';
 const EXPENSE_RECEIPT_SEGMENT = 'expense-receipt';
 /** Path index of the uploader's user id: `<tenant>/expense-receipt/<userId>/<file>`. */
 const EXPENSE_RECEIPT_OWNER_INDEX = 2;
 const EXPENSE_RECEIPT_MIN_SEGMENTS = 4;
 /** Roles that review or pay claims and therefore may read every receipt. */
-const EXPENSE_RECEIPT_READER_ROLES: readonly string[] = ['ADMIN', 'MARKETING', 'FINANCE'];
+const EXPENSE_RECEIPT_READER_ROLES: readonly string[] = [
+    'ADMIN',
+    'MARKETING',
+    'FINANCE',
+];
 const EXPENSE_RECEIPT_OWNER_ROLES: readonly string[] = ['SALES'];
 
 /** Path segments that must never be served by the image proxy. */
-const BLOCKED_SEGMENTS = new Set(['backups', 'backup', 'archive', 'dump', 'dumps', 'exports']);
+const BLOCKED_SEGMENTS = new Set([
+    'backups',
+    'backup',
+    'archive',
+    'dump',
+    'dumps',
+    'exports',
+]);
 
 const notFound = () => new NextResponse('Image not found', { status: 404 });
 
@@ -58,7 +75,9 @@ async function requestSubdomain(): Promise<string | null> {
         const headersList = await headers();
         const host = headersList.get('host') || '';
         const forwardedHost = headersList.get('x-forwarded-host') || '';
-        return extractSubdomain(host) || extractSubdomain(forwardedHost) || null;
+        return (
+            extractSubdomain(host) || extractSubdomain(forwardedHost) || null
+        );
     } catch {
         return null;
     }
@@ -123,7 +142,10 @@ async function isAllowedForRoles(
 }
 
 /** Access check for the key's prefix; HRD documents, selfies and expense receipts need a role. */
-function isAllowedForKey(path: string[], tenantPrefix: string): Promise<boolean> {
+function isAllowedForKey(
+    path: string[],
+    tenantPrefix: string,
+): Promise<boolean> {
     if (isHrdDocKey(path)) {
         return isAllowedForRoles(tenantPrefix, rolesForHrdDocCategory(path[2]));
     }
@@ -138,7 +160,9 @@ function isAllowedForKey(path: string[], tenantPrefix: string): Promise<boolean>
 
 function contentTypeForKey(key: string): string {
     const extension = key.split('.').pop()!.toLowerCase();
-    return CONTENT_TYPE_BY_EXTENSION.get(extension) ?? 'application/octet-stream';
+    return (
+        CONTENT_TYPE_BY_EXTENSION.get(extension) ?? 'application/octet-stream'
+    );
 }
 
 /** Storage key from a route path, or null when the path is not a usable image key. */
@@ -148,11 +172,23 @@ function resolveImageKey(rawPath: string[] | undefined): string | null {
     if (segments.length < 2) return null;
 
     // Reject empty and traversal segments instead of normalising them away.
-    if (segments.some((segment) => !segment || segment === '.' || segment === '..')) {
+    if (
+        segments.some(
+            (segment) => !segment || segment === '.' || segment === '..',
+        )
+    ) {
         return null;
     }
 
-    if (segments.some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()))) {
+    // Next decodes each segment after splitting, so `%2F` arrives as a "/" inside
+    // one segment. That would skip the prefix checks yet still form a real key.
+    if (segments.some((segment) => SEPARATOR_PATTERN.test(segment))) {
+        return null;
+    }
+
+    if (
+        segments.some((segment) => BLOCKED_SEGMENTS.has(segment.toLowerCase()))
+    ) {
         return null;
     }
 
