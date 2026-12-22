@@ -136,13 +136,17 @@ describe('logKioskFaceSuggestion', () => {
 });
 
 describe('pruneOldEmbeddings', () => {
-    it('keeps only the newest embeddings of the current model version', async () => {
+    it('keeps only the newest selfie embeddings, never HRD photos', async () => {
         db.employeeFaceEmbedding.findMany.mockResolvedValue([{ id: 'old-1' }]);
 
         await pruneOldEmbeddings(prisma, 'emp-1');
 
         expect(db.employeeFaceEmbedding.findMany).toHaveBeenCalledWith({
-            where: { employeeId: 'emp-1', modelVersion: FACE_MODEL_VERSION },
+            where: {
+                employeeId: 'emp-1',
+                modelVersion: FACE_MODEL_VERSION,
+                source: 'ATTENDANCE',
+            },
             orderBy: { createdAt: 'desc' },
             skip: FACE_MAX_EMBEDDINGS_PER_EMPLOYEE,
             select: { id: true },

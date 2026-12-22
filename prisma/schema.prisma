@@ -4586,7 +4586,8 @@ model EmployeeAttendanceBonus {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 }
 
-/// Embedding wajah SFace (128-d, sudah L2-normal) dari clock-in kiosk yang lolos PIN.
+/// Embedding wajah SFace (128-d, sudah L2-normal) sebagai referensi karyawan: dari
+/// selfie absen (ATTENDANCE) atau foto yang diunggah HRD (HRD_UPLOAD, acuan utama).
 /// Hanya dipakai untuk MENYARANKAN nama di kiosk; tidak pernah mengotorisasi absen.
 model EmployeeFaceEmbedding {
   id             String   @id @default(uuid())
@@ -4597,11 +4598,17 @@ model EmployeeFaceEmbedding {
   /// Skor deteksi wajah (0..1) dari frame yang dipakai.
   quality        Float
   createdAt      DateTime @default(now())
+  source         FaceEmbeddingSource @default(ATTENDANCE)
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, sourcePhotoUrl, modelVersion])
   @@index([employeeId])
+}
+
+enum FaceEmbeddingSource {
+  ATTENDANCE
+  HRD_UPLOAD
 }
 
 /// Log akurasi saran wajah: karyawan sebenarnya (hasil clock-in terverifikasi PIN)

@@ -14,7 +14,10 @@ import type {
     FaceBackfillListing,
     FaceBackfillSummary,
 } from '@/lib/face/backfill-types';
-import { selectConsistentEmbeddings } from '@/lib/face/consistency';
+import {
+    isAcceptedByHrdReferences,
+    selectConsistentEmbeddings,
+} from '@/lib/face/consistency';
 import { validateEmbedding } from '@/lib/face/embedding';
 import { invalidateCachedGallery } from '@/lib/face/gallery-cache';
 import { isValidAttendancePhotoUrl } from '@/lib/media/attendance-photo-url';
@@ -278,7 +281,22 @@ function groupByEmployee(items: readonly VerifiedItem[]) {
 
 interface ExistingReferences {
     embeddings: Map<string, number[][]>;
+    /** Subset embeddings dari foto unggahan HRD. */
+    hrdEmbeddings: Map<string, number[][]>;
     photoKeys: Set<string>;
+}
+
+function embeddingsByEmployee(
+    rows: readonly { employeeId: string; embedding: number[] }[],
+): Map<string, number[][]> {
+    const byEmployee = new Map<string, number[][]>();
+    for (const row of rows) {
+        byEmployee.set(row.employeeId, [
+            ...(byEmployee.get(row.employeeId) ?? []),
+            row.embedding,
+        ]);
+    }
+    return byEmployee;
 }
 
 async function loadExistingReferences(
@@ -290,17 +308,18 @@ async function loadExistingReferences(
             modelVersion: FACE_MODEL_VERSION,
             employeeId: { in: [...employeeIds] },
         },
-        select: { employeeId: true, sourcePhotoUrl: true, embedding: true },
+        select: {
+            employeeId: true,
+            sourcePhotoUrl: true,
+            embedding: true,
+            source: true,
+        },
     });
-    const embeddings = new Map<string, number[][]>();
-    for (const row of rows) {
-        embeddings.set(row.employeeId, [
-            ...(embeddings.get(row.employeeId) ?? []),
-            row.embedding,
-        ]);
-    }
     return {
-        embeddings,
+        embeddings: embeddingsByEmployee(rows),
+        hrdEmbeddings: embeddingsByEmployee(
+            rows.filter((r) => r.source === 'HRD_UPLOAD'),
+        ),
         photoKeys: new Set(
             rows.map((r) => pairKey(r.employeeId, r.sourcePhotoUrl)),
         ),
@@ -311,6 +330,24 @@ interface Selection {
     toSave: VerifiedItem[];
     alreadySaved: number;
     rejectedInconsistent: number;
+}
+
+/** Ada foto HRD: cocokkan ke foto itu. Tanpa foto HRD: saringan konsistensi. */
+function decideFresh(
+    employeeId: string,
+    fresh: readonly VerifiedItem[],
+    existing: ExistingReferences,
+): boolean[] {
+    const hrd = existing.hrdEmbeddings.get(employeeId) ?? [];
+    if (hrd.length > 0) {
+        return fresh.map((item) =>
+            isAcceptedByHrdReferences(item.embedding, hrd),
+        );
+    }
+    return selectConsistentEmbeddings(
+        existing.embeddings.get(employeeId) ?? [],
+        fresh.map((item) => item.embedding),
+    );
 }
 
 function selectPerEmployee(
@@ -326,10 +363,7 @@ function selectPerEmployee(
                 !existing.photoKeys.has(pairKey(employeeId, item.photoUrl)),
         );
         alreadySaved += items.length - fresh.length;
-        const decisions = selectConsistentEmbeddings(
-            existing.embeddings.get(employeeId) ?? [],
-            fresh.map((item) => item.embedding),
-        );
+        const decisions = decideFresh(employeeId, fresh, existing);
         fresh.forEach((item, index) => {
             if (decisions[index]) toSave.push(item);
             else rejectedInconsistent += 1;

@@ -1,4 +1,5 @@
 import type { FaceCheckStatus, PrismaClient } from '@prisma/client';
+import { isAcceptedByHrdReferences } from '@/lib/face/consistency';
 import { FACE_MATCH_THRESHOLD, FACE_MODEL_VERSION } from '@/lib/face/constants';
 import { cosineSimilarity } from '@/lib/face/embedding';
 import { invalidateCachedGallery } from '@/lib/face/gallery-cache';
@@ -74,6 +75,26 @@ async function loadReferences(
     return rows.map((row) => row.embedding);
 }
 
+/** Foto HRD dibaca tepat sebelum insert; tanpa foto HRD selalu diterima. */
+async function isAllowedByHrdPhotos(
+    db: PrismaClient,
+    employeeId: string,
+    embedding: readonly number[],
+): Promise<boolean> {
+    const rows = await db.employeeFaceEmbedding.findMany({
+        where: {
+            employeeId,
+            modelVersion: FACE_MODEL_VERSION,
+            source: 'HRD_UPLOAD',
+        },
+        select: { embedding: true },
+    });
+    return isAcceptedByHrdReferences(
+        embedding,
+        rows.map((row) => row.embedding),
+    );
+}
+
 async function saveReference(
     db: PrismaClient,
     tenantKey: string,
@@ -81,6 +102,7 @@ async function saveReference(
     sourcePhotoUrl: string,
     face: Extract<FaceCheckInput, { kind: 'reading' }>,
 ): Promise<void> {
+    if (!(await isAllowedByHrdPhotos(db, employeeId, face.embedding))) return;
     await db.employeeFaceEmbedding.createMany({
         data: [
             {
@@ -99,8 +121,9 @@ async function saveReference(
 
 /**
  * Cocokkan wajah selfie dengan referensi karyawan, simpan status+skor clock-in
- * di record absen, dan (hanya bila MATCH) simpan embedding sebagai referensi
- * baru. Melempar bila DB gagal; pemanggil (job lepas) menangkapnya.
+ * di record absen, dan (hanya bila MATCH, dan cocok dengan foto HRD bila ada)
+ * simpan embedding sebagai referensi baru. Melempar bila DB gagal; pemanggil
+ * (job lepas) menangkapnya.
  */
 export async function recordSelfServiceFaceCheck(
     db: PrismaClient,

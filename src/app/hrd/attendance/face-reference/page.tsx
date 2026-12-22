@@ -3,6 +3,8 @@ import { auth } from '@/auth';
 import { hasAnyRole } from '@/lib/auth/roles';
 import { PageHeader } from '@/components/ui/page-header';
 import { FaceReferenceBackfill } from '@/components/hrd/FaceReferenceBackfill';
+import { FaceEnrollmentSection } from '@/components/hrd/face-enrollment/FaceEnrollmentSection';
+import { listFaceEnrollmentAction } from '@/actions/hrd/face-enrollment';
 
 /**
  * Halaman tersendiri (bukan tab pengaturan yang khusus ADMIN) supaya HRD bisa
@@ -15,11 +17,16 @@ export default async function FaceReferencePage() {
     if (!hasAnyRole(session?.user, ['ADMIN', 'HRD'])) {
         redirect('/hrd/attendance');
     }
+    const list = await listFaceEnrollmentAction();
     return (
         <div className="space-y-6">
             <PageHeader
                 title="Data Wajah Karyawan"
-                description="Bangun data wajah awal dari selfie absen yang sudah ada"
+                description="Daftarkan foto wajah karyawan dari HRD, atau bangun data awal dari selfie absen"
+            />
+            <FaceEnrollmentSection
+                initialEmployees={list.success ? list.data : null}
+                initialError={list.success ? null : list.error}
             />
             <FaceReferenceBackfill />
         </div>

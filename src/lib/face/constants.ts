@@ -55,6 +55,11 @@ export const FACE_MAX_SUGGESTIONS = 3;
 /** Embedding terbaru yang disimpan per karyawan per versi model. */
 export const FACE_MAX_EMBEDDINGS_PER_EMPLOYEE = 10;
 
+/** Foto wajah unggahan HRD per karyawan (tidak ikut dipangkas). */
+export const FACE_MAX_HRD_PHOTOS_PER_EMPLOYEE = 3;
+/** Ukuran maksimum satu foto unggahan HRD (sesudah dikompres di browser). */
+export const FACE_HRD_PHOTO_MAX_BYTES = 4 * 1024 * 1024;
+
 /**
  * Bangun referensi dari selfie lama (HRD). Selfie yang diunggah dicerminkan
  * (LiveSelfieCapture), sedangkan embedding live dihitung dari frame mentah,

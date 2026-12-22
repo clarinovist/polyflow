@@ -231,6 +231,19 @@ describe('/api/upload/hrd-doc', () => {
         });
     });
 
+    describe('face category', () => {
+        it('never writes under hrd-docs/face through the generic upload', async () => {
+            const fd = new FormData();
+            fd.append('file', makeFile('foto.jpg', 'image/jpeg'));
+            fd.append('entityId', 'emp-1');
+            fd.append('category', 'face');
+
+            await POST(fakeReq(fd));
+
+            expect(mockBuildHrdDocKey.mock.calls[0][1]).toBe('disciplinary');
+        });
+    });
+
     describe('entityId validation', () => {
         it.each(['../x', 'a/b', 'a b', '', 'x'.repeat(65), 'ent-1/../../x'])(
             '400 — entityId %j is rejected',

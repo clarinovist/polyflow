@@ -1,5 +1,9 @@
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-import { createHash } from 'node:crypto';
+import {
+    S3Client,
+    PutObjectCommand,
+    DeleteObjectCommand,
+} from '@aws-sdk/client-s3';
+import { createHash, randomBytes } from 'node:crypto';
 import { headers } from 'next/headers';
 import { extractSubdomain } from '@/lib/core/tenant';
 import { buildExpenseReceiptObjectKey } from '@/lib/sales/expense-receipt';
@@ -133,6 +137,51 @@ export function buildHrdDocKey(
     const ext = filename.split('.').pop() || 'pdf';
     const timestamp = Date.now();
     return `${tenant}/hrd-docs/${category}/${entityId}/${timestamp}.${ext}`;
+}
+
+const FACE_EMPLOYEE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const FACE_FILE_PATTERN = /^[a-f0-9]{16}-[a-f0-9]{12}\.(jpg|png|webp)$/;
+
+/**
+ * Build R2 key for HRD face reference photos (ADMIN/HRD only).
+ * Format: {tenant}/hrd-docs/face/{employeeId}/{fingerprint}-{random}.{ext}
+ * The random part keeps cleanup of a failed save from ever removing an object
+ * that another row points to.
+ */
+export function buildFacePhotoKey(
+    tenant: string,
+    employeeId: string,
+    fingerprint: string,
+    extension: 'jpg' | 'png' | 'webp',
+): string {
+    const suffix = randomBytes(6).toString('hex');
+    return `${tenant}/hrd-docs/face/${employeeId}/${fingerprint}-${suffix}.${extension}`;
+}
+
+/** True only for a face photo key owned by `tenant` (no traversal possible). */
+export function isTenantFacePhotoKey(key: string, tenant: string): boolean {
+    const [owner, docs, category, employeeId, filename, ...rest] =
+        key.split('/');
+    return (
+        !!tenant &&
+        rest.length === 0 &&
+        owner === tenant &&
+        docs === 'hrd-docs' &&
+        category === 'face' &&
+        FACE_EMPLOYEE_ID_PATTERN.test(employeeId ?? '') &&
+        FACE_FILE_PATTERN.test(filename ?? '')
+    );
+}
+
+/** Delete one face photo of `tenant`; refuses every other key. */
+export async function deleteFacePhoto(
+    key: string,
+    tenant: string,
+): Promise<void> {
+    if (!isTenantFacePhotoKey(key, tenant)) {
+        throw new Error('Face photo key rejected');
+    }
+    await r2Client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
 }
 
 /**

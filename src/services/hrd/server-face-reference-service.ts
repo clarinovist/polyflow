@@ -198,16 +198,21 @@ async function hasEmbeddingFor(
 /**
  * Karyawan dengan referensi sebanyak ini dianggap sudah terbentuk: selfie lama
  * tidak dipindai ulang. Foto tanpa wajah tidak pernah mendapat embedding, jadi
- * tanpa batas ini setiap absen menganalisis ulang foto yang sama.
+ * tanpa batas ini setiap absen menganalisis ulang foto yang sama. Foto HRD juga
+ * membuatnya terbentuk: selfie lama yang ditolak tidak dianalisis ulang.
  */
 async function hasEstablishedReferences(
     db: PrismaClient,
     employeeId: string,
 ): Promise<boolean> {
-    const count = await db.employeeFaceEmbedding.count({
-        where: { employeeId, modelVersion: FACE_MODEL_VERSION },
+    const where = { employeeId, modelVersion: FACE_MODEL_VERSION };
+    const count = await db.employeeFaceEmbedding.count({ where });
+    if (count >= FACE_BACKFILL_MIN_SET_FOR_CONSISTENCY) return true;
+    const hrdPhoto = await db.employeeFaceEmbedding.findFirst({
+        where: { ...where, source: 'HRD_UPLOAD' },
+        select: { id: true },
     });
-    return count >= FACE_BACKFILL_MIN_SET_FOR_CONSISTENCY;
+    return Boolean(hrdPhoto);
 }
 
 async function listPendingPhotos(

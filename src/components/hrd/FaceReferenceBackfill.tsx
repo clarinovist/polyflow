@@ -29,8 +29,9 @@ function SummaryLines({ outcome }: { outcome: BackfillOutcome }) {
                     </p>
                     <ul className="list-disc pl-5 text-muted-foreground">
                         <li>
-                            Ditolak karena tidak konsisten dengan wajah lain
-                            karyawan itu: {report.rejectedInconsistent}
+                            Ditolak karena tidak cocok dengan foto HRD atau
+                            wajah lain karyawan itu:{' '}
+                            {report.rejectedInconsistent}
                         </li>
                         <li>
                             Tanpa wajah atau lebih dari satu wajah:{' '}
@@ -82,7 +83,8 @@ export function FaceReferenceBackfill() {
                     karyawan aktif) untuk membuat data wajah awal. Proses
                     dikerjakan server secara bertahap; jangan tutup halaman
                     sampai selesai. Selfie yang wajahnya tidak sesuai dengan
-                    wajah lain milik karyawan itu otomatis dilewati. Data wajah
+                    wajah lain milik karyawan itu otomatis dilewati, begitu juga
+                    selfie yang tidak cocok dengan foto unggahan HRD. Data wajah
                     adalah data pribadi: beri tahu karyawan sebelum memakainya.
                 </CardDescription>
             </CardHeader>

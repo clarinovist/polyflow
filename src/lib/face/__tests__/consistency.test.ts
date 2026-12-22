@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { FACE_EMBEDDING_DIM, FACE_MATCH_THRESHOLD } from '../constants';
-import { selectConsistentEmbeddings } from '../consistency';
+import {
+    isAcceptedByHrdReferences,
+    selectConsistentEmbeddings,
+} from '../consistency';
 
 const axis = (index: number) =>
     Array.from({ length: FACE_EMBEDDING_DIM }, (_, i) => (i === index ? 1 : 0));
@@ -95,5 +98,35 @@ describe('selectConsistentEmbeddings', () => {
         expect(selectConsistentEmbeddings([axis(0), axis(0), axis(0)], [])).toEqual(
             [],
         );
+    });
+});
+
+describe('isAcceptedByHrdReferences', () => {
+    it('accepts everything when there is no HRD photo (old behaviour applies)', () => {
+        expect(isAcceptedByHrdReferences(axis(5), [])).toBe(true);
+    });
+
+    it('accepts a selfie that matches at least one HRD photo', () => {
+        const hrd = [OTHER_PERSON(1), axis(0)];
+
+        expect(isAcceptedByHrdReferences(withCosine(0.9), hrd)).toBe(true);
+    });
+
+    it('rejects a selfie that matches no HRD photo', () => {
+        expect(isAcceptedByHrdReferences(OTHER_PERSON(2), [axis(0)])).toBe(
+            false,
+        );
+    });
+
+    it('is inclusive at the threshold', () => {
+        const atThreshold = withCosine(FACE_MATCH_THRESHOLD + 1e-9);
+        const below = withCosine(FACE_MATCH_THRESHOLD - 0.01);
+
+        expect(isAcceptedByHrdReferences(atThreshold, [axis(0)])).toBe(true);
+        expect(isAcceptedByHrdReferences(below, [axis(0)])).toBe(false);
+    });
+
+    it('rejects when the HRD vectors cannot be compared', () => {
+        expect(isAcceptedByHrdReferences(axis(0), [[1, 2]])).toBe(false);
     });
 });

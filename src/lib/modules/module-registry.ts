@@ -128,6 +128,7 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
             '/api/hrd/payroll-monthly/export',
             '/api/upload/hrd-doc',
             '/api/upload/attendance-photo',
+            '/api/upload/face-reference',
         ],
         actionPrefixes: [
             'hrd/',
@@ -136,7 +137,11 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
             'admin/work-shifts',
         ],
         serviceDirs: ['hrd'],
-        uploadPrefixes: ['/api/upload/hrd-doc', '/api/upload/attendance-photo'],
+        uploadPrefixes: [
+            '/api/upload/hrd-doc',
+            '/api/upload/attendance-photo',
+            '/api/upload/face-reference',
+        ],
     },
     {
         key: 'SALES',

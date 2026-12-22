@@ -236,7 +236,9 @@ export function AttendanceSettingsPanel() {
                         <p className="text-sm text-muted-foreground">
                             Kiosk menampilkan 1-3 kandidat nama dari wajah di
                             kamera. PIN tetap wajib; wajah hanya saran. Wajah
-                            karyawan disimpan dari absen masuk di kiosk.
+                            karyawan disimpan dari absen masuk di kiosk dan dari
+                            foto yang diunggah HRD di halaman Data Wajah
+                            Karyawan.
                         </p>
                     </div>
                     <Switch

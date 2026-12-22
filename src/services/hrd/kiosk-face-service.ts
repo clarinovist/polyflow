@@ -99,13 +99,20 @@ export async function logKioskFaceSuggestion(
     });
 }
 
-/** Pangkas embedding karyawan ke FACE_MAX_EMBEDDINGS_PER_EMPLOYEE terbaru (versi model sekarang). */
+/**
+ * Pangkas referensi selfie karyawan ke FACE_MAX_EMBEDDINGS_PER_EMPLOYEE terbaru
+ * (versi model sekarang). Foto HRD tidak pernah dipangkas.
+ */
 export async function pruneOldEmbeddings(
     db: PrismaClient,
     employeeId: string,
 ): Promise<void> {
     const stale = await db.employeeFaceEmbedding.findMany({
-        where: { employeeId, modelVersion: FACE_MODEL_VERSION },
+        where: {
+            employeeId,
+            modelVersion: FACE_MODEL_VERSION,
+            source: 'ATTENDANCE',
+        },
         orderBy: { createdAt: 'desc' },
         skip: FACE_MAX_EMBEDDINGS_PER_EMPLOYEE,
         select: { id: true },

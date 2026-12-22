@@ -529,3 +529,78 @@ describe('saveFaceBackfillBatch', () => {
         expect(logged).not.toContain('0,0,0');
     });
 });
+
+describe('saveFaceBackfillBatch with HRD photos', () => {
+    const item = (name: string, embedding: number[]) => ({
+        employeeId: 'e1',
+        photoUrl: photo('e1', name),
+        embedding,
+        quality: 0.9,
+    });
+    const hrdRow = {
+        employeeId: 'e1',
+        sourcePhotoUrl: '/api/images/t/hrd-docs/face/e1/h.jpg',
+        embedding: axis(0),
+        source: 'HRD_UPLOAD',
+    };
+
+    beforeEach(() => {
+        db.attendanceRecord.findMany.mockResolvedValue(
+            ['a', 'b'].map((name) => ({
+                employeeId: 'e1',
+                clockInPhotoUrl: photo('e1', name),
+                clockOutPhotoUrl: null,
+                clockInAt: new Date('2026-12-01T01:00:00Z'),
+                clockOutAt: null,
+                createdAt: new Date('2026-12-01T00:00:00Z'),
+            })),
+        );
+    });
+
+    it('one HRD photo rejects another person even while the set is smaller than 3', async () => {
+        db.employeeFaceEmbedding.findMany.mockResolvedValue([hrdRow]);
+
+        const summary = await saveFaceBackfillBatch(prisma, 't1', [
+            item('a', axis(40)),
+        ]);
+
+        expect(summary).toMatchObject({ saved: 0, rejectedInconsistent: 1 });
+        expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
+    });
+
+    it('keeps only the selfies that match an HRD photo', async () => {
+        db.employeeFaceEmbedding.findMany.mockResolvedValue([hrdRow]);
+
+        const summary = await saveFaceBackfillBatch(prisma, 't1', [
+            item('a', withCosine(0.8)),
+            item('b', axis(40)),
+        ]);
+
+        expect(summary).toMatchObject({ saved: 1, rejectedInconsistent: 1 });
+        const { data } = db.employeeFaceEmbedding.createMany.mock.calls[0][0];
+        expect(data).toEqual([
+            expect.objectContaining({ sourcePhotoUrl: photo('e1', 'a') }),
+        ]);
+    });
+
+    it('accepts a matching selfie even when older selfies disagree with it', async () => {
+        const stale = (name: string) => ({
+            employeeId: 'e1',
+            sourcePhotoUrl: photo('e1', name),
+            embedding: axis(40),
+            source: 'ATTENDANCE',
+        });
+        db.employeeFaceEmbedding.findMany.mockResolvedValue([
+            hrdRow,
+            stale('x'),
+            stale('y'),
+            stale('z'),
+        ]);
+
+        const summary = await saveFaceBackfillBatch(prisma, 't1', [
+            item('a', axis(0)),
+        ]);
+
+        expect(summary).toMatchObject({ saved: 1, rejectedInconsistent: 0 });
+    });
+});

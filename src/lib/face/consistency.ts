@@ -5,6 +5,22 @@ import {
 import { cosineSimilarity } from './embedding';
 
 /**
+ * Foto HRD adalah acuan utama (murni, tanpa DB). Tanpa foto HRD hasilnya selalu
+ * true, sehingga aturan lama pemanggil berlaku apa adanya; bila ada, selfie
+ * hanya diterima jika cosine >= ambang dengan minimal satu foto HRD.
+ */
+export function isAcceptedByHrdReferences(
+    candidate: readonly number[],
+    hrdReferences: readonly (readonly number[])[],
+    threshold: number = FACE_MATCH_THRESHOLD,
+): boolean {
+    if (hrdReferences.length === 0) return true;
+    return hrdReferences.some(
+        (reference) => cosineSimilarity(candidate, reference) >= threshold,
+    );
+}
+
+/**
  * Saringan konsistensi referensi satu karyawan (murni, tanpa DB).
  *
  * Himpunan = referensi lama + embedding baru. Bila jumlahnya kurang dari

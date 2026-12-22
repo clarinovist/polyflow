@@ -552,3 +552,24 @@ describe('parseBackfillCursor', () => {
         expect(() => parseBackfillCursor(input)).toThrow('Penanda lanjutan tidak valid');
     });
 });
+
+describe('buildEmployeeReferences with an HRD photo', () => {
+    it('treats one HRD photo as established and does not rescan old selfies', async () => {
+        db.employeeFaceEmbedding.count.mockResolvedValue(1);
+        db.employeeFaceEmbedding.findFirst.mockResolvedValue({ id: 'hrd-1' });
+        seedRecords([scanned('e1', 'Budi', photo('e1', 'old'))]);
+        const deps = depsFor({});
+
+        await buildEmployeeReferences(deps, { ...ctx, employeeId: 'e1' });
+
+        expect(deps.calls).toEqual([]);
+        expect(db.employeeFaceEmbedding.findFirst).toHaveBeenCalledWith({
+            where: {
+                employeeId: 'e1',
+                modelVersion: FACE_MODEL_VERSION,
+                source: 'HRD_UPLOAD',
+            },
+            select: { id: true },
+        });
+    });
+});

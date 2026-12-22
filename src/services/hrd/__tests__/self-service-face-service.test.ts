@@ -132,6 +132,8 @@ describe('recordSelfServiceFaceCheck', () => {
         db.employeeFaceEmbedding.findMany.mockResolvedValueOnce([
             { embedding: unit(0) },
         ]);
+        // Foto HRD dibaca tepat sebelum insert: tidak ada.
+        db.employeeFaceEmbedding.findMany.mockResolvedValueOnce([]);
         db.employeeFaceEmbedding.findMany.mockResolvedValueOnce([{ id: 'old' }]);
         writeCachedGallery('t1', []);
 
@@ -221,5 +223,45 @@ describe('recordSelfServiceFaceCheck', () => {
         expect(readCachedGallery('t1')).toBeNull();
         expect(readCachedGallery('context-tenant')).not.toBeNull();
         invalidateCachedGallery('context-tenant');
+    });
+});
+
+describe('recordSelfServiceFaceCheck with HRD photos', () => {
+    const run = (embedding: number[]) =>
+        recordSelfServiceFaceCheck(prisma, {
+            tenantKey: 't1',
+            record: RECORD,
+            photoUrl: PHOTO,
+            face: reading(embedding),
+        });
+
+    it('keeps the MATCH status but does not save a selfie that no HRD photo agrees with', async () => {
+        // Referensi campuran cocok, foto HRD tidak.
+        db.employeeFaceEmbedding.findMany
+            .mockResolvedValueOnce([{ embedding: unit(9) }])
+            .mockResolvedValueOnce([{ embedding: unit(0) }]);
+
+        const outcome = await run(unit(9));
+
+        expect(outcome.status).toBe('MATCH');
+        expect(db.employeeFaceEmbedding.createMany).not.toHaveBeenCalled();
+        expect(db.employeeFaceEmbedding.findMany).toHaveBeenNthCalledWith(2, {
+            where: {
+                employeeId: 'emp-1',
+                modelVersion: FACE_MODEL_VERSION,
+                source: 'HRD_UPLOAD',
+            },
+            select: { embedding: true },
+        });
+    });
+
+    it('saves a selfie that matches an HRD photo', async () => {
+        db.employeeFaceEmbedding.findMany
+            .mockResolvedValueOnce([{ embedding: unit(0) }])
+            .mockResolvedValueOnce([{ embedding: unit(0) }]);
+
+        await run(withCosine(0.8));
+
+        expect(db.employeeFaceEmbedding.createMany).toHaveBeenCalledTimes(1);
     });
 });
