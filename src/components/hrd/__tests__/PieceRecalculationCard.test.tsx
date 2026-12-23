@@ -55,6 +55,8 @@ async function showPreview() {
     fillRange();
     fireEvent.click(button('Lihat dampak'));
     await screen.findByRole('table');
+    // Tabel bisa tampil sesaat sebelum status "menghitung" selesai.
+    await waitFor(() => expect(button('Terapkan').disabled).toBe(false));
 }
 
 async function confirmApply() {
