@@ -73,17 +73,32 @@ describe('calcTieredDayEarnings', () => {
     expect(calcTieredDayEarnings(0, TIERED)).toBe(0);
   });
 
-  it('pays only the lower rate below the threshold', () => {
+  it('pays every kg at the lower rate below the threshold', () => {
     expect(calcTieredDayEarnings(200, TIERED)).toBe(20000);
+    expect(calcTieredDayEarnings(299.99, TIERED)).toBe(29999);
   });
 
-  it('pays the lower rate exactly at the threshold', () => {
-    expect(calcTieredDayEarnings(300, TIERED)).toBe(30000);
+  it('pays every kg at the upper rate exactly at the threshold', () => {
+    expect(calcTieredDayEarnings(300, TIERED)).toBe(45000);
   });
 
-  it('pays the upper rate only for kg above the threshold', () => {
-    // 300 kg x 100 + 30 kg x 150
-    expect(calcTieredDayEarnings(330, TIERED)).toBe(34500);
+  it('pays every kg at the upper rate above the threshold', () => {
+    expect(calcTieredDayEarnings(300.01, TIERED)).toBe(45001.5);
+    expect(calcTieredDayEarnings(330, TIERED)).toBe(49500);
+  });
+
+  it.each([
+    [334.8, 167400],
+    [313.6, 156800],
+    [421.3, 210650],
+    [475.5, 237750],
+    [279.4, 111760],
+    [345, 172500],
+    [528, 264000],
+  ])('pays %s kg with one rate (400 below 300, else 500)', (kg, expected) => {
+    const config: PieceRateConfig = { ratePerKg: 400, tierThresholdKg: 300, upperRatePerKg: 500 };
+
+    expect(calcTieredDayEarnings(kg, config)).toBe(expected);
   });
 
   it('uses the flat rate when no tier is set', () => {
@@ -177,22 +192,22 @@ describe('planGroupEarnings', () => {
     expect(out.get('b')).toEqual({ ratePerKg: 120, earnings: calcPieceEarnings(33.3333, 120) });
   });
 
-  it('allocates the tiered day total by kg and reports a blended rate', () => {
+  it('gives every row the single rate of the day total', () => {
     const rows = [
       { id: 'a', quantityKg: 100 },
       { id: 'b', quantityKg: 300 },
     ];
-    // 300 x 100 + 100 x 150 = 45000, split 1:3 by kg
+    // 400 kg sehari -> semua x 150
     const out = planGroupEarnings({ rows, dayKg: 400, frozenEarnings: 0, config: TIERED });
-    expect(out.get('a')).toEqual({ ratePerKg: 112.5, earnings: 11250 });
-    expect(out.get('b')).toEqual({ ratePerKg: 112.5, earnings: 33750 });
+    expect(out.get('a')).toEqual({ ratePerKg: 150, earnings: 15000 });
+    expect(out.get('b')).toEqual({ ratePerKg: 150, earnings: 45000 });
   });
 
   it('subtracts frozen earnings from the tiered total but counts frozen kg toward the tier', () => {
     const rows = [{ id: 'b', quantityKg: 200 }];
-    // dayKg 400 (200 frozen + 200 open) -> 45000; frozen already carries 20000
+    // dayKg 400 (200 frozen + 200 open) -> 60000; frozen already carries 20000
     const out = planGroupEarnings({ rows, dayKg: 400, frozenEarnings: 20000, config: TIERED });
-    expect(out.get('b')).toEqual({ ratePerKg: 125, earnings: 25000 });
+    expect(out.get('b')).toEqual({ ratePerKg: 200, earnings: 40000 });
   });
 
   it('floors the remainder at 0 when frozen earnings exceed the tiered total', () => {

@@ -64,6 +64,8 @@ export interface WeeklyDayPieceInput {
     earnings: number;
     /** Kg yang dibayar. */
     quantityKg: number;
+    /** Tarif per kg baris ini. */
+    ratePerKg: number;
 }
 
 export interface WeeklyPayrollDay {
@@ -81,6 +83,8 @@ export interface WeeklyPayrollDay {
     pieceEarnings: number;
     /** Kg borongan yang dibayar hari itu; 0 bila tidak ada. */
     pieceKg: number;
+    /** Tarif tunggal hari itu; null bila tidak ada atau bukan satu tarif. */
+    pieceRate: number | null;
     /** Nama libur perusahaan; null kecuali status HOLIDAY. */
     holidayName: string | null;
     /** Upah libur dibayar (karyawan harian); 0 selain itu. */
@@ -142,16 +146,35 @@ function isLateArrival(
     );
 }
 
-/** Upah dan kg borongan yang dibayar pada satu tanggal. */
+/**
+ * Tarif hari itu, hanya bila semua baris bertarif sama dan kg x tarif tepat
+ * sama dengan upahnya, sehingga angka di slip bisa dihitung ulang oleh pembaca.
+ */
+function singlePieceRate(
+    lines: readonly WeeklyDayPieceInput[],
+    kg: number,
+    earnings: number,
+): number | null {
+    const [first] = lines;
+    if (!first) return null;
+    const rate = first.ratePerKg;
+    const isShared = lines.every((line) => line.ratePerKg === rate);
+    return isShared && round2(kg * rate) === earnings ? rate : null;
+}
+
+/** Upah, kg, dan tarif borongan yang dibayar pada satu tanggal. */
 function pieceTotals(
     lines: readonly WeeklyDayPieceInput[],
     date: string,
-): Pick<WeeklyPayrollDay, 'pieceEarnings' | 'pieceKg'> {
+): Pick<WeeklyPayrollDay, 'pieceEarnings' | 'pieceKg' | 'pieceRate'> {
     const dayLines = lines.filter((line) => line.date === date);
+    const pieceEarnings = round2(sum(dayLines.map((line) => line.earnings)));
+    // Kg tersimpan 4 desimal: jangan dibulatkan ke 2 desimal.
+    const pieceKg = sumQuantities(dayLines.map((line) => line.quantityKg));
     return {
-        pieceEarnings: round2(sum(dayLines.map((line) => line.earnings))),
-        // Kg tersimpan 4 desimal: jangan dibulatkan ke 2 desimal.
-        pieceKg: sumQuantities(dayLines.map((line) => line.quantityKg)),
+        pieceEarnings,
+        pieceKg,
+        pieceRate: singlePieceRate(dayLines, pieceKg, pieceEarnings),
     };
 }
 
@@ -182,7 +205,10 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
         .filter((hours): hours is number => hours !== null);
     const dailyWage = round2(sum(records.map((r) => r.dailyWage)));
     const overtimePay = round2(sum(records.map((r) => r.overtimePay)));
-    const { pieceEarnings, pieceKg } = pieceTotals(input.pieceLines, date);
+    const { pieceEarnings, pieceKg, pieceRate } = pieceTotals(
+        input.pieceLines,
+        date,
+    );
 
     return {
         date,
@@ -197,6 +223,7 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
         overtimePay,
         pieceEarnings,
         pieceKg,
+        pieceRate,
         holidayName: holiday?.name ?? null,
         holidayPay,
         isSundayDouble: records.some((r) => r.isSundayDouble === true),

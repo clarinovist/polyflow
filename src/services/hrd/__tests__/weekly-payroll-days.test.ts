@@ -279,9 +279,9 @@ describe('buildWeeklyDays', () => {
                 record({ workDate: utc('2026-12-14'), dailyWage: 0 }),
             ],
             pieceLines: [
-                { date: '2026-12-14', earnings: 60000, quantityKg: 400 },
-                { date: '2026-12-14', earnings: 15000.5, quantityKg: 100 },
-                { date: '2026-12-15', earnings: 20000, quantityKg: 133 },
+                { date: '2026-12-14', earnings: 60000, quantityKg: 400, ratePerKg: 150 },
+                { date: '2026-12-14', earnings: 15000.5, quantityKg: 100, ratePerKg: 150 },
+                { date: '2026-12-15', earnings: 20000, quantityKg: 133, ratePerKg: 150 },
             ],
         });
         expect(byDate(days, '2026-12-14')).toMatchObject({
@@ -300,15 +300,46 @@ describe('buildWeeklyDays', () => {
         const days = build({
             isPiece: true,
             pieceLines: [
-                { date: '2026-12-14', earnings: 30075, quantityKg: 200.5 },
-                { date: '2026-12-14', earnings: 20145, quantityKg: 134.3 },
-                { date: '2026-12-15', earnings: 150, quantityKg: 1.0025 },
-                { date: '2026-12-15', earnings: 150, quantityKg: 1.0001 },
+                { date: '2026-12-14', earnings: 30075, quantityKg: 200.5, ratePerKg: 150 },
+                { date: '2026-12-14', earnings: 20145, quantityKg: 134.3, ratePerKg: 150 },
+                { date: '2026-12-15', earnings: 150, quantityKg: 1.0025, ratePerKg: 150 },
+                { date: '2026-12-15', earnings: 150, quantityKg: 1.0001, ratePerKg: 150 },
             ],
         });
         expect(byDate(days, '2026-12-14').pieceKg).toBe(334.8);
         expect(byDate(days, '2026-12-15').pieceKg).toBe(2.0026);
         expect(byDate(days, '2026-12-16').pieceKg).toBe(0);
+    });
+
+    const pieceRateOf = (
+        pieceLines: BuildWeeklyDaysInput['pieceLines'],
+    ) => byDate(build({ isPiece: true, pieceLines }), '2026-12-14').pieceRate;
+    const paid = (quantityKg: number, ratePerKg: number, earnings: number) => ({
+        date: '2026-12-14',
+        quantityKg,
+        ratePerKg,
+        earnings,
+    });
+
+    it('reports the single rate when every paid line shares it and kg x rate matches', () => {
+        expect(
+            pieceRateOf([paid(200.5, 500, 100250), paid(134.3, 500, 67150)]),
+        ).toBe(500);
+    });
+
+    it('reports no rate when the lines use different rates', () => {
+        expect(
+            pieceRateOf([paid(100, 400, 40000), paid(100, 500, 50000)]),
+        ).toBeNull();
+    });
+
+    it('reports no rate when kg x rate does not give the day earnings', () => {
+        // Hasil hitungan lama: tarif campuran yang dibulatkan.
+        expect(pieceRateOf([paid(334.8, 410.39, 137400)])).toBeNull();
+    });
+
+    it('reports no rate on a day without paid kg', () => {
+        expect(pieceRateOf([])).toBeNull();
     });
 
     it('does not mutate its inputs', () => {

@@ -554,6 +554,7 @@ export const PayrollService = {
                     date: dateKeyFromWorkDate(line.date),
                     earnings: line.pieceEarnings ?? 0,
                     quantityKg: line.quantityKg,
+                    ratePerKg: line.ratePerKg ?? 0,
                 })),
             lateGraceMinutes: context.lateGraceMinutes,
             isPiece,

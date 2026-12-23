@@ -1,5 +1,6 @@
 import { MachineType, Prisma } from '@prisma/client';
 import { readCostPeriod } from '@/services/accounting/production-cost-period';
+import { sumQuantities } from '@/lib/utils/utils';
 import {
     planGroupEarnings,
     type PieceLineEarnings,
@@ -26,6 +27,24 @@ type RowSnapshot = {
     pieceRateSnapshot: number | null;
     pieceEarnings: number | null;
     pieceMachineType: MachineType | null;
+};
+
+/** Satu baris eksekusi yang snapshot borongannya akan berubah. */
+export type PieceRowChange = {
+    id: string;
+    before: RowSnapshot;
+    after: RowSnapshot;
+};
+
+/** Hasil perencanaan satu operator-hari. */
+export type PieceDayPlan = {
+    /** Kg seluruh baris hari itu, termasuk yang tersegel. */
+    dayKg: number;
+    /** Upah seluruh baris hari itu (termasuk yang tersegel). */
+    earningsBefore: number;
+    earningsAfter: number;
+    frozenCount: number;
+    changes: PieceRowChange[];
 };
 
 type DbTx = Prisma.TransactionClient;
@@ -101,18 +120,75 @@ export async function recomputePieceGroup(
     dateKey: string,
 ): Promise<void> {
     await lockPieceDay(tx, { operatorId, dateKey });
-    const operator = await tx.employee.findUnique({
+    const plan = await planPieceDay(tx, operatorId, dateKey);
+    if (plan) await writePieceRowChanges(tx, plan.changes);
+}
+
+/**
+ * Rencana hitung ulang satu operator-hari, hanya membaca. Dipakai bersama oleh
+ * recompute, pratinjau, dan terapkan. null bila operator bukan borongan atau
+ * tidak punya baris pada hari itu.
+ */
+export async function planPieceDay(
+    db: DbTx,
+    operatorId: string,
+    dateKey: string,
+): Promise<PieceDayPlan | null> {
+    const operator = await db.employee.findUnique({
         where: { id: operatorId },
         select: { payType: true },
     });
-    if (operator?.payType !== 'PIECE') return;
+    if (operator?.payType !== 'PIECE') return null;
 
-    const rows = await loadDayRows(tx, operatorId, dateKey);
-    if (rows.length === 0) return;
-    const frozenIds = await loadFrozenExecutionIds(tx, rows);
-    const configs = await loadRateConfigs(tx, rows);
+    const rows = await loadDayRows(db, operatorId, dateKey);
+    if (rows.length === 0) return null;
+    const frozenIds = await loadFrozenExecutionIds(db, rows);
+    const configs = await loadRateConfigs(db, rows);
     const targets = planDayRows(rows, frozenIds, configs);
-    await writeChangedRows(tx, rows, targets);
+    return summarizeDayPlan(rows, frozenIds, targets);
+}
+
+/** Jumlah rupiah tanpa selisih float (dihitung dalam sen). */
+export function sumMoney(values: readonly number[]): number {
+    const cents = values.reduce(
+        (sum, value) => sum + Math.round(value * 100),
+        0,
+    );
+    return cents / 100;
+}
+
+function toSnapshot(row: DayRow): RowSnapshot {
+    return {
+        pieceRateSnapshot: toOptionalNumber(row.pieceRateSnapshot),
+        pieceEarnings: toOptionalNumber(row.pieceEarnings),
+        pieceMachineType: row.pieceMachineType,
+    };
+}
+
+function summarizeDayPlan(
+    rows: readonly DayRow[],
+    frozenIds: ReadonlySet<string>,
+    targets: ReadonlyMap<string, RowSnapshot>,
+): PieceDayPlan {
+    const changes = rows.flatMap((row) => {
+        const after = targets.get(row.id);
+        if (!after || isSameSnapshot(row, after)) return [];
+        return [{ id: row.id, before: toSnapshot(row), after }];
+    });
+    return {
+        dayKg: sumQuantities(rows.map((row) => row.quantityKg)),
+        earningsBefore: sumMoney(
+            rows.map((row) => toSnapshot(row).pieceEarnings ?? 0),
+        ),
+        earningsAfter: sumMoney(
+            rows.map(
+                (row) =>
+                    (targets.get(row.id) ?? toSnapshot(row)).pieceEarnings ?? 0,
+            ),
+        ),
+        frozenCount: rows.filter((row) => frozenIds.has(row.id)).length,
+        changes,
+    };
 }
 
 async function loadDayRows(
@@ -250,7 +326,8 @@ function planMachineGroup(
     const open = rows.filter((row) => !frozenIds.has(row.id));
     return planGroupEarnings({
         rows: open.map((row) => ({ id: row.id, quantityKg: row.quantityKg })),
-        dayKg: rows.reduce((sum, row) => sum + row.quantityKg, 0),
+        // Jumlah eksak: selisih float di batas akan mengubah tarif seluruh hari.
+        dayKg: sumQuantities(rows.map((row) => row.quantityKg)),
         frozenEarnings: sumEarnings(sealed),
         config,
     });
@@ -309,20 +386,17 @@ function toDecimal(value: number | null): Prisma.Decimal | null {
     return value == null ? null : new Prisma.Decimal(value);
 }
 
-async function writeChangedRows(
+export async function writePieceRowChanges(
     tx: DbTx,
-    rows: readonly DayRow[],
-    targets: ReadonlyMap<string, RowSnapshot>,
+    changes: readonly PieceRowChange[],
 ): Promise<void> {
-    for (const row of rows) {
-        const target = targets.get(row.id);
-        if (!target || isSameSnapshot(row, target)) continue;
+    for (const { id, after } of changes) {
         await tx.productionExecution.update({
-            where: { id: row.id },
+            where: { id },
             data: {
-                pieceRateSnapshot: toDecimal(target.pieceRateSnapshot),
-                pieceEarnings: toDecimal(target.pieceEarnings),
-                pieceMachineType: target.pieceMachineType,
+                pieceRateSnapshot: toDecimal(after.pieceRateSnapshot),
+                pieceEarnings: toDecimal(after.pieceEarnings),
+                pieceMachineType: after.pieceMachineType,
             },
         });
     }

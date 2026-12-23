@@ -204,6 +204,9 @@ describe('PayrollService dual pay', () => {
     expect(result.totalEarnings).toBe(15000);
     expect(result.exceptions).toHaveLength(2);
     expect(result.exceptions.map((e) => e.reason).sort()).toEqual(['NO_ATTENDANCE', 'RATE_MISSING']);
+    // Tarif hari itu ikut ke baris hari untuk dicetak di slip.
+    expect(result.days.find((d) => d.date === '2026-07-14')?.pieceRate).toBe(150);
+    expect(result.days.find((d) => d.date === '2026-07-15')?.pieceRate).toBeNull();
   });
 });
 

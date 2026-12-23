@@ -20,6 +20,7 @@ function dayRow(
         overtimePay: 0,
         amount: 88000,
         quantityKg: null,
+        ratePerKg: null,
         ...overrides,
     };
 }
@@ -169,7 +170,7 @@ describe('WeeklyPayslipPrintView', () => {
         expect(within(row).getByText('Alpa').getAttribute('colspan')).toBeNull();
     });
 
-    it('prints kg and nominal columns for a piece worker, with the total kg', () => {
+    it('prints kg, rate and nominal columns for a piece worker, with the total kg', () => {
         renderSlips([
             slip({
                 payType: 'PIECE',
@@ -179,6 +180,7 @@ describe('WeeklyPayslipPrintView', () => {
                         dailyWage: 50220,
                         amount: 50220,
                         quantityKg: 334.8,
+                        ratePerKg: 500,
                     }),
                     dayRow('2026-12-15', {
                         hasWage: false,
@@ -195,13 +197,14 @@ describe('WeeklyPayslipPrintView', () => {
 
         expect(
             screen.getAllByRole('columnheader').map((th) => th.textContent),
-        ).toEqual(['Hari', 'Tanggal', 'Kg', 'Nominal']);
+        ).toEqual(['Hari', 'Tanggal', 'Kg', 'Tarif', 'Nominal']);
         const cellsOf = (text: string) =>
             Array.from(screen.getByText(text).closest('tr')!.cells);
         expect(cellsOf('Senin').map((td) => td.textContent)).toEqual([
             'Senin (telat)',
             '14/12/2026',
             '334,8',
+            '500',
             '50.220',
         ]);
         expect(cellsOf('Selasa').map((td) => td.textContent)).toEqual([
@@ -212,11 +215,11 @@ describe('WeeklyPayslipPrintView', () => {
         ]);
         expect(
             screen.getByText('Tanpa keterangan').getAttribute('colspan'),
-        ).toBeNull();
+        ).toBe('2');
         expect(
             cellsOf('PREMI HADIR').map((td) => [td.colSpan, td.textContent]),
         ).toEqual([
-            [3, 'PREMI HADIR'],
+            [4, 'PREMI HADIR'],
             [1, '50.000'],
         ]);
         expect(
@@ -224,18 +227,44 @@ describe('WeeklyPayslipPrintView', () => {
         ).toEqual([
             [2, 'Total'],
             [1, '1.234,5678'],
+            [1, ''],
             [1, '100.220'],
         ]);
     });
 
-    it('spans the empty-week line over the four piece columns', () => {
+    it('prints a dash when a paid piece day has no single rate', () => {
+        renderSlips([
+            slip({
+                payType: 'PIECE',
+                rows: [
+                    dayRow('2026-12-14', {
+                        amount: 137400,
+                        quantityKg: 334.8,
+                        ratePerKg: null,
+                    }),
+                ],
+                totalKg: 334.8,
+            }),
+        ]);
+
+        const row = screen.getByText('Senin').closest('tr')!;
+        expect(Array.from(row.cells).map((td) => td.textContent)).toEqual([
+            'Senin',
+            '14/12/2026',
+            '334,8',
+            '–',
+            '137.400',
+        ]);
+    });
+
+    it('spans the empty-week line over the five piece columns', () => {
         renderSlips([slip({ payType: 'PIECE', rows: [], totalKg: 0 })]);
 
         expect(
             screen
                 .getByText('Tidak ada catatan kehadiran')
                 .getAttribute('colspan'),
-        ).toBe('4');
+        ).toBe('5');
     });
 
     it('marks a late day and explains why the premi was not earned', () => {

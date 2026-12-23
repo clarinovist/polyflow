@@ -97,7 +97,7 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
         const tier = parseTier(draft);
         if (!tier) {
             toast.error(
-                'Batas kg dan tarif di atas batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
+                'Batas kg dan tarif mulai batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
             );
             return;
         }
@@ -139,10 +139,12 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                 <thead className="bg-muted/40">
                     <tr className="text-left">
                         <th className="p-3 font-medium">Jenis mesin</th>
-                        <th className="p-3 font-medium">Tarif per kg (Rp)</th>
+                        <th className="p-3 font-medium">
+                            Tarif di bawah batas (Rp/kg)
+                        </th>
                         <th className="p-3 font-medium">Batas kg per hari</th>
                         <th className="p-3 font-medium">
-                            Tarif di atas batas (Rp/kg)
+                            Tarif mulai batas (Rp/kg)
                         </th>
                         <th className="p-3 font-medium">Status</th>
                         <th className="p-3 font-medium w-28">
@@ -166,7 +168,7 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                                         inputMode="decimal"
                                         min={0}
                                         step="any"
-                                        aria-label={`Tarif per kg ${label}`}
+                                        aria-label={`Tarif di bawah batas ${label}`}
                                         value={draft.rate}
                                         onChange={(e) =>
                                             updateDraft(
@@ -202,7 +204,7 @@ export function PieceRateTable({ initialRows }: { initialRows: RateRow[] }) {
                                         inputMode="decimal"
                                         min={0}
                                         step="any"
-                                        aria-label={`Tarif di atas batas ${label}`}
+                                        aria-label={`Tarif mulai batas ${label}`}
                                         value={draft.upper}
                                         onChange={(e) =>
                                             updateDraft(

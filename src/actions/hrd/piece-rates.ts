@@ -28,7 +28,7 @@ function toNullableNumber(value: unknown): number | null {
     return value == null ? null : Number(value);
 }
 
-/** Batas dan tarif atas: keduanya kosong (tarif flat), atau keduanya > 0 (bertingkat). */
+/** Batas dan tarif mulai batas: keduanya kosong (tarif flat), atau keduanya > 0 (bertingkat). */
 function resolveTierFields(input: Partial<TierFields>): TierFields {
     const threshold = input.tierThresholdKg ?? null;
     const upper = input.upperRatePerKg ?? null;
@@ -39,7 +39,7 @@ function resolveTierFields(input: Partial<TierFields>): TierFields {
         return { tierThresholdKg: threshold, upperRatePerKg: upper };
     }
     throw new BusinessRuleError(
-        'Batas kg dan tarif di atas batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
+        'Batas kg dan tarif mulai batas harus diisi berdua dengan angka lebih dari 0, atau dikosongkan untuk tarif flat',
     );
 }
 

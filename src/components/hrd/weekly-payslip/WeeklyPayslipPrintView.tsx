@@ -61,7 +61,7 @@ function toPages(slips: WeeklyPayslipView[]): WeeklyPayslipView[][] {
 
 const EMPTY_AMOUNT = '–';
 const DAILY_AMOUNT_LABELS = ['Per hari', 'Lembur', 'Nominal'];
-const PIECE_AMOUNT_LABELS = ['Kg', 'Nominal'];
+const PIECE_AMOUNT_LABELS = ['Kg', 'Tarif', 'Nominal'];
 const CELL = 'border border-black/60 px-1.5 py-1';
 
 const dayFormat = new Intl.DateTimeFormat('id-ID', {
@@ -132,17 +132,24 @@ function DailyRow({ row }: { row: WeeklyPayslipRow }) {
     );
 }
 
-/** Borongan: Per hari sama dengan Nominal dan Lembur selalu 0, jadi diganti Kg. */
+/** Borongan: Per hari sama dengan Nominal dan Lembur selalu 0, jadi diganti Kg dan Tarif. */
 function PieceRow({ row }: { row: WeeklyPayslipRow }) {
     return (
         <tr>
             <DayCells row={row} />
             {row.hasWage ? (
-                <td className={CELL + ' text-right'}>
-                    {formatQuantityExact(row.quantityKg)}
-                </td>
+                <>
+                    <td className={CELL + ' text-right'}>
+                        {formatQuantityExact(row.quantityKg)}
+                    </td>
+                    <td className={CELL + ' text-right'}>
+                        {row.ratePerKg === null
+                            ? EMPTY_AMOUNT
+                            : money(row.ratePerKg)}
+                    </td>
+                </>
             ) : (
-                <td className={CELL + ' text-center italic'}>
+                <td className={CELL + ' text-center italic'} colSpan={2}>
                     {row.note ?? EMPTY_AMOUNT}
                 </td>
             )}
@@ -225,9 +232,12 @@ function TotalFooter({ slip }: { slip: WeeklyPayslipView }) {
                     Total
                 </td>
                 {isPiece && (
-                    <td className={CELL + ' text-right'}>
-                        {formatQuantityExact(slip.totalKg)}
-                    </td>
+                    <>
+                        <td className={CELL + ' text-right'}>
+                            {formatQuantityExact(slip.totalKg)}
+                        </td>
+                        <td className={CELL} />
+                    </>
                 )}
                 <td className={CELL + ' text-right'}>{money(slip.total)}</td>
             </tr>

@@ -110,24 +110,22 @@ export function isTieredPieceRate(config: PieceRateConfig): boolean {
 }
 
 /**
- * Earnings for one operator-day on one machine type. Kg up to the threshold
- * pays the lower rate (exactly at the threshold included); kg above it pays
- * the upper rate. Without a complete tier the flat rate applies.
+ * Upah satu operator-hari pada satu jenis mesin. Pada tarif bertingkat, total kg
+ * hari itu menentukan SATU tarif untuk semua kg: tarif atas mulai dari batas
+ * (tepat di batas termasuk), tarif bawah di bawah batas. Tanpa tingkat lengkap
+ * berlaku tarif flat.
  */
 export function calcTieredDayEarnings(
     totalKg: number,
     config: PieceRateConfig,
 ): number {
     if (totalKg <= 0) return 0;
-    if (!isTieredPieceRate(config)) {
-        return roundRupiah(totalKg * config.ratePerKg);
-    }
-    const threshold = config.tierThresholdKg ?? 0;
-    const lowerKg = Math.min(totalKg, threshold);
-    const upperKg = Math.max(totalKg - threshold, 0);
-    return roundRupiah(
-        lowerKg * config.ratePerKg + upperKg * (config.upperRatePerKg ?? 0),
-    );
+    const reachesThreshold =
+        isTieredPieceRate(config) && totalKg >= (config.tierThresholdKg ?? 0);
+    const rate = reachesThreshold
+        ? (config.upperRatePerKg ?? 0)
+        : config.ratePerKg;
+    return roundRupiah(totalKg * rate);
 }
 
 /**

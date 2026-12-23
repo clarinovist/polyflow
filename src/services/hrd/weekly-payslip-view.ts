@@ -3,7 +3,7 @@
  * PayrollService. Murni: tidak menghitung ulang uang, hanya memilih baris dan label.
  *
  * Susunan mengikuti slip HRD: baris per hari (Perhari, Lembur, Nominal; borongan:
- * Kg, Nominal), premi hadir, total, pembulatan, potongan, gaji yang diterima.
+ * Kg, Tarif, Nominal), premi hadir, total, pembulatan, potongan, gaji yang diterima.
  */
 
 import type { LeaveType } from '@prisma/client';
@@ -51,7 +51,7 @@ export interface WeeklyPayslipRow {
     date: string;
     /**
      * true bila hari itu punya upah (hadir atau bernominal): kolom Perhari dan
-     * Lembur (borongan: Kg) dicetak. false: keterangan dicetak di kolom itu
+     * Lembur (borongan: Kg dan Tarif) dicetak. false: keterangan dicetak di kolom itu
      * sebagai gantinya.
      */
     hasWage: boolean;
@@ -72,6 +72,8 @@ export interface WeeklyPayslipRow {
     amount: number;
     /** Kolom "Kg": kg yang dibayar; null untuk karyawan bukan borongan. */
     quantityKg: number | null;
+    /** Kolom "Tarif": null untuk bukan borongan atau hari tanpa satu tarif. */
+    ratePerKg: number | null;
 }
 
 export interface WeeklyPayslipBonusLine {
@@ -167,6 +169,7 @@ function toRow(day: WeeklyPayrollDay, isPiece: boolean): WeeklyPayslipRow {
         overtimePay: isPiece ? 0 : day.overtimePay,
         amount: day.amount,
         quantityKg: isPiece ? day.pieceKg : null,
+        ratePerKg: isPiece ? day.pieceRate : null,
     };
 }
 

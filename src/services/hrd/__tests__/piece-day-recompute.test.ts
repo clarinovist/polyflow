@@ -137,7 +137,7 @@ describe('recomputePieceGroup', () => {
     expect(byId['e-2'].pieceMachineType).toBe(expectedE2.pieceMachineType);
   });
 
-  it('splits a tiered day across rows by kg and writes the blended rate', async () => {
+  it('pays every row at the upper rate once the day total reaches the threshold', async () => {
     const rows = [
       row({ id: 'a', quantityProduced: new Prisma.Decimal(200) }),
       row({ id: 'b', quantityProduced: new Prisma.Decimal(150) }),
@@ -147,10 +147,10 @@ describe('recomputePieceGroup', () => {
     await recomputePieceGroup(tx as never, 'op-1', DAY);
 
     const byId = Object.fromEntries(updatesOf(tx).map((u) => [u.where.id, u.data]));
-    expect(Number(byId.a.pieceEarnings)).toBe(21428.57);
-    expect(Number(byId.a.pieceRateSnapshot)).toBe(107.14);
-    expect(Number(byId.b.pieceEarnings)).toBe(16071.43);
-    expect(Number(byId.b.pieceRateSnapshot)).toBe(107.14);
+    expect(Number(byId.a.pieceEarnings)).toBe(30000);
+    expect(Number(byId.a.pieceRateSnapshot)).toBe(150);
+    expect(Number(byId.b.pieceEarnings)).toBe(22500);
+    expect(Number(byId.b.pieceRateSnapshot)).toBe(150);
     expect(byId.a.pieceMachineType).toBe('EXTRUDER');
   });
 
@@ -165,8 +165,39 @@ describe('recomputePieceGroup', () => {
 
     const updates = updatesOf(tx);
     expect(updates.map((u) => u.where.id)).toEqual(['b']);
-    expect(Number(updates[0].data.pieceEarnings)).toBe(25000);
-    expect(Number(updates[0].data.pieceRateSnapshot)).toBe(125);
+    expect(Number(updates[0].data.pieceEarnings)).toBe(40000);
+    expect(Number(updates[0].data.pieceRateSnapshot)).toBe(200);
+  });
+
+  it('counts fractional kg that add up to exactly the threshold as reaching it', async () => {
+    // 158.2 + 98.1 + 43.7 = 299.99999999999994 bila dijumlah sebagai float.
+    const rows = [158.2, 98.1, 43.7].map((kg, index) =>
+      row({ id: `e-${index}`, quantityProduced: new Prisma.Decimal(kg) }),
+    );
+    const tx = fakeTx({ rows, rates: [tierRate] });
+
+    await recomputePieceGroup(tx as never, 'op-1', DAY);
+
+    expect(updatesOf(tx).map((u) => Number(u.data.pieceRateSnapshot))).toEqual([150, 150, 150]);
+    expect(updatesOf(tx).reduce((sum, u) => sum + Number(u.data.pieceEarnings), 0)).toBe(45000);
+  });
+
+  it('raises the earlier row when a later one pushes the day past the threshold', async () => {
+    const first = row({
+      id: 'a',
+      quantityProduced: new Prisma.Decimal(200),
+      pieceRateSnapshot: new Prisma.Decimal(100),
+      pieceEarnings: new Prisma.Decimal(20000),
+      pieceMachineType: 'EXTRUDER',
+    });
+    const tx = fakeTx({ rows: [first, row({ id: 'b' })], rates: [tierRate] });
+
+    await recomputePieceGroup(tx as never, 'op-1', DAY);
+
+    const byId = Object.fromEntries(updatesOf(tx).map((u) => [u.where.id, u.data]));
+    expect(Number(byId.a.pieceEarnings)).toBe(30000);
+    expect(Number(byId.a.pieceRateSnapshot)).toBe(150);
+    expect(Number(byId.b.pieceEarnings)).toBe(15000);
   });
 
   it('ignores rows whose WIB date is another day', async () => {
