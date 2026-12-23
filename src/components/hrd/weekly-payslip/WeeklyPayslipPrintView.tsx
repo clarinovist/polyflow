@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatIndonesianPrice } from '@/lib/utils/price-format';
+import { formatQuantityExact } from '@/lib/utils/utils';
 import type {
+    WeeklyPayslipBonusLine,
     WeeklyPayslipRow,
     WeeklyPayslipView,
 } from '@/services/hrd/weekly-payslip-view';
@@ -58,6 +60,8 @@ function toPages(slips: WeeklyPayslipView[]): WeeklyPayslipView[][] {
 }
 
 const EMPTY_AMOUNT = '–';
+const DAILY_AMOUNT_LABELS = ['Per hari', 'Lembur', 'Nominal'];
+const PIECE_AMOUNT_LABELS = ['Kg', 'Nominal'];
 const CELL = 'border border-black/60 px-1.5 py-1';
 
 const dayFormat = new Intl.DateTimeFormat('id-ID', {
@@ -85,10 +89,10 @@ function money(amount: number): string {
     return formatIndonesianPrice(amount);
 }
 
-function PayslipRow({ row }: { row: WeeklyPayslipRow }) {
+function DayCells({ row }: { row: WeeklyPayslipRow }) {
     const date = toDate(row.date);
     return (
-        <tr>
+        <>
             <td className={CELL}>
                 {dayFormat.format(date)}
                 {row.isLate && (
@@ -101,6 +105,14 @@ function PayslipRow({ row }: { row: WeeklyPayslipRow }) {
                 )}
             </td>
             <td className={CELL}>{dateFormat.format(date)}</td>
+        </>
+    );
+}
+
+function DailyRow({ row }: { row: WeeklyPayslipRow }) {
+    return (
+        <tr>
+            <DayCells row={row} />
             {row.hasWage ? (
                 <>
                     <td className={CELL + ' text-right'}>
@@ -117,6 +129,109 @@ function PayslipRow({ row }: { row: WeeklyPayslipRow }) {
             )}
             <td className={CELL + ' text-right'}>{money(row.amount)}</td>
         </tr>
+    );
+}
+
+/** Borongan: Per hari sama dengan Nominal dan Lembur selalu 0, jadi diganti Kg. */
+function PieceRow({ row }: { row: WeeklyPayslipRow }) {
+    return (
+        <tr>
+            <DayCells row={row} />
+            {row.hasWage ? (
+                <td className={CELL + ' text-right'}>
+                    {formatQuantityExact(row.quantityKg)}
+                </td>
+            ) : (
+                <td className={CELL + ' text-center italic'}>
+                    {row.note ?? EMPTY_AMOUNT}
+                </td>
+            )}
+            <td className={CELL + ' text-right'}>{money(row.amount)}</td>
+        </tr>
+    );
+}
+
+function PayslipTable({ slip }: { slip: WeeklyPayslipView }) {
+    const isPiece = slip.payType === 'PIECE';
+    const amountLabels = isPiece ? PIECE_AMOUNT_LABELS : DAILY_AMOUNT_LABELS;
+    // Ditambah kolom Hari dan Tanggal.
+    const columnCount = amountLabels.length + 2;
+    const Row = isPiece ? PieceRow : DailyRow;
+    return (
+        <table className="w-full border-collapse">
+            <thead>
+                <tr>
+                    <th className={CELL + ' text-left'}>Hari</th>
+                    <th className={CELL + ' text-left'}>Tanggal</th>
+                    {amountLabels.map((label) => (
+                        <th key={label} className={CELL + ' text-right'}>
+                            {label}
+                        </th>
+                    ))}
+                </tr>
+            </thead>
+            <tbody>
+                {slip.rows.length === 0 && (
+                    <tr>
+                        <td
+                            className={CELL + ' text-center'}
+                            colSpan={columnCount}
+                        >
+                            Tidak ada catatan kehadiran
+                        </td>
+                    </tr>
+                )}
+                {slip.rows.map((row) => (
+                    <Row key={row.date} row={row} />
+                ))}
+                {slip.attendanceBonus && (
+                    <BonusRow
+                        bonus={slip.attendanceBonus}
+                        labelSpan={columnCount - 1}
+                    />
+                )}
+            </tbody>
+            <TotalFooter slip={slip} />
+        </table>
+    );
+}
+
+function BonusRow({
+    bonus,
+    labelSpan,
+}: {
+    bonus: WeeklyPayslipBonusLine;
+    labelSpan: number;
+}) {
+    return (
+        <tr>
+            <td className={CELL + ' font-semibold'} colSpan={labelSpan}>
+                PREMI HADIR
+                {bonus.note && (
+                    <span className="font-normal"> ({bonus.note})</span>
+                )}
+            </td>
+            <td className={CELL + ' text-right'}>{money(bonus.amount)}</td>
+        </tr>
+    );
+}
+
+function TotalFooter({ slip }: { slip: WeeklyPayslipView }) {
+    const isPiece = slip.payType === 'PIECE';
+    return (
+        <tfoot>
+            <tr className="font-bold">
+                <td className={CELL} colSpan={isPiece ? 2 : 4}>
+                    Total
+                </td>
+                {isPiece && (
+                    <td className={CELL + ' text-right'}>
+                        {formatQuantityExact(slip.totalKg)}
+                    </td>
+                )}
+                <td className={CELL + ' text-right'}>{money(slip.total)}</td>
+            </tr>
+        </tfoot>
     );
 }
 
@@ -148,7 +263,6 @@ function PayslipCard({
     slip: WeeklyPayslipView;
     isRoundingOn: boolean;
 }) {
-    const bonus = slip.attendanceBonus;
     return (
         <article
             aria-label={'Slip gaji ' + slip.employeeName}
@@ -165,55 +279,7 @@ function PayslipCard({
                 Nama: <strong>{slip.employeeName}</strong>{' '}
                 <span className="text-black/60">({slip.employeeCode})</span>
             </p>
-            <table className="w-full border-collapse">
-                <thead>
-                    <tr>
-                        <th className={CELL + ' text-left'}>Hari</th>
-                        <th className={CELL + ' text-left'}>Tanggal</th>
-                        <th className={CELL + ' text-right'}>Per hari</th>
-                        <th className={CELL + ' text-right'}>Lembur</th>
-                        <th className={CELL + ' text-right'}>Nominal</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {slip.rows.length === 0 && (
-                        <tr>
-                            <td className={CELL + ' text-center'} colSpan={5}>
-                                Tidak ada catatan kehadiran
-                            </td>
-                        </tr>
-                    )}
-                    {slip.rows.map((row) => (
-                        <PayslipRow key={row.date} row={row} />
-                    ))}
-                    {bonus && (
-                        <tr>
-                            <td className={CELL + ' font-semibold'} colSpan={4}>
-                                PREMI HADIR
-                                {bonus.note && (
-                                    <span className="font-normal">
-                                        {' '}
-                                        ({bonus.note})
-                                    </span>
-                                )}
-                            </td>
-                            <td className={CELL + ' text-right'}>
-                                {money(bonus.amount)}
-                            </td>
-                        </tr>
-                    )}
-                </tbody>
-                <tfoot>
-                    <tr className="font-bold">
-                        <td className={CELL} colSpan={4}>
-                            Total
-                        </td>
-                        <td className={CELL + ' text-right'}>
-                            {money(slip.total)}
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
+            <PayslipTable slip={slip} />
             <div className="slip-summary mt-2 space-y-0.5">
                 <p className="font-semibold">Catatan:</p>
                 {isRoundingOn && (

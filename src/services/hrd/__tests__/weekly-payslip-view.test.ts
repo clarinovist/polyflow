@@ -21,6 +21,7 @@ function day(
         dailyWage: 88000,
         overtimePay: 0,
         pieceEarnings: 0,
+        pieceKg: 0,
         amount: 88000,
         holidayName: null,
         holidayPay: 0,
@@ -99,10 +100,10 @@ describe('buildWeeklyPayslip', () => {
             netPay: 314000,
         });
         expect(slip.rows).toEqual([
-            { date: '2026-12-14', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
-            { date: '2026-12-15', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
-            { date: '2026-12-16', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000 },
-            { date: '2026-12-17', hasWage: false, note: 'Tanpa keterangan', isLate: false, dailyWage: 0, overtimePay: 0, amount: 0 },
+            { date: '2026-12-14', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000, quantityKg: null },
+            { date: '2026-12-15', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000, quantityKg: null },
+            { date: '2026-12-16', hasWage: true, note: null, isLate: false, dailyWage: 88000, overtimePay: 0, amount: 88000, quantityKg: null },
+            { date: '2026-12-17', hasWage: false, note: 'Tanpa keterangan', isLate: false, dailyWage: 0, overtimePay: 0, amount: 0, quantityKg: null },
         ]);
     });
 
@@ -153,6 +154,7 @@ describe('buildWeeklyPayslip', () => {
                     {
                         ...idle('2026-12-20', 'NO_RECORD'),
                         pieceEarnings: 30000,
+                        pieceKg: 200,
                         amount: 30000,
                     },
                 ],
@@ -168,6 +170,7 @@ describe('buildWeeklyPayslip', () => {
                 dailyWage: 30000,
                 overtimePay: 0,
                 amount: 30000,
+                quantityKg: 200,
             },
         ]);
     });
@@ -220,6 +223,30 @@ describe('buildWeeklyPayslip', () => {
         });
     });
 
+    it('carries the paid kg per row and the weekly total for a piece worker', () => {
+        const slip = buildWeeklyPayslip(
+            payroll({
+                payType: 'PIECE',
+                totalKgPaid: 334.8,
+                days: [
+                    day('2026-12-14', { dailyWage: 0, pieceEarnings: 50220, pieceKg: 334.8025, amount: 50220 }),
+                    idle('2026-12-15', 'NO_RECORD'),
+                ],
+            }),
+        );
+
+        expect(slip.rows.map((r) => r.quantityKg)).toEqual([334.8025, 0]);
+        // Total = jumlah baris, bukan totalKgPaid yang dibulatkan 2 desimal.
+        expect(slip.totalKg).toBe(334.8025);
+    });
+
+    it('has no kg for a daily employee', () => {
+        const slip = buildWeeklyPayslip(payroll());
+
+        expect(slip.rows.every((r) => r.quantityKg === null)).toBe(true);
+        expect(slip.totalKg).toBeNull();
+    });
+
     it('shows a piece worker day paid without attendance as a wage row, not as "Tanpa keterangan"', () => {
         const slip = buildWeeklyPayslip(
             payroll({
@@ -228,6 +255,7 @@ describe('buildWeeklyPayslip', () => {
                     {
                         ...idle('2026-12-17', 'NO_RECORD'),
                         pieceEarnings: 75000,
+                        pieceKg: 500,
                         amount: 75000,
                     },
                 ],
@@ -243,6 +271,7 @@ describe('buildWeeklyPayslip', () => {
                 dailyWage: 75000,
                 overtimePay: 0,
                 amount: 75000,
+                quantityKg: 500,
             },
         ]);
     });

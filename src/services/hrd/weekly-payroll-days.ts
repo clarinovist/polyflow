@@ -8,6 +8,7 @@
  */
 
 import type { LeaveType } from '@prisma/client';
+import { sumQuantities } from '@/lib/utils/utils';
 import {
     classifyDay,
     coveringLeaveTypes,
@@ -61,6 +62,8 @@ export interface WeeklyDayPieceInput {
     date: string;
     /** Upah borongan yang dibayar. */
     earnings: number;
+    /** Kg yang dibayar. */
+    quantityKg: number;
 }
 
 export interface WeeklyPayrollDay {
@@ -76,6 +79,8 @@ export interface WeeklyPayrollDay {
     dailyWage: number;
     overtimePay: number;
     pieceEarnings: number;
+    /** Kg borongan yang dibayar hari itu; 0 bila tidak ada. */
+    pieceKg: number;
     /** Nama libur perusahaan; null kecuali status HOLIDAY. */
     holidayName: string | null;
     /** Upah libur dibayar (karyawan harian); 0 selain itu. */
@@ -137,6 +142,19 @@ function isLateArrival(
     );
 }
 
+/** Upah dan kg borongan yang dibayar pada satu tanggal. */
+function pieceTotals(
+    lines: readonly WeeklyDayPieceInput[],
+    date: string,
+): Pick<WeeklyPayrollDay, 'pieceEarnings' | 'pieceKg'> {
+    const dayLines = lines.filter((line) => line.date === date);
+    return {
+        pieceEarnings: round2(sum(dayLines.map((line) => line.earnings))),
+        // Kg tersimpan 4 desimal: jangan dibulatkan ke 2 desimal.
+        pieceKg: sumQuantities(dayLines.map((line) => line.quantityKg)),
+    };
+}
+
 function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
     const day = new Date(time);
     const date = day.toISOString().slice(0, 10);
@@ -164,13 +182,7 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
         .filter((hours): hours is number => hours !== null);
     const dailyWage = round2(sum(records.map((r) => r.dailyWage)));
     const overtimePay = round2(sum(records.map((r) => r.overtimePay)));
-    const pieceEarnings = round2(
-        sum(
-            input.pieceLines
-                .filter((line) => line.date === date)
-                .map((line) => line.earnings),
-        ),
-    );
+    const { pieceEarnings, pieceKg } = pieceTotals(input.pieceLines, date);
 
     return {
         date,
@@ -184,6 +196,7 @@ function buildDay(input: BuildWeeklyDaysInput, time: number): WeeklyPayrollDay {
         dailyWage,
         overtimePay,
         pieceEarnings,
+        pieceKg,
         holidayName: holiday?.name ?? null,
         holidayPay,
         isSundayDouble: records.some((r) => r.isSundayDouble === true),

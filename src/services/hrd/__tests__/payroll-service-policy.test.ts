@@ -974,6 +974,7 @@ describe('PayrollService by date — piece work attendance rule', () => {
         });
         expect(result.days.find((d) => d.date === '2026-07-14')).toMatchObject({
             pieceEarnings: 15000,
+            pieceKg: 100,
             amount: 15000,
         });
     });
@@ -991,6 +992,11 @@ describe('PayrollService by date — piece work attendance rule', () => {
         expect(result.exceptions[0]).toMatchObject({
             paid: false,
             reason: 'RATE_MISSING',
+        });
+        // Kg yang tidak dibayar tidak ikut tampil di baris hari.
+        expect(result.days.find((d) => d.date === '2026-07-14')).toMatchObject({
+            pieceKg: 0,
+            amount: 0,
         });
     });
 

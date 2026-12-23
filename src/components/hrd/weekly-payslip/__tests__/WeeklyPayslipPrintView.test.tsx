@@ -19,6 +19,7 @@ function dayRow(
         dailyWage: 88000,
         overtimePay: 0,
         amount: 88000,
+        quantityKg: null,
         ...overrides,
     };
 }
@@ -45,6 +46,7 @@ function slip(overrides: Partial<WeeklyPayslipView> = {}): WeeklyPayslipView {
         loanBalance: null,
         isLoanDeductionPending: false,
         netPay: 314000,
+        totalKg: null,
         ...overrides,
     };
 }
@@ -153,16 +155,87 @@ describe('WeeklyPayslipPrintView', () => {
                         note: 'Alpa',
                         dailyWage: 75000,
                         amount: 75000,
+                        quantityKg: 500,
                     }),
                 ],
             }),
         ]);
 
         const row = screen.getByText('Senin').closest('tr')!;
-        expect(row.textContent).toContain('75.000');
-        expect(within(row).getAllByText('75.000')).toHaveLength(2);
+        // Borongan: nominal hanya sekali, kolom Per hari tidak dicetak.
+        expect(within(row).getAllByText('75.000')).toHaveLength(1);
+        expect(within(row).getByText('500')).toBeTruthy();
         // Catatan kecil di bawah nama hari, bukan sel keterangan.
         expect(within(row).getByText('Alpa').getAttribute('colspan')).toBeNull();
+    });
+
+    it('prints kg and nominal columns for a piece worker, with the total kg', () => {
+        renderSlips([
+            slip({
+                payType: 'PIECE',
+                rows: [
+                    dayRow('2026-12-14', {
+                        isLate: true,
+                        dailyWage: 50220,
+                        amount: 50220,
+                        quantityKg: 334.8,
+                    }),
+                    dayRow('2026-12-15', {
+                        hasWage: false,
+                        note: 'Tanpa keterangan',
+                        dailyWage: 0,
+                        amount: 0,
+                        quantityKg: 0,
+                    }),
+                ],
+                total: 100220,
+                totalKg: 1234.5678,
+            }),
+        ]);
+
+        expect(
+            screen.getAllByRole('columnheader').map((th) => th.textContent),
+        ).toEqual(['Hari', 'Tanggal', 'Kg', 'Nominal']);
+        const cellsOf = (text: string) =>
+            Array.from(screen.getByText(text).closest('tr')!.cells);
+        expect(cellsOf('Senin').map((td) => td.textContent)).toEqual([
+            'Senin (telat)',
+            '14/12/2026',
+            '334,8',
+            '50.220',
+        ]);
+        expect(cellsOf('Selasa').map((td) => td.textContent)).toEqual([
+            'Selasa',
+            '15/12/2026',
+            'Tanpa keterangan',
+            '0',
+        ]);
+        expect(
+            screen.getByText('Tanpa keterangan').getAttribute('colspan'),
+        ).toBeNull();
+        expect(
+            cellsOf('PREMI HADIR').map((td) => [td.colSpan, td.textContent]),
+        ).toEqual([
+            [3, 'PREMI HADIR'],
+            [1, '50.000'],
+        ]);
+        expect(
+            cellsOf('Total').map((td) => [td.colSpan, td.textContent]),
+        ).toEqual([
+            [2, 'Total'],
+            [1, '1.234,5678'],
+            [1, '100.220'],
+        ]);
+    });
+
+    it('spans the empty-week line over the four piece columns', () => {
+        renderSlips([slip({ payType: 'PIECE', rows: [], totalKg: 0 })]);
+
+        expect(
+            screen
+                .getByText('Tidak ada catatan kehadiran')
+                .getAttribute('colspan'),
+        ).toBe('4');
     });
 
     it('marks a late day and explains why the premi was not earned', () => {

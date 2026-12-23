@@ -553,6 +553,7 @@ export const PayrollService = {
                 .map((line) => ({
                     date: dateKeyFromWorkDate(line.date),
                     earnings: line.pieceEarnings ?? 0,
+                    quantityKg: line.quantityKg,
                 })),
             lateGraceMinutes: context.lateGraceMinutes,
             isPiece,

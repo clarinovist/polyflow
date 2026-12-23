@@ -279,9 +279,9 @@ describe('buildWeeklyDays', () => {
                 record({ workDate: utc('2026-12-14'), dailyWage: 0 }),
             ],
             pieceLines: [
-                { date: '2026-12-14', earnings: 60000 },
-                { date: '2026-12-14', earnings: 15000.5 },
-                { date: '2026-12-15', earnings: 20000 },
+                { date: '2026-12-14', earnings: 60000, quantityKg: 400 },
+                { date: '2026-12-14', earnings: 15000.5, quantityKg: 100 },
+                { date: '2026-12-15', earnings: 20000, quantityKg: 133 },
             ],
         });
         expect(byDate(days, '2026-12-14')).toMatchObject({
@@ -294,6 +294,21 @@ describe('buildWeeklyDays', () => {
             pieceEarnings: 20000,
             amount: 20000,
         });
+    });
+
+    it('sums the paid kg of one date, keeping four decimals, and 0 without output', () => {
+        const days = build({
+            isPiece: true,
+            pieceLines: [
+                { date: '2026-12-14', earnings: 30075, quantityKg: 200.5 },
+                { date: '2026-12-14', earnings: 20145, quantityKg: 134.3 },
+                { date: '2026-12-15', earnings: 150, quantityKg: 1.0025 },
+                { date: '2026-12-15', earnings: 150, quantityKg: 1.0001 },
+            ],
+        });
+        expect(byDate(days, '2026-12-14').pieceKg).toBe(334.8);
+        expect(byDate(days, '2026-12-15').pieceKg).toBe(2.0026);
+        expect(byDate(days, '2026-12-16').pieceKg).toBe(0);
     });
 
     it('does not mutate its inputs', () => {

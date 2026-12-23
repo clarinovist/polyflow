@@ -2,11 +2,12 @@
  * Bentuk slip gaji mingguan per karyawan untuk layar cetak, disusun dari hasil
  * PayrollService. Murni: tidak menghitung ulang uang, hanya memilih baris dan label.
  *
- * Susunan mengikuti slip HRD: baris per hari (Perhari, Lembur, Nominal), premi
- * hadir, total, pembulatan, potongan, gaji yang diterima.
+ * Susunan mengikuti slip HRD: baris per hari (Perhari, Lembur, Nominal; borongan:
+ * Kg, Nominal), premi hadir, total, pembulatan, potongan, gaji yang diterima.
  */
 
 import type { LeaveType } from '@prisma/client';
+import { sumQuantities } from '@/lib/utils/utils';
 import type { WeeklyPayroll } from './payroll-service';
 import {
     DEDUCTIBLE_LEAVE_TYPES,
@@ -50,7 +51,8 @@ export interface WeeklyPayslipRow {
     date: string;
     /**
      * true bila hari itu punya upah (hadir atau bernominal): kolom Perhari dan
-     * Lembur dicetak. false: keterangan dicetak di kolom itu sebagai gantinya.
+     * Lembur (borongan: Kg) dicetak. false: keterangan dicetak di kolom itu
+     * sebagai gantinya.
      */
     hasWage: boolean;
     /**
@@ -59,12 +61,17 @@ export interface WeeklyPayslipRow {
      */
     note: string | null;
     isLate: boolean;
-    /** Kolom "Perhari": upah harian, atau upah borongan untuk karyawan borongan. */
+    /**
+     * Kolom "Perhari": upah harian, atau upah borongan untuk karyawan borongan
+     * (slip borongan tidak mencetaknya karena sama dengan Nominal).
+     */
     dailyWage: number;
     /** Kolom "Lembur". */
     overtimePay: number;
     /** Kolom "Nominal". */
     amount: number;
+    /** Kolom "Kg": kg yang dibayar; null untuk karyawan bukan borongan. */
+    quantityKg: number | null;
 }
 
 export interface WeeklyPayslipBonusLine {
@@ -82,6 +89,8 @@ export interface WeeklyPayslipView {
     weekStart: string;
     weekEnd: string;
     rows: WeeklyPayslipRow[];
+    /** Total kg yang dibayar minggu ini; null untuk karyawan bukan borongan. */
+    totalKg: number | null;
     /** null = karyawan bukan penerima premi hadir (baris tidak ditampilkan). */
     attendanceBonus: WeeklyPayslipBonusLine | null;
     /** Upah kerja + premi hadir, sebelum pembulatan. */
@@ -157,6 +166,7 @@ function toRow(day: WeeklyPayrollDay, isPiece: boolean): WeeklyPayslipRow {
             : round2(day.dailyWage + day.holidayPay),
         overtimePay: isPiece ? 0 : day.overtimePay,
         amount: day.amount,
+        quantityKg: isPiece ? day.pieceKg : null,
     };
 }
 
@@ -180,6 +190,9 @@ export function buildWeeklyPayslip(payroll: WeeklyPayroll): WeeklyPayslipView {
         weekStart: payroll.weekStart.toISOString().slice(0, 10),
         weekEnd: payroll.weekEnd.toISOString().slice(0, 10),
         rows: payroll.days.filter(isRowShown).map((day) => toRow(day, isPiece)),
+        totalKg: isPiece
+            ? sumQuantities(payroll.days.map((day) => day.pieceKg))
+            : null,
         attendanceBonus: bonusLine(payroll),
         total: round2(payroll.totalEarnings + payroll.attendanceBonus),
         roundedTotal: payroll.grossPay,
