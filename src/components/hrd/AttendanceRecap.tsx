@@ -69,7 +69,7 @@ interface Props {
     canBulkClose?: boolean;
     /** Tautan nama karyawan ke /dashboard/employees/[id]. */
     canOpenEmployeeDetail?: boolean;
-    /** Khusus HRD: tambah hari hadir yang terlewat (server tetap otoritas). */
+    /** ADMIN/HRD: tambah hari hadir yang terlewat (server tetap otoritas). */
     canAddAttendance?: boolean;
 }
 

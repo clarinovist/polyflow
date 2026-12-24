@@ -19,7 +19,7 @@ interface Props {
     query: string;
     onRetry: () => void;
     onMarked: () => void;
-    /** Hanya diberikan untuk HRD: tambah hadir karyawan di baris itu. */
+    /** Hanya diberikan untuk ADMIN/HRD: tambah hadir karyawan di baris itu. */
     onAdd?: (employee: NoRecordEmployee) => void;
 }
 

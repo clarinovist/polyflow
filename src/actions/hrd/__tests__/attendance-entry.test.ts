@@ -22,7 +22,6 @@ vi.mock('@/services/hrd/attendance-entry-service', () => ({
 
 const INPUT = { employeeId: 'emp-1' };
 const DENIED_ROLES = [
-    'ADMIN',
     'FINANCE',
     'FACTORY_MANAGER',
     'SALES',
@@ -35,6 +34,7 @@ const DENIED_ROLES = [
 ];
 const ACCEPTED_USERS = [
     { role: 'HRD' },
+    { role: 'ADMIN' },
     { role: 'ADMIN', roles: ['ADMIN', 'HRD'] },
     { role: 'FINANCE', roles: ['FINANCE', 'HRD'] },
 ];
@@ -66,7 +66,7 @@ beforeEach(() => {
     vi.mocked(listAttendanceEntryOptions).mockResolvedValue([]);
 });
 
-describe.each(calls)('$name — akses khusus HRD', ({ call }) => {
+describe.each(calls)('$name — akses ADMIN/HRD', ({ call }) => {
     it.each(DENIED_ROLES)('menolak peran %s', async (role) => {
         signIn({ role, roles: [role] });
 
