@@ -19,6 +19,8 @@ interface Props {
     query: string;
     onRetry: () => void;
     onMarked: () => void;
+    /** Hanya diberikan untuk HRD: tambah hadir karyawan di baris itu. */
+    onAdd?: (employee: NoRecordEmployee) => void;
 }
 
 function matchesQuery(employee: NoRecordEmployee, query: string): boolean {
@@ -57,9 +59,10 @@ interface RowProps {
     employee: NoRecordEmployee;
     canMark: boolean;
     onMark: (employee: NoRecordEmployee) => void;
+    onAdd?: (employee: NoRecordEmployee) => void;
 }
 
-function NoRecordRow({ employee, canMark, onMark }: RowProps) {
+function NoRecordRow({ employee, canMark, onMark, onAdd }: RowProps) {
     return (
         <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div className="min-w-0">
@@ -74,15 +77,27 @@ function NoRecordRow({ employee, canMark, onMark }: RowProps) {
                     )}
                 </p>
             </div>
-            <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!canMark}
-                onClick={() => onMark(employee)}
-            >
-                Tandai tidak hadir
-            </Button>
+            <div className="flex flex-wrap gap-2">
+                {onAdd && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        disabled={!canMark}
+                        onClick={() => onAdd(employee)}
+                    >
+                        Tambah hadir
+                    </Button>
+                )}
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!canMark}
+                    onClick={() => onMark(employee)}
+                >
+                    Tandai tidak hadir
+                </Button>
+            </div>
         </li>
     );
 }
@@ -95,6 +110,7 @@ export function AttendanceNoRecordPanel({
     query,
     onRetry,
     onMarked,
+    onAdd,
 }: Props) {
     const [target, setTarget] = useState<NoRecordEmployee | null>(null);
     const employees = useMemo(
@@ -107,7 +123,9 @@ export function AttendanceNoRecordPanel({
 
     if (state.status === 'loading') return <LoadingSkeleton />;
     if (state.status === 'error') {
-        return <AttendanceLoadError message={state.message} onRetry={onRetry} />;
+        return (
+            <AttendanceLoadError message={state.message} onRetry={onRetry} />
+        );
     }
     if (state.data.isNonWorkingDay) {
         return (
@@ -129,11 +147,14 @@ export function AttendanceNoRecordPanel({
         <div className="space-y-2">
             {isFuture && (
                 <p className="text-xs text-muted-foreground">
-                    Tanggal ini belum tiba, jadi belum bisa ditandai tidak hadir.
+                    Tanggal ini belum tiba, jadi belum bisa ditandai tidak
+                    hadir.
                 </p>
             )}
             {employees.length === 0 ? (
-                <PanelMessage>Tidak ada karyawan yang cocok dengan pencarian.</PanelMessage>
+                <PanelMessage>
+                    Tidak ada karyawan yang cocok dengan pencarian.
+                </PanelMessage>
             ) : (
                 <ul className="bg-card rounded-xl border divide-y max-h-[28rem] overflow-y-auto">
                     {employees.map((e) => (
@@ -142,6 +163,7 @@ export function AttendanceNoRecordPanel({
                             employee={e}
                             canMark={!isFuture}
                             onMark={setTarget}
+                            onAdd={onAdd}
                         />
                     ))}
                 </ul>

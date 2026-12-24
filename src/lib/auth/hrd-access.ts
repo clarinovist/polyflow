@@ -14,7 +14,7 @@
 
 import { auth } from '@/auth';
 import { requireAuth } from '@/lib/tools/auth-checks';
-import { hasAnyRole } from '@/lib/auth/roles';
+import { hasAnyRole, hasRole } from '@/lib/auth/roles';
 import { BusinessRuleError } from '@/lib/errors/errors';
 
 /** ADMIN or HRD — for create/approve/finalize/void actions (kasbon, payslip, SP, leave approval). */
@@ -24,6 +24,18 @@ export async function requireHrdApprover() {
         throw new BusinessRuleError(
             'Unauthorized: Hanya admin atau HRD yang dapat melakukan aksi ini (approve/finalize/void).',
         );
+    }
+    return session;
+}
+
+/**
+ * Hanya peran HRD (tambah kehadiran). ADMIN tanpa peran HRD ditolak, karena itu
+ * memakai hasRole, bukan hasAnyRole yang selalu meloloskan ADMIN.
+ */
+export async function requireHrdOnly() {
+    const session = await requireAuth();
+    if (!hasRole(session.user, 'HRD')) {
+        throw new BusinessRuleError('Hanya HRD yang dapat menambah kehadiran.');
     }
     return session;
 }

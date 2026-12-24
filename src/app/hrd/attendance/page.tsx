@@ -1,5 +1,5 @@
 import { auth } from '@/auth';
-import { hasAnyRole } from '@/lib/auth/roles';
+import { hasAnyRole, hasRole } from '@/lib/auth/roles';
 import {
     listAttendance,
     getAttendanceSummary,
@@ -33,6 +33,8 @@ export default async function AttendancePage({
     // Kontrol koreksi massal hanya untuk ADMIN/HRD; server tetap otoritas.
     const session = await auth();
     const canBulkClose = hasAnyRole(session?.user, ['ADMIN', 'HRD']);
+    // Tambah kehadiran khusus HRD (ADMIN tanpa peran HRD tidak melihat tombol).
+    const canAddAttendance = hasRole(session?.user, 'HRD');
 
     const [attendanceResult, summaryResult, shiftsResult, permissionsResult] =
         await Promise.all([
@@ -118,6 +120,7 @@ export default async function AttendancePage({
                 loadError={loadError}
                 canBulkClose={canBulkClose}
                 canOpenEmployeeDetail={canOpenEmployeeDetail}
+                canAddAttendance={canAddAttendance}
             />
         </div>
     );

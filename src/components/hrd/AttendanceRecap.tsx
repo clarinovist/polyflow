@@ -2,11 +2,18 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { Button } from '@/components/ui/button';
 import {
     getAttendanceMonthlySummary,
     getAttendanceWeeklySummary,
 } from '@/actions/admin/attendance';
 import { startOfWeek, endOfWeek } from '@/services/hrd/week-range';
+import type { NoRecordEmployee } from '@/services/hrd/attendance-roster-service';
+import { AddAttendanceDialog } from './attendance/AddAttendanceDialog';
+import {
+    buildAddRequest,
+    type AddAttendanceRequest,
+} from './attendance/add-attendance-form';
 import { AttendanceDailySummaryCards } from './attendance/AttendanceDailySummaryCards';
 import { AttendanceDailyTable } from './attendance/AttendanceDailyTable';
 import { AttendanceFilterBar } from './attendance/AttendanceFilterBar';
@@ -62,6 +69,8 @@ interface Props {
     canBulkClose?: boolean;
     /** Tautan nama karyawan ke /dashboard/employees/[id]. */
     canOpenEmployeeDetail?: boolean;
+    /** Khusus HRD: tambah hari hadir yang terlewat (server tetap otoritas). */
+    canAddAttendance?: boolean;
 }
 
 const MIN_YEAR = 2000;
@@ -91,6 +100,7 @@ export function AttendanceRecap({
     loadError = null,
     canBulkClose = false,
     canOpenEmployeeDetail = true,
+    canAddAttendance = false,
 }: Props) {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -119,21 +129,37 @@ export function AttendanceRecap({
         12,
     );
 
-    const monthly = useSummaryLoader<MonthlySummary>('Gagal memuat rekap bulanan');
-    const weekly = useSummaryLoader<WeeklySummary>('Gagal memuat rekap mingguan');
+    const monthly = useSummaryLoader<MonthlySummary>(
+        'Gagal memuat rekap bulanan',
+    );
+    const weekly = useSummaryLoader<WeeklySummary>(
+        'Gagal memuat rekap mingguan',
+    );
     const { data: monthlyData, loading: monthlyLoading } = monthly;
     const { data: weeklyData, loading: weeklyLoading } = weekly;
 
-    const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialStatus);
+    const [statusFilter, setStatusFilter] =
+        useState<StatusFilter>(initialStatus);
     const [query, setQuery] = useState('');
     const roster = useNoRecordRoster(currentDate, viewMode === 'daily');
-    const rosterData = roster.state.status === 'ready' ? roster.state.data : null;
+    const [addRequest, setAddRequest] = useState<AddAttendanceRequest | null>(
+        null,
+    );
+    const openAdd = (employee: NoRecordEmployee | null) =>
+        setAddRequest(buildAddRequest(currentDate, employee));
+    const reloadDaily = () => {
+        roster.reload();
+        router.refresh();
+    };
+    const rosterData =
+        roster.state.status === 'ready' ? roster.state.data : null;
     const visibleRecords = useMemo(
         () => filterAttendanceRecords(records, statusFilter, query),
         [records, statusFilter, query],
     );
     const summaryCounts = useMemo(
-        () => summarizeAttendance(records, rosterData?.employees.length ?? null),
+        () =>
+            summarizeAttendance(records, rosterData?.employees.length ?? null),
         [records, rosterData],
     );
 
@@ -182,7 +208,14 @@ export function AttendanceRecap({
         } else if (viewMode === 'weekly') {
             loadWeekly(currentDate);
         }
-    }, [viewMode, currentYear, currentMonth, currentDate, loadMonthly, loadWeekly]);
+    }, [
+        viewMode,
+        currentYear,
+        currentMonth,
+        currentDate,
+        loadMonthly,
+        loadWeekly,
+    ]);
 
     const exportHref = buildExportHref({
         viewMode,
@@ -255,6 +288,14 @@ export function AttendanceRecap({
                 />
             )}
 
+            {viewMode === 'daily' && canAddAttendance && (
+                <div className="flex justify-end">
+                    <Button size="sm" onClick={() => openAdd(null)}>
+                        Tambah Kehadiran
+                    </Button>
+                </div>
+            )}
+
             {/* Ringkasan chip + filter (daily only) */}
             {viewMode === 'daily' && loadError && (
                 <AttendanceLoadError
@@ -278,19 +319,19 @@ export function AttendanceRecap({
                     />
                 </div>
             )}
-            {viewMode === 'daily' && !loadError && statusFilter === 'norecord' && (
-                <AttendanceNoRecordPanel
-                    state={roster.state}
-                    workDate={currentDate}
-                    shifts={shifts}
-                    query={query}
-                    onRetry={roster.reload}
-                    onMarked={() => {
-                        roster.reload();
-                        router.refresh();
-                    }}
-                />
-            )}
+            {viewMode === 'daily' &&
+                !loadError &&
+                statusFilter === 'norecord' && (
+                    <AttendanceNoRecordPanel
+                        state={roster.state}
+                        workDate={currentDate}
+                        shifts={shifts}
+                        query={query}
+                        onRetry={roster.reload}
+                        onMarked={reloadDaily}
+                        onAdd={canAddAttendance ? openAdd : undefined}
+                    />
+                )}
 
             {viewMode === 'daily' && !loadError && statusFilter === 'stale' && (
                 <AttendanceStaleSessions
@@ -322,6 +363,15 @@ export function AttendanceRecap({
                 preview={photoPreview}
                 onClose={() => setPhotoPreview(null)}
             />
+
+            {canAddAttendance && (
+                <AddAttendanceDialog
+                    request={addRequest}
+                    shifts={shifts}
+                    onClose={() => setAddRequest(null)}
+                    onSaved={reloadDaily}
+                />
+            )}
 
             <CorrectAttendanceDialog
                 record={correction.correcting}

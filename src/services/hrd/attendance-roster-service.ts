@@ -51,6 +51,33 @@ function latestShiftByEmployee(
     );
 }
 
+/**
+ * Shift penugasan per karyawan pada `workDate` (efektif pada tanggal itu, shift
+ * ACTIVE, effectiveFrom terbaru) lewat SATU query untuk semua karyawan.
+ */
+export async function findAssignedShifts(
+    db: PrismaClient,
+    employeeIds: string[],
+    workDate: Date,
+): Promise<Map<string, { id: string; name: string }>> {
+    if (employeeIds.length === 0) return new Map();
+    const assignments = await db.employeeShiftAssignment.findMany({
+        where: {
+            employeeId: { in: employeeIds },
+            effectiveFrom: { lte: workDate },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gte: workDate } }],
+            workShift: { status: 'ACTIVE' },
+        },
+        select: {
+            employeeId: true,
+            effectiveFrom: true,
+            workShift: { select: { id: true, name: true } },
+        },
+        orderBy: { effectiveFrom: 'desc' },
+    });
+    return latestShiftByEmployee(assignments);
+}
+
 export const AttendanceRosterService = {
     /**
      * Karyawan ACTIVE yang belum punya record absensi pada `workDate`.
@@ -80,21 +107,11 @@ export const AttendanceRosterService = {
             return { isNonWorkingDay: false, employees: [] };
         }
 
-        const assignments = await db.employeeShiftAssignment.findMany({
-            where: {
-                employeeId: { in: employees.map((e) => e.id) },
-                effectiveFrom: { lte: workDate },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: workDate } }],
-                workShift: { status: 'ACTIVE' },
-            },
-            select: {
-                employeeId: true,
-                effectiveFrom: true,
-                workShift: { select: { id: true, name: true } },
-            },
-            orderBy: { effectiveFrom: 'desc' },
-        });
-        const shiftByEmployee = latestShiftByEmployee(assignments);
+        const shiftByEmployee = await findAssignedShifts(
+            db,
+            employees.map((e) => e.id),
+            workDate,
+        );
 
         return {
             isNonWorkingDay: false,
