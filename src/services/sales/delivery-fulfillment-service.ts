@@ -19,6 +19,7 @@ import {
     ReservationType,
     MovementType,
     DeliveryStatus,
+    type Prisma,
 } from '@prisma/client';
 import { logActivity } from '@/lib/tools/audit';
 import { InventoryCoreService } from '@/services/inventory/core-service';
@@ -94,6 +95,30 @@ const COMMITTABLE_DO_STATUSES: DeliveryStatus[] = [
 // =============================================================================
 // createDeliveryOrderFromSalesOrder
 // =============================================================================
+
+/**
+ * Nomor SJ berikutnya untuk tahun dokumen: angka terbesar + 1, dibandingkan
+ * secara numerik (urutan teks salah setelah 9999). Advisory lock ditahan sampai
+ * transaksi selesai supaya dua SJ bersamaan tidak memperoleh nomor yang sama.
+ */
+async function generateDeliveryOrderNumber(
+    tx: Prisma.TransactionClient,
+    year: number,
+): Promise<string> {
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext('delivery-order-number'))`;
+
+    const prefix = `DO-${year}-`;
+    const issued = await tx.deliveryOrder.findMany({
+        where: { orderNumber: { startsWith: prefix } },
+        select: { orderNumber: true },
+    });
+    const highest = issued.reduce((max, { orderNumber }) => {
+        const suffix = orderNumber.slice(prefix.length);
+        return /^\d+$/.test(suffix) ? Math.max(max, Number(suffix)) : max;
+    }, 0);
+
+    return `${prefix}${String(highest + 1).padStart(4, '0')}`;
+}
 
 /**
  * Create a Delivery Order from a Sales Order.
@@ -235,21 +260,10 @@ export async function createDeliveryOrderFromSalesOrder(
         }
 
         // 5. Generate DO number
-        const lastDo = await tx.deliveryOrder.findFirst({
-            orderBy: { createdAt: 'desc' },
-        });
-
         const year = Number(
             toBusinessDateString(effectiveDeliveryDate).slice(0, 4),
         );
-        let nextDoNumber = 1;
-        if (lastDo?.orderNumber?.startsWith(`DO-${year}-`)) {
-            const parts = lastDo.orderNumber.split('-');
-            if (parts.length === 3) {
-                nextDoNumber = parseInt(parts[2]) + 1;
-            }
-        }
-        const doNumber = `DO-${year}-${nextDoNumber.toString().padStart(4, '0')}`;
+        const doNumber = await generateDeliveryOrderNumber(tx, year);
 
         // 6. Create DO with residual physical quantities only
         const deliveryOrder = await tx.deliveryOrder.create({
