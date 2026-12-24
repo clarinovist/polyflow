@@ -54,6 +54,7 @@ export class BudgetService {
                 b.accountId,
                 startDate,
                 endDate,
+                { excludeClosing: true },
             );
 
             // For Balance Sheet accounts, get total balance as of end date

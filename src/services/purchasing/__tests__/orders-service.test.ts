@@ -28,6 +28,7 @@ vi.mock('@/lib/core/prisma', () => ({
         },
         purchaseOrderItem: {
             deleteMany: vi.fn(),
+            update: vi.fn(),
         },
         performanceMetric: {
             create: vi.fn().mockResolvedValue({}),
@@ -251,7 +252,135 @@ describe('OrdersService (Purchasing)', () => {
 
             const result = await updateOrder(input as any);
             expect(result).toEqual(updatedMockOrder);
-            expect(prisma.purchaseOrderItem.deleteMany).toHaveBeenCalled();
+            expect(prisma.purchaseOrderItem.update).toHaveBeenCalledWith(
+                expect.objectContaining({ where: { id: 'poi-1' } }),
+            );
+            expect(prisma.purchaseOrderItem.deleteMany).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('updateOrder mempertahankan id item', () => {
+        const line = (over: Record<string, unknown>) => ({
+            productVariantId: 'pv-1',
+            quantity: 10,
+            unitPrice: 100,
+            discountPercent: 0,
+            taxPercent: 0,
+            ...over,
+        });
+        const existing = (id: string, over: Record<string, unknown> = {}) => ({
+            id,
+            productVariantId: 'pv-1',
+            quantity: 10,
+            unitPrice: 100,
+            receivedQty: 0,
+            ...over,
+        });
+        const arrange = (
+            items: unknown[],
+            invoices: unknown[] = [],
+            status = 'PARTIAL_RECEIVED',
+        ) =>
+            vi.mocked(prisma.purchaseOrder.findUnique).mockResolvedValue({
+                id: 'po-1',
+                status,
+                items,
+                invoices,
+            } as never);
+        const run = (items: unknown[]) =>
+            updateOrder({
+                id: 'po-1',
+                supplierId: 'sup-1',
+                orderDate: new Date(),
+                shippingCost: 0,
+                items,
+            } as never);
+        const updatedIds = () =>
+            vi
+                .mocked(prisma.purchaseOrderItem.update)
+                .mock.calls.map(([args]) => args.where.id);
+        const createdItems = () =>
+            (
+                vi.mocked(prisma.purchaseOrder.update).mock.calls[0][0].data as {
+                    items: { create: unknown[] };
+                }
+            ).items.create;
+
+        it('meng-update item yang sudah diterima di tempat tanpa menyentuh receivedQty', async () => {
+            arrange([existing('a', { receivedQty: 4 })]);
+
+            await run([line({ id: 'a', quantity: 12 })]);
+
+            expect(updatedIds()).toEqual(['a']);
+            const data = vi.mocked(prisma.purchaseOrderItem.update).mock.calls[0][0].data;
+            expect(data).toMatchObject({ quantity: 12 });
+            expect(data).not.toHaveProperty('receivedQty');
+            expect(createdItems()).toEqual([]);
+            expect(prisma.purchaseOrderItem.deleteMany).not.toHaveBeenCalled();
+        });
+
+        it('membuat item baru dan menghapus item lama yang belum diterima', async () => {
+            arrange([existing('a', { receivedQty: 4 }), existing('b', { productVariantId: 'pv-2' })]);
+
+            await run([line({ id: 'a' }), line({ productVariantId: 'pv-3' })]);
+
+            expect(prisma.purchaseOrderItem.deleteMany).toHaveBeenCalledWith({
+                where: { id: { in: ['b'] } },
+            });
+            expect(createdItems()).toEqual([
+                expect.objectContaining({ productVariantId: 'pv-3', receivedQty: 0 }),
+            ]);
+        });
+
+        it('mencocokkan baris tanpa id ke item lama per indeks untuk SKU berulang', async () => {
+            arrange([
+                existing('a', { receivedQty: 4 }),
+                existing('b', { unitPrice: 200 }),
+            ]);
+
+            await run([line({}), line({ unitPrice: 200 })]);
+
+            expect(updatedIds()).toEqual(['a', 'b']);
+            expect(createdItems()).toEqual([]);
+        });
+
+        it('mendahulukan id sebelum mencocokkan baris tanpa id', async () => {
+            arrange([existing('a'), existing('b', { receivedQty: 4 })]);
+
+            await run([line({}), line({ id: 'a' })]);
+
+            expect(updatedIds()).toEqual(['b', 'a']);
+        });
+
+        it('tetap menegakkan qty minimum pada item yang dicocokkan tanpa id', async () => {
+            arrange([existing('a', { receivedQty: 6 })]);
+
+            await expect(run([line({ quantity: 5 })])).rejects.toThrow(/already received/);
+            expect(prisma.purchaseOrderItem.update).not.toHaveBeenCalled();
+        });
+
+        it('tetap mengunci harga pada item tanpa id bila sudah ada invoice', async () => {
+            arrange([existing('a')], [{ id: 'inv-1' }]);
+
+            await expect(run([line({ unitPrice: 120 })])).rejects.toThrow(/invoices already exist/);
+        });
+
+        it('menolak bila item yang sudah diterima dihapus', async () => {
+            arrange([existing('a', { receivedQty: 4 }), existing('b', { productVariantId: 'pv-2' })]);
+
+            await expect(run([line({ id: 'b', productVariantId: 'pv-2' })])).rejects.toMatchObject({
+                code: 'PURCHASE_ITEM_RECEIVED',
+            });
+            expect(prisma.purchaseOrder.update).not.toHaveBeenCalled();
+        });
+
+        it('menolak bila produk item yang sudah diterima diganti', async () => {
+            arrange([existing('a', { receivedQty: 4 })]);
+
+            await expect(run([line({ id: 'a', productVariantId: 'pv-9' })])).rejects.toMatchObject({
+                code: 'PURCHASE_ITEM_RECEIVED',
+            });
+            expect(prisma.purchaseOrderItem.update).not.toHaveBeenCalled();
         });
     });
 

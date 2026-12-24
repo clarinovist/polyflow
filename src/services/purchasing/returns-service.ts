@@ -7,7 +7,7 @@ import { PurchaseReturnStatus, MovementType, Prisma } from '@prisma/client';
 import { format } from 'date-fns';
 import { logActivity } from '@/lib/tools/audit';
 import { AutoJournalService } from '../finance/auto-journal-service';
-import { toStockQuantity } from '@/services/inventory/stock-quantity';
+import { InventoryCoreService } from '@/services/inventory/core-service';
 import { logger } from '@/lib/config/logger';
 import {
     BusinessRuleError,
@@ -15,6 +15,102 @@ import {
     NotFoundError,
     ValidationError,
 } from '@/lib/errors/errors';
+
+/** Jumlah retur per varian, urut id supaya urutan kunci stok deterministik. */
+function sumReturnedByVariant(
+    items: Array<{
+        productVariantId: string;
+        returnedQty: Prisma.Decimal.Value;
+    }>,
+): Array<[string, Prisma.Decimal]> {
+    const totals = items.reduce(
+        (map, item) =>
+            map.set(
+                item.productVariantId,
+                new Prisma.Decimal(item.returnedQty).plus(
+                    map.get(item.productVariantId) ?? 0,
+                ),
+            ),
+        new Map<string, Prisma.Decimal>(),
+    );
+
+    return [...totals].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Retur ini + retur PO lain yang sudah dikirim tidak boleh melebihi penerimaan. */
+async function assertWithinReceived(
+    tx: Prisma.TransactionClient,
+    returnId: string,
+    purchaseOrderId: string,
+    quantities: Array<[string, Prisma.Decimal]>,
+): Promise<void> {
+    // Kunci PO: dua retur dari PO yang sama tidak boleh lolos bersamaan.
+    await tx.$queryRaw`SELECT id FROM "PurchaseOrder" WHERE id = ${purchaseOrderId} FOR UPDATE`;
+    const productVariantId = { in: quantities.map(([variantId]) => variantId) };
+    const received = await tx.purchaseOrderItem.findMany({
+        where: { purchaseOrderId, productVariantId },
+        select: { productVariantId: true, receivedQty: true },
+    });
+    const shipped = await tx.purchaseReturnItem.findMany({
+        where: {
+            productVariantId,
+            purchaseReturn: {
+                id: { not: returnId },
+                purchaseOrderId,
+                status: {
+                    in: [
+                        PurchaseReturnStatus.SHIPPED,
+                        PurchaseReturnStatus.COMPLETED,
+                    ],
+                },
+            },
+        },
+        select: { productVariantId: true, returnedQty: true },
+    });
+    const receivedByVariant = new Map(
+        sumReturnedByVariant(
+            received.map((row) => ({
+                productVariantId: row.productVariantId,
+                returnedQty: row.receivedQty,
+            })),
+        ),
+    );
+    const shippedByVariant = new Map(sumReturnedByVariant(shipped));
+
+    for (const [variantId, quantity] of quantities) {
+        const receivedQty =
+            receivedByVariant.get(variantId) ?? new Prisma.Decimal(0);
+        const returnedQty = quantity.plus(shippedByVariant.get(variantId) ?? 0);
+        if (returnedQty.gt(receivedQty)) {
+            throw new BusinessRuleError(
+                `Jumlah retur (${returnedQty.toString()}) melebihi jumlah yang diterima (${receivedQty.toString()}).`,
+                { returnId, purchaseOrderId, productVariantId: variantId },
+                'RETURN_EXCEEDS_RECEIVED',
+            );
+        }
+    }
+}
+
+async function deductReturnStock(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    quantities: Array<[string, Prisma.Decimal]>,
+): Promise<void> {
+    for (const [variantId, quantity] of quantities) {
+        await InventoryCoreService.validateAndLockStock(
+            tx,
+            locationId,
+            variantId,
+            quantity.toNumber(),
+        );
+        await InventoryCoreService.deductStock(
+            tx,
+            locationId,
+            variantId,
+            quantity.toNumber(),
+        );
+    }
+}
 
 export class PurchaseReturnService {
     private static isReturnNumberConflict(error: unknown): boolean {
@@ -235,80 +331,70 @@ export class PurchaseReturnService {
     }
 
     static async shipReturn(id: string, userId: string) {
-        const purchaseReturn = await prisma.purchaseReturn.findUnique({
-            where: { id },
-            include: { items: true, purchaseOrder: true },
-        });
-
-        if (!purchaseReturn) throw new NotFoundError('Purchase Return', id);
-        if (purchaseReturn.status !== 'CONFIRMED')
-            throw new BusinessRuleError(
-                'Only CONFIRMED returns can be shipped',
-                { status: purchaseReturn.status, returnId: id },
-                'INVALID_RETURN_STATUS',
-            );
-
-        // Process shipping in transaction
-        await prisma.$transaction(async (tx) => {
-            // 1. Update Return Status
-            await tx.purchaseReturn.update({
-                where: { id },
-                data: { status: PurchaseReturnStatus.SHIPPED },
-            });
-
-            // 2. Process Inventory & Movements
-            const movementData = purchaseReturn.items.map((item) => ({
-                productVariantId: item.productVariantId,
-                fromLocationId: purchaseReturn.sourceLocationId,
-                toLocationId: null as string | null,
-                quantity: item.returnedQty,
-                type: MovementType.RETURN_OUT,
-                reference: purchaseReturn.returnNumber,
-                createdById: userId,
-            }));
-
-            for (const item of purchaseReturn.items) {
-                // Deduct from inventory (source location)
-                await tx.inventory.upsert({
-                    where: {
-                        locationId_productVariantId: {
-                            locationId: purchaseReturn.sourceLocationId,
-                            productVariantId: item.productVariantId,
-                        },
-                    },
-                    update: {
-                        quantity: { decrement: toStockQuantity(item.returnedQty) },
-                    },
-                    create: {
-                        locationId: purchaseReturn.sourceLocationId,
-                        productVariantId: item.productVariantId,
-                        quantity: 0, // This would be negative, which might violate constraint, but effectively handled by upsert constraints. Ensure we have sufficient qty before allowing ship in real scenario.
-                    },
+        // Stok, status, mutasi, dan jurnal harus berhasil atau batal bersama.
+        await prisma.$transaction(
+            async (tx) => {
+                await tx.$queryRaw`SELECT id FROM "PurchaseReturn" WHERE id = ${id} FOR UPDATE`;
+                const purchaseReturn = await tx.purchaseReturn.findUnique({
+                    where: { id },
+                    include: { items: true },
                 });
-            }
 
-            // Record all stock movements in a single batch
-            await tx.stockMovement.createMany({ data: movementData });
+                if (!purchaseReturn)
+                    throw new NotFoundError('Purchase Return', id);
+                if (purchaseReturn.status !== 'CONFIRMED')
+                    throw new BusinessRuleError(
+                        'Only CONFIRMED returns can be shipped',
+                        { status: purchaseReturn.status, returnId: id },
+                        'INVALID_RETURN_STATUS',
+                    );
 
-            await logActivity({
-                userId,
-                action: 'SHIP_PURCHASE_RETURN',
-                entityType: 'PurchaseReturn',
-                entityId: id,
-                details: `Shipped items for Purchase Return ${purchaseReturn.returnNumber}`,
-                tx,
-            });
-        });
+                const quantities = sumReturnedByVariant(purchaseReturn.items);
+                if (purchaseReturn.purchaseOrderId) {
+                    await assertWithinReceived(
+                        tx,
+                        id,
+                        purchaseReturn.purchaseOrderId,
+                        quantities,
+                    );
+                }
+                await deductReturnStock(
+                    tx,
+                    purchaseReturn.sourceLocationId,
+                    quantities,
+                );
 
-        // 3. Trigger Auto-Journal for Debit Note
-        try {
-            await AutoJournalService.handlePurchaseReturnShipped(id);
-        } catch (error) {
-            logger.error(
-                'Failed to generate auto-journal for Purchase Return',
-                { error, returnId: id, module: 'PurchaseReturnService' },
-            );
-        }
+                await tx.purchaseReturn.update({
+                    where: { id },
+                    data: { status: PurchaseReturnStatus.SHIPPED },
+                });
+
+                await tx.stockMovement.createMany({
+                    data: purchaseReturn.items.map((item) => ({
+                        productVariantId: item.productVariantId,
+                        fromLocationId: purchaseReturn.sourceLocationId,
+                        toLocationId: null as string | null,
+                        quantity: item.returnedQty,
+                        type: MovementType.RETURN_OUT,
+                        reference: purchaseReturn.returnNumber,
+                        createdById: userId,
+                    })),
+                });
+
+                await logActivity({
+                    userId,
+                    action: 'SHIP_PURCHASE_RETURN',
+                    entityType: 'PurchaseReturn',
+                    entityId: id,
+                    details: `Shipped items for Purchase Return ${purchaseReturn.returnNumber}`,
+                    tx,
+                });
+
+                // Debit note
+                await AutoJournalService.handlePurchaseReturnShipped(id, tx);
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+        );
 
         return this.getReturnById(id);
     }

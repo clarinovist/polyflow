@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/core/prisma';
 import { ProductionStatus } from '@prisma/client';
+import { getWibMonthBounds } from '@/lib/utils/timezone';
+import { nonClosingJournalFilter } from '@/services/accounting/closing-reference-filter';
 
 interface FOHAllocationRow {
     orderId: string;
@@ -24,8 +26,7 @@ export class FOHAllocationService {
         month: number,
         overheadAccountId: string,
     ): Promise<FOHAllocationResult> {
-        const firstDay = new Date(year, month - 1, 1);
-        const nextMonthDay = new Date(year, month, 1);
+        const { start, end } = getWibMonthBounds(year, month);
 
         // 1. Calculate Total Overhead Cost for the month
         const overheadLines = await prisma.journalLine.findMany({
@@ -33,10 +34,8 @@ export class FOHAllocationService {
                 accountId: overheadAccountId,
                 journalEntry: {
                     status: 'POSTED',
-                    entryDate: {
-                        gte: firstDay,
-                        lt: nextMonthDay,
-                    },
+                    entryDate: { gte: start, lte: end },
+                    ...nonClosingJournalFilter(),
                 },
             },
         });
@@ -52,10 +51,7 @@ export class FOHAllocationService {
         const productionOrders = await prisma.productionOrder.findMany({
             where: {
                 status: ProductionStatus.COMPLETED,
-                actualEndDate: {
-                    gte: firstDay,
-                    lt: nextMonthDay,
-                },
+                actualEndDate: { gte: start, lte: end },
             },
         });
 

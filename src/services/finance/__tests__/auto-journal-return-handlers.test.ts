@@ -92,5 +92,29 @@ describe("auto-journal-return-handlers", () => {
       expect(call.status).toBe("POSTED");
       expect((call.lines as unknown[]).length).toBe(2);
     });
+
+    it("membaca data dan menjurnal lewat tx pemanggil", async () => {
+      const tx = {
+        purchaseReturn: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: "ret-4",
+            returnNumber: "PR-004",
+            returnDate: new Date("2026-01-15"),
+            totalAmount: dec(10),
+          }),
+        },
+      };
+      vi.mocked(getAccountByRole).mockImplementation(
+        async (role: string) => mockAccount(`acc-${role}`) as never,
+      );
+
+      await handlePurchaseReturnShipped("ret-4", tx as never);
+
+      expect(prisma.purchaseReturn.findUnique).not.toHaveBeenCalled();
+      expect(AccountingService.createJournalEntry).toHaveBeenCalledWith(
+        expect.objectContaining({ referenceId: "ret-4" }),
+        tx,
+      );
+    });
   });
 });

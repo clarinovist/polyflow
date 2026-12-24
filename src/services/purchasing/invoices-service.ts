@@ -657,6 +657,88 @@ function isProtectedPurchaseBill(bill: {
     );
 }
 
+type ActiveBill = Prisma.PurchaseInvoiceGetPayload<object>;
+
+type PurchaseBillPlan =
+    | { kind: 'keep'; bill: ActiveBill }
+    | {
+          kind: 'sync';
+          bill: ActiveBill;
+          targetTotal: Prisma.Decimal;
+          original?: ActiveBill;
+      }
+    | { kind: 'create'; amount: Prisma.Decimal; original?: ActiveBill };
+
+function supplementaryNotesPrefix(original: ActiveBill): string {
+    return `Suplementer: tambahan GR setelah ${original.invoiceNumber}`;
+}
+
+/**
+ * Bill tertua = original, sisanya harus suplementer yang dikenali. Bill terbuka
+ * (belum dibayar) pada PO multi-bill maksimal satu dan bukan original.
+ */
+function planPurchaseBill(
+    purchaseOrderId: string,
+    bills: ActiveBill[],
+    calculatedTotal: Prisma.Decimal,
+): PurchaseBillPlan {
+    const [original, ...supplements] = bills;
+    if (!original) return { kind: 'create', amount: calculatedTotal };
+    if (supplements.length === 0 && !isProtectedPurchaseBill(original)) {
+        return { kind: 'sync', bill: original, targetTotal: calculatedTotal };
+    }
+
+    const openBills = bills.filter((bill) => !isProtectedPurchaseBill(bill));
+    const isRecognized =
+        supplements.every((bill) =>
+            bill.notes?.startsWith(supplementaryNotesPrefix(original)),
+        ) &&
+        openBills.length <= 1 &&
+        !openBills.includes(original);
+    if (!isRecognized) {
+        throw new BusinessRuleError(
+            'Ditemukan lebih dari satu bill aktif untuk PO ini. Rekonsiliasi bill terlebih dahulu.',
+            { purchaseOrderId, invoiceIds: bills.map((bill) => bill.id) },
+            'PURCHASE_BILL_AMBIGUOUS',
+        );
+    }
+
+    const [open] = openBills;
+    const remaining = bills
+        .filter((bill) => bill !== open)
+        .reduce((rest, bill) => rest.minus(bill.totalAmount), calculatedTotal);
+    if (remaining.lt(0)) {
+        throw new BusinessRuleError(
+            'Bill sudah dibayar sebagian/seluruhnya. Koreksi penerimaan memerlukan penyesuaian finance.',
+            { invoiceId: original.id },
+            'PURCHASE_BILL_PROTECTED',
+        );
+    }
+    if (open) {
+        return { kind: 'sync', bill: open, targetTotal: remaining, original };
+    }
+    return remaining.isZero()
+        ? { kind: 'keep', bill: original }
+        : { kind: 'create', amount: remaining, original };
+}
+
+async function refreshSupplementaryNotes(
+    tx: Prisma.TransactionClient,
+    bill: ActiveBill,
+    total: Prisma.Decimal,
+): Promise<void> {
+    if (total.equals(bill.totalAmount) || !bill.notes) return;
+    await tx.purchaseInvoice.update({
+        where: { id: bill.id },
+        data: {
+            notes: bill.notes.replace(
+                /\(sisa [^)]*\)/,
+                `(sisa ${total.toNumber()})`,
+            ),
+        },
+    });
+}
+
 export async function createDraftBillFromPo(
     purchaseOrderId: string,
     userId: string,
@@ -688,73 +770,31 @@ export async function createDraftBillFromPo(
         const calculatedTotal = await calculatePoInvoiceTotalFromReceipts(
             purchaseOrderId, { tx, fallbackToPoTotal: existingBills.length === 0 },
         );
-        if (existingBills.length > 1) {
-            const protectedBills = existingBills.filter(isProtectedPurchaseBill);
-            const original = protectedBills.length === 1 ? protectedBills[0] : undefined;
-            const supplementary = original
-                ? existingBills.find((bill) => bill.id !== original.id)
-                : undefined;
-            const isRecognizedSupplementary = Boolean(
-                existingBills.length === 2 &&
-                    original &&
-                    supplementary &&
-                    supplementary.status === PurchaseInvoiceStatus.DRAFT &&
-                    new Prisma.Decimal(supplementary.paidAmount).isZero() &&
-                    supplementary.notes?.startsWith(
-                        `Suplementer: tambahan GR setelah ${original.invoiceNumber}`,
-                    ) &&
-                    new Prisma.Decimal(original.totalAmount)
-                        .plus(supplementary.totalAmount)
-                        .equals(calculatedTotal),
-            );
-
-            if (!isRecognizedSupplementary || !original || !supplementary) {
-                throw new BusinessRuleError(
-                    'Ditemukan lebih dari satu bill aktif untuk PO ini. Rekonsiliasi bill terlebih dahulu.',
-                    {
-                        purchaseOrderId,
-                        invoiceIds: existingBills.map((invoice) => invoice.id),
-                    },
-                    'PURCHASE_BILL_AMBIGUOUS',
-                );
-            }
-
-            const accounts = await resolvePurchaseBillJournalAccounts();
-            await syncPurchaseBillAndJournal(tx, {
-                invoiceId: supplementary.id,
-                targetTotal: new Prisma.Decimal(supplementary.totalAmount),
-                poTotal: new Prisma.Decimal(po.totalAmount),
-                poTax: new Prisma.Decimal(po.taxAmount ?? 0),
-                userId,
-                accounts,
-            });
-            return original;
-        }
-        const existing = existingBills[0];
-        const isProtected = existing
-            ? isProtectedPurchaseBill(existing)
-            : false;
-        const billTotal = isProtected
-            ? new Prisma.Decimal(calculatedTotal).minus(existing.totalAmount).toNumber()
-            : calculatedTotal;
-        if (isProtected && billTotal === 0) return existing;
-        if (isProtected && billTotal < 0) {
-            throw new BusinessRuleError('Bill sudah dibayar sebagian/seluruhnya. Koreksi penerimaan memerlukan penyesuaian finance.', { invoiceId: existing.id }, 'PURCHASE_BILL_PROTECTED');
-        }
+        const plan = planPurchaseBill(
+            purchaseOrderId,
+            existingBills,
+            new Prisma.Decimal(calculatedTotal),
+        );
+        if (plan.kind === 'keep') return plan.bill;
         const accounts = await resolvePurchaseBillJournalAccounts();
 
-        if (existing && !isProtected) {
+        if (plan.kind === 'sync') {
             const synced = await syncPurchaseBillAndJournal(tx, {
-                invoiceId: existing.id,
-                targetTotal: new Prisma.Decimal(calculatedTotal),
+                invoiceId: plan.bill.id,
+                targetTotal: plan.targetTotal,
                 poTotal: new Prisma.Decimal(po.totalAmount),
                 poTax: new Prisma.Decimal(po.taxAmount ?? 0),
                 userId,
                 accounts,
             });
-            return synced.invoice;
+            if (!plan.original) return synced.invoice;
+            // Suplementer: teks sisa di notes mengikuti total baru.
+            await refreshSupplementaryNotes(tx, plan.bill, plan.targetTotal);
+            return plan.original;
         }
 
+        const { original } = plan;
+        const billTotal = plan.amount.toNumber();
         const rawTerm = po.supplier?.paymentTermDays;
         const termOfPaymentDays =
             rawTerm != null && rawTerm >= 0 && rawTerm <= 365 ? rawTerm : 30;
@@ -764,7 +804,7 @@ export async function createDraftBillFromPo(
         const isWalkIn =
             po.status === 'RECEIVED' || po.status === 'PARTIAL_RECEIVED' || po.status === 'CLOSED';
         const status =
-            isProtected || isWalkIn && po.entrySource === 'WALK_IN_RECEIPT'
+            original || (isWalkIn && po.entrySource === 'WALK_IN_RECEIPT')
                 ? PurchaseInvoiceStatus.DRAFT
                 : isWalkIn
                   ? PurchaseInvoiceStatus.UNPAID
@@ -779,8 +819,8 @@ export async function createDraftBillFromPo(
                 termOfPaymentDays,
                 totalAmount: billTotal,
                 status,
-                notes: isProtected
-                    ? `Suplementer: tambahan GR setelah ${existing.invoiceNumber} (sisa ${billTotal}) — PO ${po.orderNumber}`
+                notes: original
+                    ? `${supplementaryNotesPrefix(original)} (sisa ${billTotal}) — PO ${po.orderNumber}`
                     : `System generated bill for PO ${po.orderNumber} (based on GR received quantities)`,
             },
         });

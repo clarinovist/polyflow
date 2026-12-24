@@ -6,6 +6,7 @@ const { mockGetStore, mockGetMainPrisma, mockResolveAccount } = vi.hoisted(() =>
   mockResolveAccount: vi.fn(),
 }));
 
+import { nonClosingJournalFilter } from "../closing-reference-filter";
 vi.mock("@/lib/core/prisma", () => ({
   prisma: {
     account: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
@@ -1149,6 +1150,24 @@ describe("reports-service", () => {
 
       const balance = await getAccountBalance("a1");
       expect(balance).toBe(0);
+    });
+
+    it("mengecualikan jurnal penutup hanya bila excludeClosing diminta", async () => {
+      vi.mocked(prisma.journalLine.findMany).mockResolvedValue([]);
+      vi.mocked(prisma.account.findUnique).mockResolvedValue({
+        id: "a1",
+        code: "11120",
+        type: "ASSET",
+      } as never);
+
+      await getAccountBalance("a1");
+      await getAccountBalance("a1", undefined, undefined, { excludeClosing: true });
+
+      const [plain, filtered] = vi
+        .mocked(prisma.journalLine.findMany)
+        .mock.calls.map(([args]) => args?.where?.journalEntry);
+      expect(plain).toEqual({ status: "POSTED" });
+      expect(filtered).toEqual({ status: "POSTED", ...nonClosingJournalFilter() });
     });
 
     it("filters by date range when both dates provided", async () => {

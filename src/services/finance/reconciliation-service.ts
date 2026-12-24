@@ -1,10 +1,12 @@
 import { prisma } from '@/lib/core/prisma';
-import { NotFoundError } from '@/lib/errors/errors';
+import { BusinessRuleError, NotFoundError } from '@/lib/errors/errors';
+import { wibRangeBounds } from '@/lib/utils/timezone';
 import {
     AdjustmentSide,
     AdjustmentType,
     JournalStatus,
     MatchStatus,
+    Prisma,
     ReconciliationStatus,
 } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -32,6 +34,48 @@ export interface MatchResult {
     candidates: Record<string, unknown>[];
 }
 
+/** Dipanggil setelah baris jurnal dikunci. */
+async function loadMatchableLine(
+    tx: Prisma.TransactionClient,
+    itemId: string,
+    journalLineId: string,
+) {
+    const journalLine = await tx.journalLine.findUnique({
+        where: { id: journalLineId },
+        include: { journalEntry: true },
+    });
+    if (!journalLine) throw new NotFoundError('JournalLine', journalLineId);
+
+    const item = await tx.bankReconciliationItem.findUnique({
+        where: { id: itemId },
+        include: { reconciliation: { select: { accountId: true } } },
+    });
+    if (!item) throw new NotFoundError('BankReconciliationItem', itemId);
+
+    const reject = (message: string) => {
+        throw new BusinessRuleError(
+            message,
+            { itemId, journalLineId },
+            'JOURNAL_LINE_NOT_MATCHABLE',
+        );
+    };
+    if (journalLine.accountId !== item.reconciliation.accountId) {
+        reject('Baris jurnal bukan milik akun bank yang direkonsiliasi.');
+    }
+    if (journalLine.reconciledAt) {
+        reject('Baris jurnal sudah direkonsiliasi.');
+    }
+    const usedElsewhere = await tx.bankReconciliationItem.findFirst({
+        where: { journalLineId, id: { not: itemId } },
+        select: { id: true },
+    });
+    if (usedElsewhere) {
+        reject('Baris jurnal sudah dipasangkan dengan item bank lain.');
+    }
+
+    return journalLine;
+}
+
 // ==========================================
 // Service
 // ==========================================
@@ -56,7 +100,7 @@ export class ReconciliationService {
                 accountId,
                 journalEntry: {
                     status: JournalStatus.POSTED,
-                    entryDate: { gte: periodStart, lte: periodEnd },
+                    entryDate: wibRangeBounds(periodStart, periodEnd),
                 },
             },
             include: { journalEntry: true },
@@ -180,12 +224,14 @@ export class ReconciliationService {
             where: {
                 accountId: reconciliation.accountId,
                 reconciledAt: null,
+                // Satu baris jurnal hanya untuk satu item, lintas rekonsiliasi.
+                bankReconciliationItems: { none: {} },
                 journalEntry: {
                     status: JournalStatus.POSTED,
-                    entryDate: {
-                        gte: reconciliation.periodStart,
-                        lte: reconciliation.periodEnd,
-                    },
+                    entryDate: wibRangeBounds(
+                        reconciliation.periodStart,
+                        reconciliation.periodEnd,
+                    ),
                 },
             },
             include: { journalEntry: true },
@@ -193,6 +239,7 @@ export class ReconciliationService {
 
         let matchedCount = 0;
         let unmatchedCount = 0;
+        const usedLineIds = new Set<string>();
 
         for (const item of unmatchedItems) {
             const bankAmount = item.bankAmount?.toNumber() ?? 0;
@@ -205,6 +252,7 @@ export class ReconciliationService {
 
             // Find candidates: match amount (within tolerance) and date (within 3 days)
             const candidates = journalLines.filter((line) => {
+                if (usedLineIds.has(line.id)) return false;
                 const lineDebit = line.debit?.toNumber() ?? 0;
                 const lineCredit = line.credit?.toNumber() ?? 0;
                 const lineAmount = lineDebit - lineCredit;
@@ -235,6 +283,7 @@ export class ReconciliationService {
                         matchedAt: new Date(),
                     },
                 });
+                usedLineIds.add(candidates[0].id);
                 matchedCount++;
             } else if (candidates.length > 1) {
                 // Multiple candidates — keep as unmatched for manual review
@@ -257,29 +306,32 @@ export class ReconciliationService {
      * Manually match a bank item with a journal line
      */
     static async manualMatch(itemId: string, journalLineId: string) {
-        const journalLine = await prisma.journalLine.findUnique({
-            where: { id: journalLineId },
-            include: { journalEntry: true },
-        });
+        return prisma.$transaction(
+            async (tx) => {
+                await tx.$queryRaw`SELECT id FROM "JournalLine" WHERE id = ${journalLineId} FOR UPDATE`;
+                const journalLine = await loadMatchableLine(
+                    tx,
+                    itemId,
+                    journalLineId,
+                );
 
-        if (!journalLine) {
-            throw new NotFoundError('JournalLine', journalLineId);
-        }
-
-        return prisma.bankReconciliationItem.update({
-            where: { id: itemId },
-            data: {
-                journalLineId,
-                glDate: journalLine.journalEntry.entryDate,
-                glDescription: journalLine.journalEntry.description,
-                glDebit: journalLine.debit,
-                glCredit: journalLine.credit,
-                matchStatus: MatchStatus.MANUALLY_MATCHED,
-                confidence: 100,
-                matchedBy: 'MANUAL',
-                matchedAt: new Date(),
+                return tx.bankReconciliationItem.update({
+                    where: { id: itemId },
+                    data: {
+                        journalLineId,
+                        glDate: journalLine.journalEntry.entryDate,
+                        glDescription: journalLine.journalEntry.description,
+                        glDebit: journalLine.debit,
+                        glCredit: journalLine.credit,
+                        matchStatus: MatchStatus.MANUALLY_MATCHED,
+                        confidence: 100,
+                        matchedBy: 'MANUAL',
+                        matchedAt: new Date(),
+                    },
+                });
             },
-        });
+            { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+        );
     }
 
     /**
@@ -412,7 +464,7 @@ export class ReconciliationService {
                 accountId,
                 journalEntry: {
                     status: JournalStatus.POSTED,
-                    entryDate: { gte: startDate, lte: endDate },
+                    entryDate: wibRangeBounds(startDate, endDate),
                 },
             },
             include: {
@@ -463,7 +515,7 @@ export class ReconciliationService {
                 reconciledAt: null,
                 journalEntry: {
                     status: JournalStatus.POSTED,
-                    entryDate: { gte: startDate, lte: endDate },
+                    entryDate: wibRangeBounds(startDate, endDate),
                 },
             },
             include: {
@@ -595,7 +647,7 @@ export class ReconciliationService {
                 reconciledAt: null,
                 journalEntry: {
                     status: JournalStatus.POSTED,
-                    entryDate: { gte: startDate, lte: endDate },
+                    entryDate: wibRangeBounds(startDate, endDate),
                 },
             },
             include: { journalEntry: true },

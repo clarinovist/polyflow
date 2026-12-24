@@ -555,6 +555,7 @@ export async function getAccountBalance(
     accountId: string,
     startDate?: Date,
     endDate?: Date,
+    options?: { excludeClosing?: boolean },
 ) {
     const entryDate: Prisma.DateTimeFilter = wibRangeBounds(startDate, endDate);
 
@@ -563,6 +564,7 @@ export async function getAccountBalance(
         journalEntry: {
             status: 'POSTED',
             ...(Object.keys(entryDate).length ? { entryDate } : {}),
+            ...(options?.excludeClosing ? nonClosingJournalFilter() : {}),
         },
     };
 

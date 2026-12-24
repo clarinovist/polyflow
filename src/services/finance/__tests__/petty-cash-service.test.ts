@@ -12,6 +12,7 @@ vi.mock('@/lib/core/prisma', () => ({
             create: vi.fn(),
             findUnique: vi.fn(),
             update: vi.fn(),
+            updateMany: vi.fn(),
         },
         account: {
             findUnique: vi.fn(),
@@ -237,11 +238,35 @@ describe('PettyCashService', () => {
             vi.mocked(prisma.account.findUnique).mockResolvedValue({ id: 'acc-pc' } as any);
             vi.mocked(prisma.pettyCashTransaction.update).mockResolvedValue({ id: 'tx-1', status: 'POSTED' } as any);
             vi.mocked(createJournalEntry).mockResolvedValue({ id: 'je-pc-1' } as any);
+            vi.mocked(prisma.pettyCashTransaction.updateMany).mockResolvedValue({ count: 1 } as any);
 
             const result = await PettyCashService.approveExpense('tx-1', 'user-1');
             expect(result.status).toBe('POSTED');
             expect(createJournalEntry).toHaveBeenCalled();
             expect(postJournal).toHaveBeenCalledWith('je-pc-1', 'user-1', prisma);
+        });
+    });
+
+    describe('approveExpense bersamaan', () => {
+        it('menolak bila status sudah bukan DRAFT saat diklaim, tanpa membuat jurnal', async () => {
+            const { resolveAccount } = await import('@/services/accounting/account-resolver');
+            const { createJournalEntry } = await import('@/services/accounting/journals-service');
+            vi.mocked(prisma.pettyCashTransaction.findUnique).mockResolvedValue({
+                id: 'tx-1',
+                status: 'DRAFT',
+                expenseAccountId: 'exp-1',
+                amount: { toNumber: () => 1000 },
+            } as any);
+            vi.mocked(resolveAccount).mockResolvedValue({ id: 'acc-pc' } as any);
+            vi.mocked(prisma.account.findUnique).mockResolvedValue({ id: 'acc-pc' } as any);
+            vi.mocked(prisma.pettyCashTransaction.updateMany).mockResolvedValue({ count: 0 } as any);
+
+            await expect(PettyCashService.approveExpense('tx-1', 'user-1')).rejects.toThrow(/DRAFT/);
+            expect(prisma.pettyCashTransaction.updateMany).toHaveBeenCalledWith({
+                where: { id: 'tx-1', status: 'DRAFT' },
+                data: { status: 'POSTED' },
+            });
+            expect(createJournalEntry).not.toHaveBeenCalled();
         });
     });
 

@@ -280,8 +280,9 @@ export class AccountingService {
         accountId: string,
         startDate?: Date,
         endDate?: Date,
+        options?: Parameters<typeof getAccountBalance>[3],
     ) {
-        return getAccountBalance(accountId, startDate, endDate);
+        return getAccountBalance(accountId, startDate, endDate, options);
     }
 
     /**

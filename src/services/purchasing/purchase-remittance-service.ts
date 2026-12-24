@@ -369,7 +369,8 @@ export async function verifyPurchaseRemittance(
     const findLatestPaymentId =
         deps?.findLatestPaymentId ??
         (async (purchaseInvoiceId: string): Promise<string | null> => {
-            const payment = await prisma.purchasePayment.findFirst({
+            // Pembayaran supplier ditulis ke tabel Payment (bukan PurchasePayment).
+            const payment = await prisma.payment.findFirst({
                 where: { purchaseInvoiceId },
                 orderBy: { createdAt: 'desc' },
                 select: { id: true },

@@ -1,4 +1,4 @@
-import { JournalStatus, ReferenceType } from '@prisma/client';
+import { JournalStatus, type Prisma, ReferenceType } from '@prisma/client';
 
 import { prisma } from '@/lib/core/prisma';
 import { BusinessRuleError } from '@/lib/errors/errors';
@@ -11,8 +11,11 @@ export async function handleSalesReturnReceived(_returnId: string): Promise<void
     throw new BusinessRuleError('Posting retur otomatis dinonaktifkan. Gunakan alokasi kredit Finance berdasarkan invoice dan pengiriman asal.');
 }
 
-export async function handlePurchaseReturnShipped(returnId: string) {
-    const purchaseReturn = await prisma.purchaseReturn.findUnique({
+export async function handlePurchaseReturnShipped(
+    returnId: string,
+    tx?: Prisma.TransactionClient,
+) {
+    const purchaseReturn = await (tx ?? prisma).purchaseReturn.findUnique({
         where: { id: returnId },
         include: { items: true, supplier: true },
     });
@@ -43,5 +46,5 @@ export async function handlePurchaseReturnShipped(returnId: string) {
                 description: 'Inventory Reduction',
             },
         ],
-    });
+    }, tx);
 }

@@ -20,6 +20,9 @@ vi.mock('@/lib/core/prisma', () => ({
         purchasePayment: {
             findFirst: vi.fn(),
         },
+        payment: {
+            findFirst: vi.fn(),
+        },
         auditLog: {
             create: vi.fn(),
         },
@@ -347,6 +350,53 @@ describe('purchase-remittance-service', () => {
             await expect(
                 verifyPurchaseRemittance('prem-1', 'fin-1'),
             ).rejects.toThrow(/sudah diverifikasi\/ditolak/i);
+        });
+
+        it('fallback paymentId membaca tabel Payment, bukan PurchasePayment', async () => {
+            vi.mocked(prisma.purchaseRemittance.updateMany).mockResolvedValue({
+                count: 1,
+            } as never);
+            vi.mocked(prisma.purchaseRemittance.findUnique).mockResolvedValue({
+                id: 'prem-1',
+                remittanceNumber: 'PREM-2026-08-0001',
+                notes: null,
+                items: [
+                    {
+                        id: 'pri-1',
+                        purchaseInvoiceId: 'pinv-1',
+                        amount: dec(200),
+                        method: 'Cash',
+                        referenceNumber: null,
+                        paymentId: null,
+                    },
+                ],
+            } as never);
+            vi.mocked(prisma.payment.findFirst).mockResolvedValue({
+                id: 'pay-1',
+            } as never);
+
+            const result = await verifyPurchaseRemittance(
+                'prem-1',
+                'fin-1',
+                undefined,
+                {
+                    recordPayment: vi.fn().mockResolvedValue({
+                        success: true,
+                        data: { message: 'ok' },
+                    }),
+                },
+            );
+
+            expect(result.successCount).toBe(1);
+            expect(prisma.payment.findFirst).toHaveBeenCalledWith({
+                where: { purchaseInvoiceId: 'pinv-1' },
+                orderBy: { createdAt: 'desc' },
+                select: { id: true },
+            });
+            expect(prisma.purchaseRemittanceItem.update).toHaveBeenCalledWith({
+                where: { id: 'pri-1' },
+                data: { paymentId: 'pay-1' },
+            });
         });
 
         it('verifikasi sukses memanggil recordSupplierPayment per item dan attach paymentId', async () => {

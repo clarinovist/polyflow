@@ -1,9 +1,5 @@
 'use server';
 
-import {
-    PurchaseInvoiceStatus,
-    ReferenceType,
-} from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 
 import { withTenant } from '@/lib/core/tenant';
@@ -228,7 +224,10 @@ export const recordSupplierPayment = withTenant(
                 revalidatePath('/finance/payments/sent');
                 revalidatePath('/finance/invoices/purchase');
 
-                return { message: 'Payment recorded successfully' };
+                return {
+                    message: 'Payment recorded successfully',
+                    paymentId: updated.paymentId,
+                };
             } catch (error) {
                 if (
                     error instanceof BusinessRuleError ||
@@ -269,109 +268,17 @@ export const deletePayment = withTenant(async function deletePayment(
             await db.$transaction(async (tx) => {
                 const payment = await tx.payment.findUnique({
                     where: { id },
-                    include: {
-                        invoice: true,
-                        purchaseInvoice: true,
-                    },
+                    select: { invoiceId: true },
                 });
-
                 if (!payment) throw new NotFoundError('Payment record', id);
+
                 if (payment.invoiceId) {
                     const { deleteCustomerPaymentInTransaction } = await import('@/services/finance/customer-payment-delete-service');
                     await deleteCustomerPaymentInTransaction(tx, id, authSession.user.id);
                     return;
                 }
-                if (payment.barterSettlementId) {
-                    throw new BusinessRuleError(
-                        'Pembayaran ini merupakan bagian paket barter. Gunakan aksi Batalkan Barter agar seluruh kaki dibatalkan secara atomic.',
-                        { barterSettlementId: payment.barterSettlementId },
-                        'BARTER_PAYMENT_DELETE_FORBIDDEN',
-                    );
-                }
-
-                // Validate all associated journal entries are in open periods
-                const { isPeriodOpen } =
-                    await import('@/services/accounting/periods-service');
-                const refType = payment.invoiceId
-                    ? ReferenceType.SALES_PAYMENT
-                    : ReferenceType.PURCHASE_PAYMENT;
-                const journals = await tx.journalEntry.findMany({
-                    where: { referenceId: id, referenceType: refType },
-                });
-                for (const journal of journals) {
-                    const isOpen = await isPeriodOpen(journal.entryDate, tx);
-                    if (!isOpen) {
-                        throw new BusinessRuleError(
-                            `Cannot delete payment: journal entry ${journal.entryNumber} is in a closed fiscal period`,
-                        );
-                    }
-                }
-
-                if (payment.purchaseInvoiceId && payment.purchaseInvoice) {
-                    const newPaid =
-                        Number(payment.purchaseInvoice.paidAmount) -
-                        Number(payment.amount);
-                    const total = Number(payment.purchaseInvoice.totalAmount);
-
-                    let newStatus: PurchaseInvoiceStatus =
-                        PurchaseInvoiceStatus.PARTIAL;
-                    if (newPaid <= 0) {
-                        newStatus = PurchaseInvoiceStatus.UNPAID;
-                    }
-
-                    if (
-                        newPaid < total &&
-                        payment.purchaseInvoice.dueDate &&
-                        new Date(payment.purchaseInvoice.dueDate) < new Date()
-                    ) {
-                        newStatus = PurchaseInvoiceStatus.OVERDUE;
-                    }
-
-                    await tx.purchaseInvoice.update({
-                        where: { id: payment.purchaseInvoiceId },
-                        data: {
-                            paidAmount: newPaid,
-                            status: newStatus,
-                        },
-                    });
-                }
-
-                await tx.journalLine.deleteMany({
-                    where: {
-                        journalEntry: {
-                            referenceId: id,
-                            referenceType: refType,
-                        },
-                    },
-                });
-                await tx.journalEntry.deleteMany({
-                    where: { referenceId: id, referenceType: refType },
-                });
-
-                // Payment yang lahir dari verifikasi setoran ditunjuk oleh
-                // SalesRemittanceItem/PurchaseRemittanceItem.paymentId. Kolom itu String?
-                // tanpa FK, jadi menghapus Payment TIDAK otomatis membersihkannya dan
-                // pointer-nya menggantung — item dianggap "sudah dibayar" saat remittance
-                // diproses ulang padahal payment-nya tidak ada. Lepas pointer di transaksi
-                // yang sama supaya item kembali bisa diproses.
-                await tx.salesRemittanceItem.updateMany({
-                    where: { paymentId: id },
-                    data: { paymentId: null },
-                });
-                await tx.purchaseRemittanceItem.updateMany({
-                    where: { paymentId: id },
-                    data: { paymentId: null },
-                });
-
-                await tx.payment.delete({ where: { id } });
-                await logActivity({
-                    userId: authSession.user.id,
-                    action: 'DELETE_PAYMENT',
-                    entityType: 'Payment',
-                    entityId: id,
-                    details: `Deleted payment ${id}`,
-                    tx,
-                });
+                const { deleteSupplierPaymentInTransaction } = await import('@/services/finance/supplier-payment-delete-service');
+                await deleteSupplierPaymentInTransaction(tx, id, authSession.user.id);
             });
 
             revalidatePath('/finance/payments/received');

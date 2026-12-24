@@ -7,7 +7,9 @@ const { mockResolveAccount } = vi.hoisted(() => ({
 vi.mock('@/lib/core/prisma', () => ({
     prisma: {
         bankReconciliation: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
-        bankReconciliationItem: { update: vi.fn() },
+        bankReconciliationItem: { update: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
+        $queryRaw: vi.fn(),
+        $transaction: vi.fn(),
         bankReconciliationAdjustment: { create: vi.fn(), delete: vi.fn(), update: vi.fn() },
         journalLine: { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
         journalEntry: { create: vi.fn(), findFirst: vi.fn() },
@@ -45,6 +47,9 @@ function mockReconciliation(adjustments: Array<{
 describe('ReconciliationService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(prisma.$transaction).mockImplementation(async (callback) =>
+            (callback as (tx: unknown) => Promise<unknown>)(prisma),
+        );
     });
 
     describe('createReconciliation', () => {
@@ -134,10 +139,17 @@ describe('ReconciliationService', () => {
         it('manualMatch links journalLine and updates status', async () => {
             vi.mocked(prisma.journalLine.findUnique).mockResolvedValue({
                 id: 'jl-1',
+                accountId: 'acc-1',
+                reconciledAt: null,
                 debit: new Decimal(100),
                 credit: new Decimal(0),
                 journalEntry: { entryDate: new Date(), description: 'Desc' }
             } as any);
+            vi.mocked(prisma.bankReconciliationItem.findUnique).mockResolvedValue({
+                id: 'item-1',
+                reconciliation: { accountId: 'acc-1' },
+            } as any);
+            vi.mocked(prisma.bankReconciliationItem.findFirst).mockResolvedValue(null);
             vi.mocked(prisma.bankReconciliationItem.update).mockResolvedValue({ id: 'item-1' } as any);
 
             await ReconciliationService.manualMatch('item-1', 'jl-1');
@@ -157,6 +169,93 @@ describe('ReconciliationService', () => {
             await ReconciliationService.removeAdjustment('adj-1');
             expect(prisma.bankReconciliationAdjustment.delete).toHaveBeenCalledWith({ where: { id: 'adj-1' } });
         });
+    });
+
+    describe('satu baris jurnal hanya untuk satu item', () => {
+        const bankDate = new Date('2026-07-10T03:00:00Z');
+        const julyWib = {
+            gte: new Date('2026-06-30T17:00:00.000Z'),
+            lte: new Date('2026-07-31T16:59:59.999Z'),
+        };
+        const bankItem = (id: string) => ({
+            id,
+            bankAmount: new Decimal(500),
+            bankDate,
+            matchStatus: MatchStatus.UNMATCHED_BANK_ONLY,
+        });
+        const glLine = (over: Record<string, unknown> = {}) => ({
+            id: 'jl-1',
+            accountId: 'acc-1',
+            reconciledAt: null,
+            debit: new Decimal(500),
+            credit: new Decimal(0),
+            journalEntry: { entryDate: bankDate, description: 'Test' },
+            ...over,
+        });
+        const arrangeManual = (line: unknown, other: unknown = null) => {
+            vi.mocked(prisma.journalLine.findUnique).mockResolvedValue(line as any);
+            vi.mocked(prisma.bankReconciliationItem.findUnique).mockResolvedValue({
+                id: 'item-1',
+                reconciliation: { accountId: 'acc-1' },
+            } as any);
+            vi.mocked(prisma.bankReconciliationItem.findFirst).mockResolvedValue(other as any);
+        };
+
+        it('autoMatchAndSave tidak memakai ulang baris yang baru dipasangkan dan mengecualikan yang sudah terpakai', async () => {
+            vi.mocked(prisma.bankReconciliation.findUnique).mockResolvedValue({
+                id: 'recon-1',
+                accountId: 'acc-1',
+                periodStart: new Date('2026-07-01'),
+                periodEnd: new Date('2026-07-31'),
+                items: [bankItem('item-1'), bankItem('item-2')],
+            } as any);
+            vi.mocked(prisma.journalLine.findMany).mockResolvedValue([glLine()] as any);
+
+            const result = await ReconciliationService.autoMatchAndSave('recon-1');
+
+            expect(result).toEqual({ matched: 1, unmatched: 1 });
+            expect(prisma.bankReconciliationItem.update).toHaveBeenCalledTimes(1);
+            expect(prisma.journalLine.findMany).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    where: {
+                        accountId: 'acc-1',
+                        reconciledAt: null,
+                        bankReconciliationItems: { none: {} },
+                        journalEntry: { status: 'POSTED', entryDate: julyWib },
+                    },
+                }),
+            );
+        });
+
+        it.each([
+            ['akun berbeda', { accountId: 'acc-lain' }, null],
+            ['sudah direkonsiliasi', { reconciledAt: new Date() }, null],
+            ['dipakai item lain', {}, { id: 'item-9' }],
+        ])('manualMatch menolak baris yang %s', async (_label, over, other) => {
+            arrangeManual(glLine(over), other);
+
+            await expect(
+                ReconciliationService.manualMatch('item-1', 'jl-1'),
+            ).rejects.toMatchObject({ name: 'BusinessRuleError' });
+            expect(prisma.$queryRaw).toHaveBeenCalled();
+            expect(prisma.bankReconciliationItem.update).not.toHaveBeenCalled();
+        });
+
+        it.each(['getGLEntries', 'getUnreconciledEntries'] as const)(
+            '%s memakai batas hari WIB',
+            async (method) => {
+                vi.mocked(prisma.journalLine.findMany).mockResolvedValue([]);
+
+                await ReconciliationService[method](
+                    'acc-1',
+                    new Date('2026-07-01'),
+                    new Date('2026-07-31'),
+                );
+
+                expect(vi.mocked(prisma.journalLine.findMany).mock.calls[0][0]?.where?.journalEntry)
+                    .toMatchObject({ entryDate: julyWib });
+            },
+        );
     });
 
     describe('calculateAdjustedBalances and completeReconciliation', () => {

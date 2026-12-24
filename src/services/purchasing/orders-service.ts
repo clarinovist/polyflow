@@ -129,6 +129,156 @@ export function calculatePurchaseOrderTotals(
     return { itemsWithTotals, totalDiscount, totalTax, shippingCost, finalTotal: totalAmount + shippingCost };
 }
 
+type ExistingOrderItem = Prisma.PurchaseOrderItemGetPayload<object>;
+type SubmittedOrderItem = UpdatePurchaseOrderValues['items'][number];
+
+/**
+ * Pasangkan baris kiriman dengan item lama: per id dulu, lalu baris tanpa id ke
+ * item belum terpasang dengan produk sama (indeks yang sama didahulukan).
+ */
+function matchOrderItems(
+    existingItems: ExistingOrderItem[],
+    submittedItems: SubmittedOrderItem[],
+): Array<ExistingOrderItem | undefined> {
+    const byId = new Map(existingItems.map((item) => [item.id, item]));
+    const used = new Set<string>();
+    const claim = (item: ExistingOrderItem | undefined) => {
+        if (!item || used.has(item.id)) return undefined;
+        used.add(item.id);
+        return item;
+    };
+
+    const matchedById = submittedItems.map((item) =>
+        claim(item.id ? byId.get(item.id) : undefined),
+    );
+
+    return submittedItems.map((submitted, index) => {
+        if (matchedById[index]) return matchedById[index];
+        const fits = (item: ExistingOrderItem | undefined) =>
+            Boolean(
+                item &&
+                    !used.has(item.id) &&
+                    item.productVariantId === submitted.productVariantId,
+            );
+        return claim(
+            fits(existingItems[index])
+                ? existingItems[index]
+                : existingItems.find(fits),
+        );
+    });
+}
+
+/** Item yang sudah diterima tidak boleh hilang atau berganti produk. */
+function assertReceivedItemsKept(
+    existingItems: ExistingOrderItem[],
+    submittedItems: SubmittedOrderItem[],
+    matches: Array<ExistingOrderItem | undefined>,
+): void {
+    for (const item of existingItems) {
+        if (Number(item.receivedQty) === 0) continue;
+        const index = matches.findIndex((match) => match?.id === item.id);
+        if (submittedItems[index]?.productVariantId === item.productVariantId) {
+            continue;
+        }
+        throw new BusinessRuleError(
+            'Item yang sudah diterima tidak boleh dihapus atau diganti produknya.',
+            {
+                purchaseOrderItemId: item.id,
+                productVariantId: item.productVariantId,
+                receivedQty: Number(item.receivedQty),
+            },
+            'PURCHASE_ITEM_RECEIVED',
+        );
+    }
+}
+
+function assertOrderItemEditable(
+    submittedItem: SubmittedOrderItem,
+    existingItem: ExistingOrderItem,
+    order: {
+        orderId: string;
+        status: PurchaseOrderStatus;
+        hasInvoices: boolean;
+    },
+): void {
+    const receivedQty = Number(existingItem.receivedQty);
+
+    // If item has been received, quantity cannot be reduced below receivedQty
+    if (receivedQty > 0 && submittedItem.quantity < receivedQty) {
+        throw new BusinessRuleError(
+            `Qty cannot be less than ${receivedQty} (already received).`,
+            {
+                productVariantId: existingItem.productVariantId,
+                receivedQty,
+                submittedQty: submittedItem.quantity,
+            },
+        );
+    }
+
+    // If item has been received and PO is SENT, quantity cannot change at all
+    if (
+        receivedQty > 0 &&
+        order.status === 'SENT' &&
+        submittedItem.quantity !== Number(existingItem.quantity)
+    ) {
+        throw new BusinessRuleError(
+            'Qty for received items cannot be changed when PO status is SENT.',
+            {
+                productVariantId: existingItem.productVariantId,
+                orderId: order.orderId,
+            },
+        );
+    }
+
+    // If invoices exist, unit price cannot change (would mismatch invoice)
+    if (
+        order.hasInvoices &&
+        submittedItem.unitPrice !== Number(existingItem.unitPrice)
+    ) {
+        throw new BusinessRuleError(
+            'Unit price cannot be changed because invoices already exist for this order.',
+            { orderId: order.orderId },
+        );
+    }
+}
+
+/**
+ * Hapus item lama yang tidak terpasang (sudah dipastikan belum diterima),
+ * update yang terpasang, dan kembalikan item baru untuk dibuat.
+ */
+async function applyOrderItemChanges(
+    tx: Prisma.TransactionClient,
+    existingItems: ExistingOrderItem[],
+    itemsWithTotals: ReturnType<
+        typeof calculatePurchaseOrderTotals
+    >['itemsWithTotals'],
+    matches: Array<ExistingOrderItem | undefined>,
+) {
+    const keptIds = new Set(matches.map((match) => match?.id));
+    const removedIds = existingItems
+        .filter((item) => !keptIds.has(item.id))
+        .map((item) => item.id);
+
+    if (removedIds.length > 0) {
+        await tx.purchaseOrderItem.deleteMany({
+            where: { id: { in: removedIds } },
+        });
+    }
+
+    for (const [index, item] of itemsWithTotals.entries()) {
+        const existingItem = matches[index];
+        if (!existingItem) continue;
+        await tx.purchaseOrderItem.update({
+            where: { id: existingItem.id },
+            data: item,
+        });
+    }
+
+    return itemsWithTotals
+        .filter((_, index) => !matches[index])
+        .map((item) => ({ ...item, receivedQty: 0 }));
+}
+
 export async function updateOrder(data: UpdatePurchaseOrderValues) {
     return (getTenantDbFromContext() ?? prisma).$transaction(
         async (tx) => {
@@ -166,102 +316,31 @@ export async function updateOrder(data: UpdatePurchaseOrderValues) {
             }
 
             const hasInvoices = currentOrder.invoices.length > 0;
+            const matches = matchOrderItems(currentOrder.items, data.items);
 
-            // Build a map of existing items by id for comparison
-            const existingItemsMap = new Map(
-                currentOrder.items.map((item) => [item.id, item]),
-            );
-
-            // Validate each submitted item
-            for (const submittedItem of data.items) {
-                const existingItem = submittedItem.id
-                    ? existingItemsMap.get(submittedItem.id)
-                    : undefined;
-
-                if (existingItem) {
-                    const receivedQty = Number(existingItem.receivedQty);
-
-                    // If item has been received, quantity cannot be reduced below receivedQty
-                    if (
-                        receivedQty > 0 &&
-                        submittedItem.quantity < receivedQty
-                    ) {
-                        throw new BusinessRuleError(
-                            `Qty cannot be less than ${receivedQty} (already received).`,
-                            {
-                                productVariantId: existingItem.productVariantId,
-                                receivedQty,
-                                submittedQty: submittedItem.quantity,
-                            },
-                        );
-                    }
-
-                    // If item has been received and PO is SENT, quantity cannot change at all
-                    if (
-                        receivedQty > 0 &&
-                        status === 'SENT' &&
-                        submittedItem.quantity !== Number(existingItem.quantity)
-                    ) {
-                        throw new BusinessRuleError(
-                            'Qty for received items cannot be changed when PO status is SENT.',
-                            {
-                                productVariantId: existingItem.productVariantId,
-                                orderId: data.id,
-                            },
-                        );
-                    }
-
-                    // If invoices exist, unit price cannot change (would mismatch invoice)
-                    if (
-                        hasInvoices &&
-                        submittedItem.unitPrice !==
-                            Number(existingItem.unitPrice)
-                    ) {
-                        throw new BusinessRuleError(
-                            'Unit price cannot be changed because invoices already exist for this order.',
-                            { orderId: data.id },
-                        );
-                    }
-                }
-            }
+            assertReceivedItemsKept(currentOrder.items, data.items, matches);
+            data.items.forEach((submittedItem, index) => {
+                const existingItem = matches[index];
+                if (!existingItem) return;
+                assertOrderItemEditable(submittedItem, existingItem, {
+                    orderId: data.id,
+                    status,
+                    hasInvoices,
+                });
+            });
 
             // === CALCULATE TOTALS ===
             const { itemsWithTotals, totalDiscount, totalTax, shippingCost, finalTotal } =
                 calculatePurchaseOrderTotals(data.items, data.shippingCost);
 
             // === APPLY CHANGES ===
-            // For received items: preserve their receivedQty by updating in-place
-            // For new/removed items: handle carefully
-
-            // Delete only items that are NOT received (received items stay)
-            const unreceivedItemIds = currentOrder.items
-                .filter((item) => Number(item.receivedQty) === 0)
-                .map((item) => item.id);
-
-            if (unreceivedItemIds.length > 0) {
-                await tx.purchaseOrderItem.deleteMany({
-                    where: { id: { in: unreceivedItemIds } },
-                });
-            }
-
-            // Create new item entries (including updated ones)
-            // Preserve receivedQty for items that existed before
-            const itemsToCreate = itemsWithTotals.map((item) => {
-                const existingItem = data.items.find(
-                    (di) => di.productVariantId === item.productVariantId,
-                );
-                const existingRecord = existingItem?.id
-                    ? existingItemsMap.get(existingItem.id)
-                    : undefined;
-
-                return {
-                    ...item,
-                    // Preserve receivedQty if item was carried over
-                    receivedQty: existingRecord
-                        ? existingRecord.receivedQty
-                        : 0,
-                };
-            });
+            // Item lama di-update di tempat (id tetap, receivedQty tidak disentuh).
+            const newItems = await applyOrderItemChanges(
+                tx,
+                currentOrder.items,
+                itemsWithTotals,
+                matches,
+            );
 
             return await tx.purchaseOrder.update({
                 where: { id: data.id },
@@ -276,7 +355,7 @@ export async function updateOrder(data: UpdatePurchaseOrderValues) {
                     taxAmount: totalTax,
                     shippingCost: shippingCost > 0 ? shippingCost : null,
                     items: {
-                        create: itemsToCreate,
+                        create: newItems,
                     },
                 },
                 include: { items: true, supplier: true },

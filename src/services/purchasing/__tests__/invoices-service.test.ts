@@ -1105,6 +1105,137 @@ describe('createDraftBillFromPo', () => {
     });
 });
 
+describe('createDraftBillFromPo dengan bill suplementer', () => {
+    const bill = (id: string, total: number, over: Record<string, unknown> = {}) => ({
+        id,
+        invoiceNumber: id.toUpperCase(),
+        totalAmount: new Prisma.Decimal(total),
+        paidAmount: new Prisma.Decimal(0),
+        status: PurchaseInvoiceStatus.DRAFT,
+        notes: null,
+        ...over,
+    });
+    const paid = (id: string, total: number, over: Record<string, unknown> = {}) =>
+        bill(id, total, {
+            paidAmount: new Prisma.Decimal(total),
+            status: PurchaseInvoiceStatus.PAID,
+            ...over,
+        });
+    const note = (sisa: number) => `Suplementer: tambahan GR setelah ORIG (sisa ${sisa}) — PO PO-001`;
+    const makeTx = (received: number, bills: unknown[]) => ({
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        auditLog: { findMany: vi.fn().mockResolvedValue([]) },
+        purchaseOrder: {
+            findUnique: vi.fn().mockResolvedValue({
+                totalAmount: new Prisma.Decimal(100),
+                taxAmount: new Prisma.Decimal(0),
+                shippingCost: new Prisma.Decimal(0),
+                orderNumber: 'PO-001',
+                status: 'RECEIVED',
+                supplier: { paymentTermDays: 30 },
+                entrySource: null,
+                items: [{
+                    id: 'poi-1',
+                    productVariantId: 'pv-1',
+                    quantity: new Prisma.Decimal(10),
+                    unitPrice: new Prisma.Decimal(10),
+                    discountPercent: new Prisma.Decimal(0),
+                    taxPercent: new Prisma.Decimal(0),
+                    ppnMode: 'EXCLUDE',
+                }],
+                goodsReceipts: [{
+                    items: [{ productVariantId: 'pv-1', receivedQty: new Prisma.Decimal(received) }],
+                }],
+            }),
+        },
+        purchaseInvoice: {
+            findMany: vi.fn().mockResolvedValue(bills),
+            findFirst: vi.fn().mockResolvedValue(null),
+            create: vi.fn().mockResolvedValue({ id: 'bill-new' }),
+            update: vi.fn().mockResolvedValue({}),
+        },
+    });
+    const run = (tx: unknown) => createDraftBillFromPo('po-1', 'user-1', { tx: tx as never });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(syncPurchaseBillAndJournal).mockResolvedValue({
+            action: 'updated',
+            invoice: { id: 'synced' },
+        } as never);
+    });
+
+    it('menyesuaikan suplementer terbuka terhadap total GR dikurangi bill terkunci dan memperbarui notes', async () => {
+        const original = paid('orig', 40);
+        const second = paid('sup-1', 20, { notes: note(20) });
+        const open = bill('sup-2', 30, { notes: note(30), status: PurchaseInvoiceStatus.UNPAID });
+        const tx = makeTx(10, [original, second, open]);
+
+        const result = await run(tx);
+
+        expect(result).toBe(original);
+        expect(syncPurchaseBillAndJournal).toHaveBeenCalledWith(tx, expect.objectContaining({
+            invoiceId: 'sup-2',
+            targetTotal: new Prisma.Decimal(40),
+        }));
+        expect(tx.purchaseInvoice.update).toHaveBeenCalledWith({
+            where: { id: 'sup-2' },
+            data: { notes: note(40) },
+        });
+        expect(tx.purchaseInvoice.create).not.toHaveBeenCalled();
+    });
+
+    it('menolak bila target suplementer terbuka negatif', async () => {
+        const tx = makeTx(5, [paid('orig', 60), bill('sup-1', 40, { notes: note(40) })]);
+
+        await expect(run(tx)).rejects.toMatchObject({ code: 'PURCHASE_BILL_PROTECTED' });
+        expect(syncPurchaseBillAndJournal).not.toHaveBeenCalled();
+    });
+
+    it('mengembalikan original bila semua bill terkunci dan selisih nol', async () => {
+        const original = paid('orig', 60);
+        const tx = makeTx(10, [original, paid('sup-1', 40, { notes: note(40) })]);
+
+        await expect(run(tx)).resolves.toBe(original);
+        expect(syncPurchaseBillAndJournal).not.toHaveBeenCalled();
+        expect(tx.purchaseInvoice.create).not.toHaveBeenCalled();
+    });
+
+    it('menolak bila semua bill terkunci dan selisih negatif', async () => {
+        const tx = makeTx(8, [paid('orig', 60), paid('sup-1', 40, { notes: note(40) })]);
+
+        await expect(run(tx)).rejects.toMatchObject({ code: 'PURCHASE_BILL_PROTECTED' });
+    });
+
+    it('membuat suplementer baru senilai selisih bila semua bill terkunci', async () => {
+        const tx = makeTx(10, [paid('orig', 50), paid('sup-1', 20, { notes: note(20) })]);
+
+        await run(tx);
+
+        const data = tx.purchaseInvoice.create.mock.calls[0][0].data;
+        expect(data).toMatchObject({
+            totalAmount: 30,
+            status: PurchaseInvoiceStatus.DRAFT,
+            notes: note(30),
+        });
+        expect(syncPurchaseBillAndJournal).toHaveBeenCalledWith(tx, expect.objectContaining({
+            invoiceId: 'bill-new',
+            targetTotal: new Prisma.Decimal(30),
+        }));
+    });
+
+    it.each([
+        ['dua bill terbuka', [paid('orig', 40), bill('sup-1', 30, { notes: note(30) }), bill('sup-2', 30, { notes: note(30) })]],
+        ['bill kedua tanpa awalan suplementer', [paid('orig', 40), paid('lain', 60)]],
+        ['original masih terbuka', [bill('orig', 40), paid('sup-1', 60, { notes: note(60) })]],
+    ])('menolak kombinasi ambigu: %s', async (_label, bills) => {
+        const tx = makeTx(10, bills);
+
+        await expect(run(tx)).rejects.toMatchObject({ code: 'PURCHASE_BILL_AMBIGUOUS' });
+        expect(syncPurchaseBillAndJournal).not.toHaveBeenCalled();
+    });
+});
+
 describe('calculatePoInvoiceTotalFromReceipts', () => {
     beforeEach(() => {
         vi.clearAllMocks();

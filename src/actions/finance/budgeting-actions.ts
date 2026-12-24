@@ -5,6 +5,8 @@ import { requireFinanceAccess } from '@/lib/auth/finance-access';
 import { serializeData } from '@/lib/utils/utils';
 import { safeAction } from '@/lib/errors/errors';
 import { prisma } from '@/lib/core/prisma';
+import { getWibMonthBounds } from '@/lib/utils/timezone';
+import { nonClosingJournalFilter } from '@/services/accounting/closing-reference-filter';
 
 export const getBudgetVsActuals = withTenant(async function getBudgetVsActuals(
     year: number,
@@ -33,18 +35,15 @@ export const getBudgetVsActuals = withTenant(async function getBudgetVsActuals(
             budgets.map(async (b) => {
                 // Actual is calculated by summing journal lines for that month.
 
-                const firstDay = new Date(year, month - 1, 1);
-                const nextMonthDay = new Date(year, month, 1);
+                const { start, end } = getWibMonthBounds(year, month);
 
                 const lines = await prisma.journalLine.findMany({
                     where: {
                         accountId: b.accountId,
                         journalEntry: {
                             status: 'POSTED',
-                            entryDate: {
-                                gte: firstDay,
-                                lt: nextMonthDay,
-                            },
+                            entryDate: { gte: start, lte: end },
+                            ...nonClosingJournalFilter(),
                         },
                     },
                 });

@@ -69,8 +69,11 @@ export class AutoJournalService {
         return handleSalesReturnReceived(returnId);
     }
 
-    static async handlePurchaseReturnShipped(returnId: string) {
-        return handlePurchaseReturnShipped(returnId);
+    static async handlePurchaseReturnShipped(
+        returnId: string,
+        tx?: Prisma.TransactionClient,
+    ) {
+        return handlePurchaseReturnShipped(returnId, tx);
     }
 
     /**

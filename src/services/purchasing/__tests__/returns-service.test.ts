@@ -30,6 +30,13 @@ vi.mock("@/lib/config/logger", () => ({
   },
 }));
 
+vi.mock("@/services/inventory/core-service", () => ({
+  InventoryCoreService: {
+    validateAndLockStock: vi.fn(),
+    deductStock: vi.fn(),
+  },
+}));
+
 vi.mock("@/services/finance/auto-journal-service", () => ({
   AutoJournalService: {
     handlePurchaseReturnShipped: vi.fn(),
@@ -41,12 +48,14 @@ import { logActivity } from "@/lib/tools/audit";
 import { logger } from "@/lib/config/logger";
 import { AutoJournalService } from "@/services/finance/auto-journal-service";
 import { PurchaseReturnService } from "../returns-service";
-import { Prisma, PurchaseReturnStatus, MovementType } from "@prisma/client";
+import { InventoryCoreService } from "@/services/inventory/core-service";
+import { PurchaseReturnStatus, MovementType } from "@prisma/client";
 
 const mockPrisma = vi.mocked(prisma);
 const mockLogActivity = vi.mocked(logActivity);
 const mockLogger = vi.mocked(logger);
 const mockAutoJournal = vi.mocked(AutoJournalService);
+const mockInventory = vi.mocked(InventoryCoreService);
 
 const createInput = {
   purchaseOrderId: "po-1",
@@ -635,72 +644,85 @@ describe("PurchaseReturnService.confirmReturn", () => {
 });
 
 describe("PurchaseReturnService.shipReturn", () => {
+  const shippable = (items: unknown[], over: Record<string, unknown> = {}) => ({
+    ...mockConfirmedReturn,
+    items,
+    ...over,
+  });
+  const item = (productVariantId: string, returnedQty: number) => ({
+    productVariantId,
+    returnedQty,
+    unitCost: 10000,
+  });
+  const makeTx = (
+    ret: unknown,
+    received: unknown[] = [],
+    shipped: unknown[] = [],
+  ) => ({
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    purchaseReturn: {
+      findUnique: vi.fn().mockResolvedValue(ret),
+      update: vi.fn().mockResolvedValue(mockShippedReturn),
+    },
+    purchaseOrderItem: { findMany: vi.fn().mockResolvedValue(received) },
+    purchaseReturnItem: { findMany: vi.fn().mockResolvedValue(shipped) },
+    stockMovement: { createMany: vi.fn().mockResolvedValue({}) },
+  });
+  const useTx = (tx: unknown) =>
+    vi.mocked(mockPrisma.$transaction).mockImplementation(async (cb) =>
+      (cb as (client: unknown) => Promise<unknown>)(tx),
+    );
+  const ship = () => PurchaseReturnService.shipReturn("ret-1", "user-1");
+  const receivedRow = (productVariantId: string, receivedQty: number) => ({
+    productVariantId,
+    receivedQty,
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAutoJournal.handlePurchaseReturnShipped.mockResolvedValue(undefined);
+    mockInventory.validateAndLockStock.mockResolvedValue(100);
+    mockInventory.deductStock.mockResolvedValue(undefined);
   });
 
   it("throws when return tidak ditemukan", async () => {
-    vi.mocked(mockPrisma.purchaseReturn.findUnique).mockResolvedValue(null);
+    useTx(makeTx(null));
 
-    await expect(
-      PurchaseReturnService.shipReturn("ret-1", "user-1"),
-    ).rejects.toThrow(/tidak ditemukan/i);
+    await expect(ship()).rejects.toThrow(/tidak ditemukan/i);
   });
 
   it("throws when return is not in CONFIRMED status", async () => {
-    vi.mocked(mockPrisma.purchaseReturn.findUnique).mockResolvedValue(
-      mockDraftReturn as never,
-    );
+    const tx = makeTx(mockDraftReturn);
+    useTx(tx);
 
-    await expect(
-      PurchaseReturnService.shipReturn("ret-1", "user-1"),
-    ).rejects.toThrow("Only CONFIRMED returns can be shipped");
+    await expect(ship()).rejects.toThrow("Only CONFIRMED returns can be shipped");
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.purchaseReturn.update).not.toHaveBeenCalled();
   });
 
-  it("ships a confirmed return successfully and triggers auto-journal", async () => {
-    const mockReturnWithItems = {
-      ...mockConfirmedReturn,
-      items: [{ productVariantId: "pv-1", returnedQty: 2, unitCost: 10000 }],
-      purchaseOrder: { orderNumber: "PO-001" },
-    };
-
-    vi.mocked(mockPrisma.purchaseReturn.findUnique)
-      .mockResolvedValueOnce(mockReturnWithItems as never)
-      .mockResolvedValueOnce({ ...mockShippedReturn, items: [] } as never);
-
-    const mockTx = {
-      purchaseReturn: { update: vi.fn().mockResolvedValue(mockShippedReturn) },
-      inventory: { upsert: vi.fn().mockResolvedValue({}) },
-      stockMovement: { createMany: vi.fn().mockResolvedValue({}) },
-    };
-    vi.mocked(mockPrisma.$transaction).mockImplementation(async (cb) =>
-      (cb as (tx: unknown) => Promise<unknown>)(mockTx),
+  it("memotong stok per varian (dijumlahkan, urut) dan menjurnal dalam transaksi yang sama", async () => {
+    const tx = makeTx(
+      shippable([item("pv-2", 5), item("pv-1", 2), item("pv-2", 1)]),
+      [receivedRow("pv-1", 10), receivedRow("pv-2", 10)],
     );
+    useTx(tx);
 
-    mockAutoJournal.handlePurchaseReturnShipped.mockResolvedValue(undefined);
+    await ship();
 
-    const result = await PurchaseReturnService.shipReturn("ret-1", "user-1");
-
-    expect(mockTx.purchaseReturn.update).toHaveBeenCalledWith({
+    expect(mockInventory.validateAndLockStock.mock.calls).toEqual([
+      [tx, "loc-1", "pv-1", 2],
+      [tx, "loc-1", "pv-2", 6],
+    ]);
+    expect(mockInventory.deductStock.mock.calls).toEqual([
+      [tx, "loc-1", "pv-1", 2],
+      [tx, "loc-1", "pv-2", 6],
+    ]);
+    expect(tx.purchaseReturn.update).toHaveBeenCalledWith({
       where: { id: "ret-1" },
       data: { status: PurchaseReturnStatus.SHIPPED },
     });
-    expect(mockTx.inventory.upsert).toHaveBeenCalledWith({
-      where: {
-        locationId_productVariantId: {
-          locationId: "loc-1",
-          productVariantId: "pv-1",
-        },
-      },
-      update: { quantity: { decrement: new Prisma.Decimal(2) } },
-      create: {
-        locationId: "loc-1",
-        productVariantId: "pv-1",
-        quantity: 0,
-      },
-    });
-    expect(mockTx.stockMovement.createMany).toHaveBeenCalledWith({
-      data: [
+    expect(tx.stockMovement.createMany).toHaveBeenCalledWith({
+      data: expect.arrayContaining([
         {
           productVariantId: "pv-1",
           fromLocationId: "loc-1",
@@ -710,90 +732,69 @@ describe("PurchaseReturnService.shipReturn", () => {
           reference: "PR-20260503-0001",
           createdById: "user-1",
         },
-      ],
-    });
-    expect(mockLogActivity).toHaveBeenCalledWith({
-      userId: "user-1",
-      action: "SHIP_PURCHASE_RETURN",
-      entityType: "PurchaseReturn",
-      entityId: "ret-1",
-      details: "Shipped items for Purchase Return PR-20260503-0001",
-      tx: mockTx,
-    });
-    expect(mockAutoJournal.handlePurchaseReturnShipped).toHaveBeenCalledWith(
-      "ret-1",
-    );
-    expect(result).toBeDefined();
-  });
-
-  it("ships with multiple items", async () => {
-    const mockReturnWithItems = {
-      ...mockConfirmedReturn,
-      items: [
-        { productVariantId: "pv-1", returnedQty: 2, unitCost: 10000 },
-        { productVariantId: "pv-2", returnedQty: 5, unitCost: 5000 },
-      ],
-      purchaseOrder: { orderNumber: "PO-001" },
-    };
-
-    vi.mocked(mockPrisma.purchaseReturn.findUnique)
-      .mockResolvedValueOnce(mockReturnWithItems as never)
-      .mockResolvedValueOnce({ ...mockShippedReturn, items: [] } as never);
-
-    const mockTx = {
-      purchaseReturn: { update: vi.fn().mockResolvedValue(mockShippedReturn) },
-      inventory: { upsert: vi.fn().mockResolvedValue({}) },
-      stockMovement: { createMany: vi.fn().mockResolvedValue({}) },
-    };
-    vi.mocked(mockPrisma.$transaction).mockImplementation(async (cb) =>
-      (cb as (tx: unknown) => Promise<unknown>)(mockTx),
-    );
-
-    await PurchaseReturnService.shipReturn("ret-1", "user-1");
-
-    expect(mockTx.inventory.upsert).toHaveBeenCalledTimes(2);
-    expect(mockTx.stockMovement.createMany).toHaveBeenCalledWith({
-      data: expect.arrayContaining([
-        expect.objectContaining({ productVariantId: "pv-1", quantity: 2 }),
-        expect.objectContaining({ productVariantId: "pv-2", quantity: 5 }),
       ]),
     });
+    expect(mockLogActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "SHIP_PURCHASE_RETURN", tx }),
+    );
+    expect(mockAutoJournal.handlePurchaseReturnShipped).toHaveBeenCalledWith(
+      "ret-1",
+      tx,
+    );
   });
 
-  it("continues when auto-journal fails", async () => {
-    const mockReturnWithItems = {
-      ...mockConfirmedReturn,
-      items: [{ productVariantId: "pv-1", returnedQty: 2, unitCost: 10000 }],
-      purchaseOrder: { orderNumber: "PO-001" },
-    };
+  it("menolak bila stok kurang tanpa mengubah status", async () => {
+    const tx = makeTx(shippable([item("pv-1", 2)]), [receivedRow("pv-1", 10)]);
+    useTx(tx);
+    mockInventory.validateAndLockStock.mockRejectedValue(new Error("Stok fisik tidak mencukupi"));
 
-    vi.mocked(mockPrisma.purchaseReturn.findUnique)
-      .mockResolvedValueOnce(mockReturnWithItems as never)
-      .mockResolvedValueOnce({ ...mockShippedReturn, items: [] } as never);
+    await expect(ship()).rejects.toThrow(/tidak mencukupi/);
+    expect(mockInventory.deductStock).not.toHaveBeenCalled();
+    expect(tx.purchaseReturn.update).not.toHaveBeenCalled();
+  });
 
-    const mockTx = {
-      purchaseReturn: { update: vi.fn().mockResolvedValue(mockShippedReturn) },
-      inventory: { upsert: vi.fn().mockResolvedValue({}) },
-      stockMovement: { createMany: vi.fn().mockResolvedValue({}) },
-    };
-    vi.mocked(mockPrisma.$transaction).mockImplementation(async (cb) =>
-      (cb as (tx: unknown) => Promise<unknown>)(mockTx),
+  it("menolak bila total retur PO melebihi jumlah diterima", async () => {
+    const tx = makeTx(
+      shippable([item("pv-1", 4)]),
+      [receivedRow("pv-1", 6), receivedRow("pv-1", 2)],
+      [{ productVariantId: "pv-1", returnedQty: 5 }],
     );
+    useTx(tx);
 
+    await expect(ship()).rejects.toMatchObject({ code: "RETURN_EXCEEDS_RECEIVED" });
+    expect(mockInventory.deductStock).not.toHaveBeenCalled();
+    expect(tx.purchaseReturnItem.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          purchaseReturn: {
+            id: { not: "ret-1" },
+            purchaseOrderId: "po-1",
+            status: {
+              in: [PurchaseReturnStatus.SHIPPED, PurchaseReturnStatus.COMPLETED],
+            },
+          },
+        }),
+      }),
+    );
+  });
+
+  it("melewati cek jumlah diterima bila retur tanpa PO", async () => {
+    const tx = makeTx(shippable([item("pv-1", 4)], { purchaseOrderId: null }));
+    useTx(tx);
+
+    await ship();
+
+    expect(tx.purchaseOrderItem.findMany).not.toHaveBeenCalled();
+    expect(mockInventory.deductStock).toHaveBeenCalled();
+  });
+
+  it("membatalkan seluruh transaksi bila jurnal gagal", async () => {
+    useTx(makeTx(shippable([item("pv-1", 2)]), [receivedRow("pv-1", 10)]));
     mockAutoJournal.handlePurchaseReturnShipped.mockRejectedValue(
       new Error("Journal service unavailable"),
     );
 
-    const result = await PurchaseReturnService.shipReturn("ret-1", "user-1");
-
-    expect(mockLogger.error).toHaveBeenCalledWith(
-      "Failed to generate auto-journal for Purchase Return",
-      expect.objectContaining({
-        returnId: "ret-1",
-        module: "PurchaseReturnService",
-      }),
-    );
-    expect(result).toBeDefined();
+    await expect(ship()).rejects.toThrow("Journal service unavailable");
   });
 });
 

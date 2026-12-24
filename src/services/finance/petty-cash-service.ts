@@ -142,11 +142,17 @@ export class PettyCashService {
         if (!pettyCashAccount) throw new NotFoundError('Account', 'Petty Cash');
 
         return await prisma.$transaction(async (tx) => {
-            // Update status
-            const updated = await tx.pettyCashTransaction.update({
-                where: { id },
+            // Klaim status di dalam transaksi: dua persetujuan bersamaan hanya
+            // boleh menghasilkan satu jurnal.
+            const claimed = await tx.pettyCashTransaction.updateMany({
+                where: { id, status: 'DRAFT' },
                 data: { status: 'POSTED' },
             });
+            if (claimed.count === 0)
+                throw new BusinessRuleError(
+                    'Hanya transaksi berstatus DRAFT yang dapat disetujui',
+                    { transactionId: id },
+                );
 
             // Post to Journal
             const journalData: CreateJournalEntryInput = {
@@ -175,12 +181,10 @@ export class PettyCashService {
             const journal = await createJournalEntry(journalData, tx);
             await postJournal(journal.id, userId, tx);
 
-            await tx.pettyCashTransaction.update({
+            return tx.pettyCashTransaction.update({
                 where: { id },
                 data: { journalEntryId: journal.id },
             });
-
-            return updated;
         });
     }
 

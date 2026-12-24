@@ -254,4 +254,23 @@ describe('deletePayment — pembersihan pointer remittance', () => {
         expect(tx.salesRemittanceItem.updateMany).not.toHaveBeenCalled();
         expect(tx.payment.delete).not.toHaveBeenCalled();
     });
+
+    it('pembayaran supplier yang sudah direkonsiliasi tidak bisa dihapus', async () => {
+        tx.payment.findUnique.mockResolvedValue({
+            id: 'pay-4',
+            amount: 300,
+            invoiceId: null,
+            purchaseInvoiceId: 'pinv-1',
+            purchaseInvoice: { id: 'pinv-1', paidAmount: 300, totalAmount: 900, dueDate: null },
+        });
+        tx.journalEntry.findMany.mockResolvedValue([
+            { entryDate: new Date(), lines: [{ reconciledAt: new Date(), bankReconciliationItems: [] }] },
+        ]);
+
+        const res = await deletePayment('pay-4');
+
+        expect(res.success).toBe(false);
+        expect(tx.purchaseInvoice.update).not.toHaveBeenCalled();
+        expect(tx.payment.delete).not.toHaveBeenCalled();
+    });
 });
