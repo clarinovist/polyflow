@@ -346,6 +346,7 @@ function makeGenerateDb() {
     payslip: { findMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     attendanceRecord: { findMany: vi.fn(), count: vi.fn() },
     leaveRequest: { findMany: vi.fn() },
+    appSetting: { findUnique: vi.fn() },
   };
   const db = {
     $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) =>

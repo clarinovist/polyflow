@@ -1,9 +1,11 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { withTenant } from '@/lib/core/tenant';
 import { prisma } from '@/lib/core/prisma';
 import { ValidationError, safeAction } from '@/lib/errors/errors';
 import { requireHrdApprover, requireHrdFinance } from '@/lib/auth/hrd-access';
+import { hasAnyRole } from '@/lib/auth/roles';
 import { logActivity } from '@/lib/tools/audit';
 import { serializeData } from '@/lib/utils/utils';
 import type { Prisma } from '@prisma/client';
@@ -17,6 +19,8 @@ import {
     type RecordLoanPaymentInput,
     type UpdateDraftPayslipInput,
 } from '@/services/hrd/payroll-monthly-service';
+import { readProrateNewEmployee } from '@/services/hrd/payroll-prorate-setting-reader';
+import { saveProrateNewEmployee } from '@/services/hrd/payroll-prorate-setting-writer';
 
 // ─── Validasi batas server action ───
 
@@ -190,12 +194,24 @@ function auditClosePeriod(userId: string, periodId: string) {
     };
 }
 
+function factBoolean(facts: Facts, key: string, operation: string): boolean {
+    const value = facts?.[key];
+    if (typeof value !== 'boolean') throw missingFact(operation, key);
+    return value;
+}
+
 function auditRecomputeProration(userId: string, payslipId: string) {
     return async (tx: Tx, facts: Facts): Promise<void> => {
         const op = 'hitung ulang potongan absensi';
         const employeeId = factString(facts, 'employeeId', op);
         const absentDays = factNumber(facts, 'absentDays', op);
         const deductibleLeaveDays = factNumber(facts, 'deductibleLeaveDays', op);
+        const beforeJoinDays = factNumber(facts, 'beforeJoinDays', op);
+        const isBeforeJoinDeducted = factBoolean(
+            facts,
+            'isBeforeJoinDeducted',
+            op,
+        );
         const previousProration = factNumber(facts, 'previousProration', op);
         const prorationDeduction = factNumber(facts, 'prorationDeduction', op);
         await logActivity({
@@ -203,12 +219,14 @@ function auditRecomputeProration(userId: string, payslipId: string) {
             action: 'PAYSLIP_PRORATION_RECOMPUTED',
             entityType: 'Payslip',
             entityId: payslipId,
-            details: `Recomputed attendance proration for employee=${employeeId}: ${previousProration} -> ${prorationDeduction} (absent=${absentDays}, unpaidLeave=${deductibleLeaveDays})`,
+            details: `Recomputed attendance proration for employee=${employeeId}: ${previousProration} -> ${prorationDeduction} (absent=${absentDays}, unpaidLeave=${deductibleLeaveDays}, beforeJoin=${beforeJoinDays}${isBeforeJoinDeducted ? '' : ' not deducted'})`,
             changes: {
                 previousProration,
                 prorationDeduction,
                 absentDays,
                 deductibleLeaveDays,
+                beforeJoinDays,
+                isBeforeJoinDeducted,
             },
             tx,
         });
@@ -335,6 +353,34 @@ export const listPayrollPeriods = withTenant(
         return safeAction(async () => {
             await requireHrdFinance();
             return PayrollMonthlyService.listPeriods(prisma);
+        });
+    },
+);
+
+export const getProrateNewEmployeeSetting = withTenant(
+    async function getProrateNewEmployeeSetting() {
+        return safeAction(async () => {
+            const session = await requireHrdFinance();
+            return {
+                isEnabled: await readProrateNewEmployee(prisma),
+                canEdit: hasAnyRole(session.user, ['ADMIN', 'HRD']),
+            };
+        });
+    },
+);
+
+/** Input `{ isEnabled: boolean }`; skema dan audit ada di service. */
+export const updateProrateNewEmployeeSetting = withTenant(
+    async function updateProrateNewEmployeeSetting(input: unknown) {
+        return safeAction(async () => {
+            const session = await requireHrdApprover();
+            const isEnabled = await saveProrateNewEmployee(
+                prisma,
+                input,
+                session.user.id,
+            );
+            revalidatePath('/hrd/payroll-monthly');
+            return { isEnabled };
         });
     },
 );

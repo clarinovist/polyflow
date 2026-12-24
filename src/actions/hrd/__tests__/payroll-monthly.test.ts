@@ -101,6 +101,8 @@ const RECOMPUTE_FACTS = {
     employeeId: 'emp-1',
     absentDays: 2,
     deductibleLeaveDays: 1,
+    beforeJoinDays: 6,
+    isBeforeJoinDeducted: true,
     previousProration: 100000,
     prorationDeduction: 350000,
 };
@@ -731,12 +733,14 @@ describe('payroll-monthly actions — audit di dalam transaksi', () => {
                     entityType: 'Payslip',
                     entityId: 'ps-1',
                     details:
-                        'Recomputed attendance proration for employee=emp-1: 100000 -> 350000 (absent=2, unpaidLeave=1)',
+                        'Recomputed attendance proration for employee=emp-1: 100000 -> 350000 (absent=2, unpaidLeave=1, beforeJoin=6)',
                     changes: {
                         previousProration: 100000,
                         prorationDeduction: 350000,
                         absentDays: 2,
                         deductibleLeaveDays: 1,
+                        beforeJoinDays: 6,
+                        isBeforeJoinDeducted: true,
                     },
                     tx: fakeTx,
                 }),
@@ -757,7 +761,7 @@ describe('payroll-monthly actions — audit di dalam transaksi', () => {
             expect(logActivity).not.toHaveBeenCalled();
         });
 
-        it.each(['employeeId', 'absentDays', 'deductibleLeaveDays', 'previousProration', 'prorationDeduction'])(
+        it.each(['employeeId', 'absentDays', 'deductibleLeaveDays', 'beforeJoinDays', 'isBeforeJoinDeducted', 'previousProration', 'prorationDeduction'])(
             'aborts without a half audit when fact %s is missing',
             async (missing) => {
                 const facts: Record<string, unknown> = { ...RECOMPUTE_FACTS };

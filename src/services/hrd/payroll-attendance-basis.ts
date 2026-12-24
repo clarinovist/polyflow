@@ -7,6 +7,8 @@
  *  3. covered by APPROVED unpaid leave   → deducted 1 day
  *  4. an ABSENT record (deduped per date)→ deducted 1 day
  *  5. no record, no leave, date <= today (WIB) and >= joinDate → missing (warning only)
+ * A date before joinDate with none of the outcomes above → beforeJoin, deducted only
+ * when the tenant rule "prorata karyawan baru" is on (payroll-prorate-setting-reader.ts).
  * An ON_LEAVE record not covered by any APPROVED leave is paid and counted as unlinked.
  * Sundays are never counted. Dates are date-only values at UTC midnight (@db.Date).
  */
@@ -60,6 +62,8 @@ export interface AttendanceBasis {
     paidLeaveDays: number;
     missingDays: number;
     unlinkedLeaveDays: number;
+    /** Hari Senin–Sabtu sebelum joinDate tanpa clock-in, izin, atau ABSENT. */
+    beforeJoinDays: number;
 }
 
 export interface DayRecordFlags {
@@ -140,6 +144,7 @@ export function computeAttendanceBasis(
         missing: 0,
         none: 0,
     };
+    let beforeJoinDays = 0;
 
     for (
         let t = dateKey(input.periodStart);
@@ -156,6 +161,8 @@ export function computeAttendanceBasis(
             isMissingEligible,
         );
         counts[outcome] += 1;
+        // Hanya 'none', supaya hari alpa/izin tidak dipotong dua kali.
+        if (t < joinTime && outcome === 'none') beforeJoinDays += 1;
     }
 
     return {
@@ -165,20 +172,30 @@ export function computeAttendanceBasis(
         paidLeaveDays: counts.paidLeave,
         missingDays: counts.missing,
         unlinkedLeaveDays: counts.unlinkedLeave,
+        beforeJoinDays,
     };
 }
 
-/** round2(monthlySalary ÷ workingDays × (absent + deductible leave days)). */
+/**
+ * round2(monthlySalary ÷ workingDays × deducted days), paling banyak sebesar gaji
+ * pokok. Deducted days = absent + deductible leave, plus beforeJoinDays when the
+ * tenant rule "prorata karyawan baru" is on.
+ */
 export function computeAttendanceProration(
     monthlySalary: number,
     basis: Pick<
         AttendanceBasis,
-        'workingDays' | 'absentDays' | 'deductibleLeaveDays'
+        'workingDays' | 'absentDays' | 'deductibleLeaveDays' | 'beforeJoinDays'
     >,
+    shouldDeductBeforeJoin: boolean,
 ): number {
     if (basis.workingDays <= 0) return 0;
     const dailyRate = monthlySalary / basis.workingDays;
-    return round2(dailyRate * (basis.absentDays + basis.deductibleLeaveDays));
+    const deductedDays =
+        basis.absentDays +
+        basis.deductibleLeaveDays +
+        (shouldDeductBeforeJoin ? basis.beforeJoinDays : 0);
+    return Math.min(round2(dailyRate * deductedDays), monthlySalary);
 }
 
 // ── DB loading (set-based: one query for records, one for leaves) ──
@@ -203,6 +220,15 @@ export function todayWibDate(): Date {
 /** joinDate is a plain DateTime: normalise it to its WIB calendar date. */
 export function joinDateToWibDate(joinDate: Date | null): Date | null {
     return joinDate ? wibDateFrom(joinDate) : null;
+}
+
+/** false bila karyawan baru masuk (WIB) setelah akhir periode: belum berhak slip. */
+export function isJoinedByPeriodEnd(
+    joinDate: Date | null,
+    bounds: PeriodBounds,
+): boolean {
+    const joinWibDate = joinDateToWibDate(joinDate);
+    return joinWibDate === null || joinWibDate <= bounds.periodEnd;
 }
 
 export interface AttendanceSources {

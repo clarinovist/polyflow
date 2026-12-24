@@ -76,13 +76,13 @@ describe('Employee360PayrollMonthlyTab labels', () => {
         } as never);
     });
 
-    it('uses "Potongan absensi" and Indonesian payslip status labels', async () => {
+    it('uses "Potongan absensi & prorata" and Indonesian payslip status labels', async () => {
         const { container } = render(
             <Employee360PayrollMonthlyTab employeeId="e-1" />,
         );
         await waitFor(() => expect(screen.getByText('Januari 2026')).toBeTruthy());
 
-        expect(screen.getByText('Potongan absensi')).toBeTruthy();
+        expect(screen.getByText('Potongan absensi & prorata')).toBeTruthy();
         expect(screen.getByText('Draf')).toBeTruthy();
         expect(screen.getByText('Difinalisasi')).toBeTruthy();
         expect(screen.getByText('Dibayar')).toBeTruthy();

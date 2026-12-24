@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { PayrollMonthlyManager } from '@/components/hrd/PayrollMonthlyManager';
+import { ProrateNewEmployeeCard } from '@/components/hrd/ProrateNewEmployeeCard';
 import { PageHeader } from '@/components/ui/page-header';
 
 export default function PayrollMonthlyPage() {
@@ -17,6 +18,7 @@ export default function PayrollMonthlyPage() {
                     </Link>
                 }
             />
+            <ProrateNewEmployeeCard />
             <PayrollMonthlyManager />
         </div>
     );

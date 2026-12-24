@@ -25,7 +25,8 @@ import {
 } from './payslipDraftInput';
 import { PayslipAttendanceSection } from './PayslipAttendanceSection';
 
-const PRORATION_LABEL = 'Potongan absensi (alpa & izin tidak dibayar)';
+const PRORATION_LABEL =
+    'Potongan absensi & prorata (alpa, izin tidak dibayar, sebelum masuk)';
 
 type Payslip = {
     id: string;
@@ -65,7 +66,7 @@ const DRAFT_FIELD_LABELS: Record<DraftAmountField, string> = {
     thrAmount: 'THR',
     bpjsDeduction: 'BPJS',
     loanDeduction: 'Kasbon',
-    prorationDeduction: 'Potongan absensi',
+    prorationDeduction: 'Potongan absensi & prorata',
     otherDeductions: 'Potongan lain',
 };
 
@@ -273,7 +274,7 @@ export function PayslipsPeriodView({
                             <th className="p-2 text-right">BPJS</th>
                             <th className="p-2 text-right">Kasbon</th>
                             <th className="p-2 text-right" title={PRORATION_LABEL}>
-                                Potongan absensi
+                                Potongan absensi & prorata
                             </th>
                             <th className="p-2 text-right">Net Pay</th>
                             <th className="p-2">Status</th>

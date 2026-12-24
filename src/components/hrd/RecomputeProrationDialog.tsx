@@ -77,15 +77,16 @@ function RecomputeBody({
             <DialogHeader>
                 <DialogTitle>Hitung Ulang Potongan Absensi</DialogTitle>
                 <DialogDescription>
-                    Potongan dihitung ulang dari data absensi dan izin saat
-                    ini. Nilai yang diisi manual akan ditimpa, dan perubahan
-                    yang belum disimpan di form koreksi akan hilang.
+                    Potongan dihitung ulang dari data absensi, izin, tanggal
+                    masuk, dan pengaturan prorata saat ini. Nilai yang diisi
+                    manual akan ditimpa, dan perubahan yang belum disimpan di
+                    form koreksi akan hilang.
                 </DialogDescription>
             </DialogHeader>
             <div className="space-y-1">
                 <Row label="Karyawan" value={target.employeeName} />
                 <Row
-                    label="Potongan absensi saat ini"
+                    label="Potongan absensi & prorata saat ini"
                     value={formatIdr(target.prorationDeduction)}
                 />
             </div>

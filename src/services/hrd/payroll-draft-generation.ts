@@ -7,6 +7,7 @@ import { BusinessRuleError, NotFoundError } from '@/lib/errors/errors';
 import {
     basisFromSources,
     computeAttendanceProration,
+    isJoinedByPeriodEnd,
     loadAttendanceSources,
     periodBounds,
     todayWibDate,
@@ -19,6 +20,7 @@ import {
     round2,
     sumLoanDeductions,
 } from './payroll-monthly-math';
+import { readProrateNewEmployee } from './payroll-prorate-setting-reader';
 import { runOnCommit, type PayrollTxOptions } from './payroll-tx-options';
 
 type TxClient = Prisma.TransactionClient;
@@ -55,6 +57,7 @@ interface DraftContext {
     bounds: PeriodBounds;
     today: Date;
     sources: AttendanceSources;
+    shouldDeductBeforeJoin: boolean;
 }
 
 export interface DraftWarning {
@@ -87,7 +90,11 @@ function buildDraftPayslipData(
         emp.allowances.reduce((s, a) => s + Number(a.amount), 0),
     );
     const basis = basisFromSources(ctx.sources, emp, ctx.bounds, ctx.today);
-    const prorationDeduction = computeAttendanceProration(monthlySalary, basis);
+    const prorationDeduction = computeAttendanceProration(
+        monthlySalary,
+        basis,
+        ctx.shouldDeductBeforeJoin,
+    );
     const bpjsDeduction = emp.bpjsParticipant
         ? round2(Number(emp.bpjsEmployeeDeduction ?? 0))
         : 0;
@@ -135,8 +142,15 @@ function buildDraftPayslipData(
     return { data, warning };
 }
 
-/** Active MONTHLY employees, and those without a payslip yet in this period. */
-async function loadDraftCandidates(tx: TxClient, periodId: string) {
+/**
+ * Active MONTHLY employees, and those to draft: no payslip yet in this period and
+ * already joined by the end of it.
+ */
+async function loadDraftCandidates(
+    tx: TxClient,
+    periodId: string,
+    bounds: PeriodBounds,
+) {
     const employees = await tx.employee.findMany({
         where: { payType: 'MONTHLY', status: 'ACTIVE' },
         include: {
@@ -151,7 +165,11 @@ async function loadDraftCandidates(tx: TxClient, periodId: string) {
     const existingIds = new Set(existing.map((p) => p.employeeId));
     return {
         employees,
-        candidates: employees.filter((e) => !existingIds.has(e.id)),
+        candidates: employees.filter(
+            (e) =>
+                !existingIds.has(e.id) &&
+                isJoinedByPeriodEnd(e.joinDate, bounds),
+        ),
     };
 }
 
@@ -168,7 +186,11 @@ export async function generateDraftsInTx(
     }
 
     const bounds = periodBounds(input.year, input.month);
-    const { employees, candidates } = await loadDraftCandidates(tx, period.id);
+    const { employees, candidates } = await loadDraftCandidates(
+        tx,
+        period.id,
+        bounds,
+    );
     const sources = await loadSourcesFor(tx, candidates, bounds);
 
     const ctx: DraftContext = {
@@ -178,6 +200,7 @@ export async function generateDraftsInTx(
         bounds,
         today: todayWibDate(),
         sources,
+        shouldDeductBeforeJoin: await readProrateNewEmployee(tx),
     };
     const warnings: DraftWarning[] = [];
     let created = 0;
@@ -234,6 +257,8 @@ export interface PayslipAttendanceBasis extends AttendanceBasis {
     periodYear: number;
     periodMonth: number;
     dailyRate: number;
+    /** false = pengaturan prorata karyawan baru mati: beforeJoinDays tidak dipotong. */
+    isBeforeJoinDeducted: boolean;
 }
 
 async function computeSlipBasis(
@@ -276,9 +301,11 @@ export async function readPayslipAttendanceBasis(
 ): Promise<PayslipAttendanceBasis> {
     const slip = await findSlipForBasis(client, payslipId);
     const basis = await computeSlipBasis(client, slip);
+    const isBeforeJoinDeducted = await readProrateNewEmployee(client);
     const baseSalary = Number(slip.baseSalary);
     return {
         ...basis,
+        isBeforeJoinDeducted,
         payslipId: slip.id,
         employeeId: slip.employeeId,
         periodYear: slip.payrollPeriod.year,
@@ -300,6 +327,7 @@ export async function recomputeProrationInTx(
 ) {
     const slip = await findSlipForBasis(tx, payslipId);
     const basis = await computeSlipBasis(tx, slip);
+    const isBeforeJoinDeducted = await readProrateNewEmployee(tx);
     const previousProration = Number(slip.prorationDeduction);
     const amounts = computePayslipAmounts({
         baseSalary: Number(slip.baseSalary),
@@ -308,6 +336,7 @@ export async function recomputeProrationInTx(
         prorationDeduction: computeAttendanceProration(
             Number(slip.baseSalary),
             basis,
+            isBeforeJoinDeducted,
         ),
         bpjsDeduction: Number(slip.bpjsDeduction),
         loanDeduction: Number(slip.loanDeduction),
@@ -326,6 +355,8 @@ export async function recomputeProrationInTx(
         employeeId: slip.employeeId,
         absentDays: basis.absentDays,
         deductibleLeaveDays: basis.deductibleLeaveDays,
+        beforeJoinDays: basis.beforeJoinDays,
+        isBeforeJoinDeducted,
         previousProration,
         prorationDeduction: amounts.prorationDeduction,
     });

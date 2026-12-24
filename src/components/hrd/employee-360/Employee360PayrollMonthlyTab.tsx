@@ -194,7 +194,7 @@ export function Employee360PayrollMonthlyTab({ employeeId }: Props) {
                                             Kasbon
                                         </TableHead>
                                         <TableHead className="text-right">
-                                            Potongan absensi
+                                            Potongan absensi &amp; prorata
                                         </TableHead>
                                         <TableHead className="text-right">
                                             Net Pay

@@ -62,6 +62,7 @@ function makeGenerateDb() {
         payslip: { findMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
         attendanceRecord: { findMany: vi.fn(), count: vi.fn() },
         leaveRequest: { findMany: vi.fn() },
+        appSetting: { findUnique: vi.fn() },
     };
     const db = {
         $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -212,7 +213,7 @@ describe('PayrollMonthlyService.generateDrafts — attendance-based proration', 
         });
     });
 
-    it('does not warn about dates after today or before the join date', async () => {
+    it('does not warn about dates after today or before the join date, but prorates the latter', async () => {
         const { db, tx } = makeGenerateDb();
         vi.setSystemTime(new Date('2026-06-10T03:00:00.000Z')); // Wed 10 Jun, WIB
         tx.employee.findMany.mockResolvedValue([
@@ -228,7 +229,10 @@ describe('PayrollMonthlyService.generateDrafts — attendance-based proration', 
         const result = await PayrollMonthlyService.generateDrafts(db as any, JUNE);
 
         expect(result.warnings).toEqual([]);
-        expect(tx.payslip.create.mock.calls[0][0].data.prorationDeduction).toBe(0);
+        // 1-6 Juni sebelum masuk: 3.000.000 / 26 x 6
+        expect(tx.payslip.create.mock.calls[0][0].data.prorationDeduction).toBe(
+            692_307.69,
+        );
     });
 
     it('uses the WIB calendar date for "today"', async () => {
@@ -269,9 +273,11 @@ function makeRecomputeDb() {
         payslip: { updateMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
         attendanceRecord: { findMany: vi.fn() },
         leaveRequest: { findMany: vi.fn() },
+        appSetting: { findUnique: vi.fn() },
     };
     const db = {
         $transaction: vi.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+        appSetting: tx.appSetting,
         payslip: tx.payslip,
         attendanceRecord: tx.attendanceRecord,
         leaveRequest: tx.leaveRequest,
@@ -393,6 +399,8 @@ describe('PayrollMonthlyService.recomputeDraftProration', () => {
             employeeId: 'e1',
             absentDays: 1,
             deductibleLeaveDays: 1,
+            beforeJoinDays: 0,
+            isBeforeJoinDeducted: true,
             previousProration: 999_999,
             prorationDeduction: 230_769.23,
         });
@@ -467,6 +475,8 @@ describe('PayrollMonthlyService.getAttendanceBasis', () => {
             paidLeaveDays: 1,
             missingDays: 0,
             unlinkedLeaveDays: 1,
+            beforeJoinDays: 0,
+            isBeforeJoinDeducted: true,
         });
         expect(db.$transaction).not.toHaveBeenCalled();
         expect(tx.payslip.updateMany).not.toHaveBeenCalled();

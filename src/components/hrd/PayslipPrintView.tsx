@@ -164,7 +164,10 @@ export function PayslipPrintView({ period, payslips }: Props) {
                         ))}
                         {p.prorationDeduction > 0 && (
                             <div className="line deduction">
-                                <span>Potongan absensi (alpa &amp; izin tidak dibayar)</span>
+                                <span>
+                                    Potongan absensi &amp; prorata (alpa, izin
+                                    tidak dibayar, sebelum masuk)
+                                </span>
                                 <span className="amount">
                                     -{formatIdr(p.prorationDeduction)}
                                 </span>

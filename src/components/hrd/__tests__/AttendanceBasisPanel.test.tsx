@@ -108,6 +108,47 @@ describe('AttendanceBasisPanel', () => {
         expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    it('hides the before-join row when there are no such days', async () => {
+        mockedGet.mockResolvedValue({
+            success: true,
+            data: { ...BASIS, beforeJoinDays: 0, isBeforeJoinDeducted: true },
+        } as never);
+
+        render(<AttendanceBasisPanel payslipId="ps-1" />);
+
+        await waitFor(() => expect(screen.getByText('Alpa')).toBeTruthy());
+        expect(screen.queryByText('Sebelum tanggal masuk')).toBeNull();
+    });
+
+    it('shows the before-join row without a note when it is deducted', async () => {
+        mockedGet.mockResolvedValue({
+            success: true,
+            data: { ...BASIS, beforeJoinDays: 12, isBeforeJoinDeducted: true },
+        } as never);
+
+        render(<AttendanceBasisPanel payslipId="ps-1" />);
+
+        await waitFor(() =>
+            expect(screen.getByTestId('basis-beforeJoinDays').textContent).toBe(
+                '12 hari',
+            ),
+        );
+        expect(screen.queryByText(/tidak dipotong karena/)).toBeNull();
+    });
+
+    it('notes that days before joining are not deducted when the rule is off', async () => {
+        mockedGet.mockResolvedValue({
+            success: true,
+            data: { ...BASIS, beforeJoinDays: 12, isBeforeJoinDeducted: false },
+        } as never);
+
+        render(<AttendanceBasisPanel payslipId="ps-1" />);
+
+        await waitFor(() =>
+            expect(screen.getByText(/tidak dipotong karena/)).toBeTruthy(),
+        );
+    });
+
     it('reloads when refreshKey changes', async () => {
         mockedGet.mockResolvedValue({ success: true, data: BASIS } as never);
         const { rerender } = render(

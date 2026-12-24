@@ -261,6 +261,7 @@ describe('computeAttendanceBasis', () => {
             paidLeaveDays: 0,
             missingDays: 0,
             unlinkedLeaveDays: 0,
+            beforeJoinDays: 0,
         });
     });
 
@@ -280,13 +281,15 @@ describe('computeAttendanceProration', () => {
             workingDays: 26,
             absentDays: 1,
             deductibleLeaveDays: 0,
-        });
+            beforeJoinDays: 0,
+        }, true);
         expect(one).toBe(115_384.62);
         const three = computeAttendanceProration(3_000_000, {
             workingDays: 26,
             absentDays: 1,
             deductibleLeaveDays: 2,
-        });
+            beforeJoinDays: 0,
+        }, true);
         expect(three).toBe(346_153.85);
     });
 
@@ -296,14 +299,16 @@ describe('computeAttendanceProration', () => {
                 workingDays: 26,
                 absentDays: 0,
                 deductibleLeaveDays: 0,
-            }),
+                beforeJoinDays: 0,
+            }, true),
         ).toBe(0);
         expect(
             computeAttendanceProration(3_000_000, {
                 workingDays: 0,
                 absentDays: 2,
                 deductibleLeaveDays: 0,
-            }),
+                beforeJoinDays: 0,
+            }, true),
         ).toBe(0);
     });
 });

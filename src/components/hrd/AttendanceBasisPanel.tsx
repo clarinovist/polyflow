@@ -56,6 +56,24 @@ function Row({ id, label, value }: { id: string; label: string; value: string })
     );
 }
 
+function BeforeJoinRow({ basis }: { basis: AttendanceBasis }) {
+    return (
+        <>
+            <Row
+                id="beforeJoinDays"
+                label="Sebelum tanggal masuk"
+                value={`${basis.beforeJoinDays} hari`}
+            />
+            {!basis.isBeforeJoinDeducted && (
+                <p className="text-amber-700">
+                    Hari sebelum tanggal masuk tidak dipotong karena pengaturan
+                    &quot;Prorata karyawan baru&quot; mati.
+                </p>
+            )}
+        </>
+    );
+}
+
 function BasisRows({ basis }: { basis: AttendanceBasis }) {
     return (
         <div className="space-y-1">
@@ -72,6 +90,7 @@ function BasisRows({ basis }: { basis: AttendanceBasis }) {
                 label="Tarif harian"
                 value={formatIdr(basis.dailyRate)}
             />
+            {basis.beforeJoinDays > 0 && <BeforeJoinRow basis={basis} />}
             {basis.missingDays > 0 && (
                 <p className="pt-1 text-amber-700">
                     {basis.missingDays} hari kerja tanpa catatan absensi tidak

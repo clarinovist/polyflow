@@ -393,8 +393,9 @@ export const PayrollMonthlyService = {
      * (period, employee) constraint and is reported instead of leaving half a batch.
      *
      * Proration follows the attendance basis (payroll-attendance-basis.ts): alpa and
-     * approved unpaid-type leave are deducted; days with no record only produce a
-     * warning (`warnings`), never a deduction.
+     * approved unpaid-type leave are deducted, plus days before joinDate when the
+     * tenant rule is on; days with no record only produce a warning (`warnings`),
+     * never a deduction. Employees joining after the period get no payslip.
      */
     async generateDrafts(
         db: PrismaClient,

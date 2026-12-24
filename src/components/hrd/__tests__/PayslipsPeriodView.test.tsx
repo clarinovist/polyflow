@@ -65,7 +65,7 @@ describe('PayslipsPeriodView — potongan absensi', () => {
 
         await waitFor(() => expect(screen.getByText(/Budi Draft/)).toBeTruthy());
 
-        expect(screen.getByText('Potongan absensi')).toBeTruthy();
+        expect(screen.getByText('Potongan absensi & prorata')).toBeTruthy();
         expect(screen.queryByText('Prorata')).toBeNull();
     });
 
@@ -80,7 +80,9 @@ describe('PayslipsPeriodView — potongan absensi', () => {
             screen.getByRole('button', { name: 'Hitung ulang potongan absensi' }),
         ).toBeTruthy();
         expect(
-            screen.getByText('Potongan absensi (alpa & izin tidak dibayar)'),
+            screen.getByText(
+                'Potongan absensi & prorata (alpa, izin tidak dibayar, sebelum masuk)',
+            ),
         ).toBeTruthy();
     });
 
