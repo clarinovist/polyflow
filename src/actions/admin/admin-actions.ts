@@ -33,14 +33,18 @@ function quoteIdentifier(identifier: string): string {
     return `"${identifier.replace(/"/g, '""')}"`;
 }
 
+/** ADMIN tenant bukan super admin; pengelolaan tenant khusus super admin. */
+async function requireSuperAdmin() {
+    const session = await auth();
+    if (!session?.user || !session.user.isSuperAdmin) {
+        throw new AuthorizationError('Super Admin access required.');
+    }
+    return session;
+}
+
 export async function createAndProvisionTenant(formData: FormData) {
     return safeAction(async () => {
-        const session = await auth();
-        if (session?.user?.role !== Role.ADMIN) {
-            throw new AuthorizationError(
-                'Unauthorized: Super Admin access required.',
-            );
-        }
+        const session = await requireSuperAdmin();
 
         const name = formData.get('name') as string;
         const subdomain = formData.get('subdomain') as string;
@@ -220,12 +224,7 @@ export async function createAndProvisionTenant(formData: FormData) {
 
 export async function updateTenant(tenantId: string, formData: FormData) {
     return safeAction(async () => {
-        const session = await auth();
-        if (session?.user?.role !== Role.ADMIN) {
-            throw new AuthorizationError(
-                'Unauthorized: Super Admin access required.',
-            );
-        }
+        const session = await requireSuperAdmin();
 
         const name = formData.get('name') as string;
         const subdomain = formData.get('subdomain') as string;
@@ -315,12 +314,7 @@ export async function setTenantStatus(
     status: 'ACTIVE' | 'SUSPENDED' | 'TRIAL',
 ) {
     return safeAction(async () => {
-        const session = await auth();
-        if (session?.user?.role !== Role.ADMIN) {
-            throw new AuthorizationError(
-                'Unauthorized: Super Admin access required.',
-            );
-        }
+        const session = await requireSuperAdmin();
 
         if (!['ACTIVE', 'SUSPENDED', 'TRIAL'].includes(status)) {
             throw new BusinessRuleError('Status tenant tidak valid.');
@@ -359,12 +353,7 @@ export async function resetTenantAdminPassword(
     formData: FormData,
 ) {
     return safeAction(async () => {
-        const session = await auth();
-        if (session?.user?.role !== Role.ADMIN) {
-            throw new AuthorizationError(
-                'Unauthorized: Super Admin access required.',
-            );
-        }
+        const session = await requireSuperAdmin();
 
         const newPassword = formData.get('newPassword') as string;
         if (!newPassword || newPassword.length < 6) {
@@ -458,12 +447,7 @@ export async function updateTenantModule(
     expiresAt?: string | null,
 ) {
     return safeAction(async () => {
-        const session = await auth();
-        if (session?.user?.role !== Role.ADMIN) {
-            throw new AuthorizationError(
-                'Unauthorized: Super Admin access required.',
-            );
-        }
+        const session = await requireSuperAdmin();
 
         const tenant = await prisma.tenant.findUnique({
             where: { id: tenantId },

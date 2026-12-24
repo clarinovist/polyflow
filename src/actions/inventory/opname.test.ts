@@ -57,6 +57,13 @@ vi.mock('@/auth', () => ({
     auth: vi.fn(),
 }));
 
+vi.mock('@/lib/tools/auth-checks', () => ({
+    requireAuth: vi.fn(async () => ({
+        user: { id: 'user-1', role: 'WAREHOUSE' },
+    })),
+    requireRole: vi.fn(),
+}));
+
 vi.mock('@/services/accounting/accounting-service', () => ({
     AccountingService: {
         recordInventoryMovement: vi.fn(),

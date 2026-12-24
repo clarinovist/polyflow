@@ -15,10 +15,9 @@ vi.mock('@/lib/core/tenant', () => ({
     withTenant: (fn: any) => fn,
 }));
 
+// Sesi requireAuth sama dengan sesi auth(), seperti di aplikasi.
 vi.mock('@/lib/tools/auth-checks', () => ({
-    requireAuth: vi.fn().mockResolvedValue({
-        user: { id: 'actor-1', role: 'PRODUCTION' },
-    }),
+    requireAuth: vi.fn(async () => (await import('@/auth')).auth()),
 }));
 
 vi.mock('@/lib/tools/audit', () => ({
@@ -90,7 +89,9 @@ describe('employees action — salary access control', () => {
             expect(res.success).toBe(true);
             if (res.success) {
                 expect(res.data.dailyRate).toBe(150000);
-                expect(res.data.pinHash).toBe('hashed-pin');
+                // pinHash tidak dikirim ke peran apa pun.
+                expect(res.data.pinHash).toBeNull();
+                expect(res.data.hasPin).toBe(true);
             }
         });
 

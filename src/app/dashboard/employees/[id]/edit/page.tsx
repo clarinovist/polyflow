@@ -21,8 +21,8 @@ export default async function EditEmployeePage({
         notFound();
     }
 
-    const employee = result.data as Employee;
-    const hasPin = Boolean(employee.pinHash);
+    const { hasPin, ...rest } = result.data;
+    const employee = rest as Employee;
 
     // Strip pinHash before passing to client component
     const { pinHash: _pinHash, ...employeeData } = employee;

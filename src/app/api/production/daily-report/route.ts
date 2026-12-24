@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { auth } from '@/auth';
 import { withTenantRoute } from '@/lib/core/tenant';
 import { prisma } from '@/lib/core/prisma';
 import { ProductionExecutionService } from '@/services/production/execution-service';
 import { productionOutputSchema } from '@/lib/schemas/production';
 import { requireModuleOrNextResponse } from '@/lib/modules/guard';
+import { requireApiAuth } from '@/lib/tools/api-auth';
+import { PRODUCTION_REPORT_ROLES } from '@/lib/auth/role-guards';
 
 // We expect an array of valid production output objects
 const bulkDailyReportSchema = z.array(productionOutputSchema);
@@ -17,19 +18,17 @@ export const POST = withTenantRoute(async function POST(req: NextRequest) {
         if (denied) return denied;
 
         // Auth strategy: accept EITHER a valid API key (for device/machine integrations)
-        // OR a valid NextAuth session (for calls from the kiosk frontend)
+        // OR a logged-in user with a production role.
         const authHeader = req.headers.get('authorization');
         const apiKey = process.env.API_SECRET_KEY;
         const hasValidApiKey = apiKey && authHeader === `Bearer ${apiKey}`;
 
-        // Fallback to NextAuth session (used by kiosk UI)
-        const session = hasValidApiKey ? null : await auth();
-
-        if (!hasValidApiKey && !session) {
-            return NextResponse.json(
-                { error: 'Unauthorized' },
-                { status: 401 },
-            );
+        if (!hasValidApiKey) {
+            const guard = await requireApiAuth(req, [
+                ...PRODUCTION_REPORT_ROLES,
+                'ADMIN',
+            ]);
+            if (guard.response) return guard.response;
         }
 
         const body = await req.json();

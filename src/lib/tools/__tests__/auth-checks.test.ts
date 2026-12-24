@@ -150,7 +150,7 @@ describe('requireAuth', () => {
         expect(result).toEqual(mockSession);
         expect(prisma.user.findUnique).toHaveBeenCalledWith({
             where: { id: 'user-123' },
-            select: { id: true },
+            select: { id: true, isActive: true },
         });
     });
 });
@@ -543,9 +543,13 @@ describe('requireWarehouseResourcePermission', () => {
         const { auth } = await import('@/auth');
         const { prisma } = await import('@/lib/core/prisma');
         vi.mocked(auth).mockResolvedValue({ user: { id: 'user-1', role: 'STAFF' } } as any);
-        vi.mocked(prisma.user.findUnique).mockResolvedValue({
-            id: 'user-1', role: 'STAFF', isActive: false,
-        } as any);
+        // requireAuth sudah mengalihkan akun nonaktif; di sini akun dinonaktifkan
+        // setelah lolos requireAuth, jadi resolver izin yang harus menolak.
+        vi.mocked(prisma.user.findUnique)
+            .mockResolvedValueOnce({ id: 'user-1', isActive: true } as any)
+            .mockResolvedValueOnce({
+                id: 'user-1', role: 'STAFF', isActive: false,
+            } as any);
 
         await expect(
             requireWarehouseResourcePermission('/warehouse/incoming'),

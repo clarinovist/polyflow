@@ -56,9 +56,10 @@ export async function requireApiAuth(
   }
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true },
+    select: { id: true, isActive: true },
   });
-  if (!user) return deny(401, 'UNAUTHORIZED');
+  // Akun yang dinonaktifkan diperlakukan sama dengan sesi tidak sah.
+  if (!user || user.isActive === false) return deny(401, 'UNAUTHORIZED');
   if (allowedRoles && !hasAnyRole(session.user, allowedRoles)) {
     return deny(403, 'FORBIDDEN');
   }
@@ -81,8 +82,11 @@ export async function requireApiRoles(
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { role: true },
+    select: { role: true, isActive: true },
   });
+  if (user?.isActive === false) {
+    return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }), userId: '' };
+  }
   const userRoles = await prisma.userRole.findMany({
     where: { userId: session.user.id },
     select: { role: true },

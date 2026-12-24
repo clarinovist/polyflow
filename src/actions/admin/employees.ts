@@ -20,11 +20,53 @@ import {
 } from '@/lib/hrd/salary-history';
 import { hasHrdFinanceAccess } from '@/lib/auth/hrd-access';
 import { assertNotReadOnlyFactoryManager } from '@/lib/auth/read-only-role';
+import { hasAnyRole, type RoleBearer } from '@/lib/auth/roles';
+import {
+    assertHasAnyRole,
+    EMPLOYEE_EDITOR_ROLES,
+    EMPLOYEE_PERSONAL_DATA_ROLES,
+} from '@/lib/auth/role-guards';
 
-// Strip salary/BPJS fields (and pinHash) for actors without HRD/Finance/Admin access.
-function redactSalaryFields<T extends Record<string, unknown>>(employee: T): T {
-    const redacted = Object.fromEntries(SALARY_FIELDS.map((f) => [f, null]));
-    return { ...employee, ...redacted, pinHash: null };
+const EMPLOYEE_EDITOR_MESSAGE =
+    'Hanya admin, HRD, atau produksi yang dapat mengubah data karyawan.';
+
+const PERSONAL_DATA_FIELDS = [
+    'nik',
+    'npwp',
+    'birthDate',
+    'birthPlace',
+    'maritalStatus',
+    'address',
+    'phone',
+    'bankName',
+    'bankAccountNo',
+    'bankAccountName',
+    'emergencyContactName',
+    'emergencyContactPhone',
+    'emergencyContactRelation',
+    'bpjsKesehatanNo',
+    'bpjsKetenagakerjaanNo',
+] as const;
+
+function nullFields(fields: readonly string[]) {
+    return Object.fromEntries(fields.map((f) => [f, null]));
+}
+
+// Satu-satunya jalur keluar data karyawan: pinHash tidak pernah dikirim,
+// gaji/BPJS dan data pribadi disensor sesuai peran.
+function sanitizeEmployee<T extends Record<string, unknown>>(
+    employee: T,
+    user: RoleBearer,
+): T & { hasPin: boolean } {
+    const canViewSalary = hasAnyRole(user, ['HRD', 'FINANCE']);
+    const canViewPersonal = hasAnyRole(user, [...EMPLOYEE_PERSONAL_DATA_ROLES]);
+    return {
+        ...employee,
+        ...(canViewSalary ? {} : nullFields(SALARY_FIELDS)),
+        ...(canViewPersonal ? {} : nullFields(PERSONAL_DATA_FIELDS)),
+        pinHash: null,
+        hasPin: Boolean(employee.pinHash),
+    };
 }
 
 // Fase 2: optional personal/HR master data block. All fields optional.
@@ -89,14 +131,12 @@ function toPersonalDb(d?: EmployeePersonalData) {
 
 export const getEmployees = withTenant(async function getEmployees() {
     return safeAction(async () => {
+        const session = await requireAuth();
         try {
             const employees = await prisma.employee.findMany({
                 orderBy: { createdAt: 'desc' },
             });
-            if (!(await hasHrdFinanceAccess())) {
-                return employees.map((e) => redactSalaryFields(e));
-            }
-            return employees;
+            return employees.map((e) => sanitizeEmployee(e, session.user));
         } catch (error) {
             logger.error('Failed to get employees', {
                 error,
@@ -111,6 +151,7 @@ export const getEmployeeById = withTenant(async function getEmployeeById(
     id: string,
 ) {
     return safeAction(async () => {
+        const session = await requireAuth();
         try {
             const employee = await prisma.employee.findUnique({
                 where: { id },
@@ -118,8 +159,7 @@ export const getEmployeeById = withTenant(async function getEmployeeById(
             if (!employee) {
                 throw new BusinessRuleError('Karyawan tidak ditemukan');
             }
-            const canViewSalary = await hasHrdFinanceAccess();
-            return canViewSalary ? employee : redactSalaryFields(employee);
+            return sanitizeEmployee(employee, session.user);
         } catch (error) {
             if (error instanceof BusinessRuleError) throw error;
             logger.error('Failed to get employee', {
@@ -155,6 +195,11 @@ export const createEmployee = withTenant(async function createEmployee(data: {
         try {
             const session = await requireAuth();
             assertNotReadOnlyFactoryManager(session.user);
+            assertHasAnyRole(
+                session.user,
+                EMPLOYEE_EDITOR_ROLES,
+                EMPLOYEE_EDITOR_MESSAGE,
+            );
             const canEditSalary = await hasHrdFinanceAccess();
             // Actors without HRD/Finance/Admin access get schema defaults for
             // salary/BPJS fields — client-supplied values are ignored, not trusted.
@@ -206,7 +251,7 @@ export const createEmployee = withTenant(async function createEmployee(data: {
             });
             revalidatePath('/dashboard/employees');
             revalidatePath('/production/resources');
-            return employee;
+            return sanitizeEmployee(employee, session.user);
         } catch (error) {
             // Redirect ke /login (sesi habis) bukan kegagalan, lempar ulang.
             if (isNextControlFlowError(error)) throw error;
@@ -244,6 +289,11 @@ export const updateEmployee = withTenant(async function updateEmployee(
         try {
             const session = await requireAuth();
             assertNotReadOnlyFactoryManager(session.user);
+            assertHasAnyRole(
+                session.user,
+                EMPLOYEE_EDITOR_ROLES,
+                EMPLOYEE_EDITOR_MESSAGE,
+            );
             const canEditSalary = await hasHrdFinanceAccess();
             // Snapshot old values for salary-critical fields (compliance audit).
             const before = await prisma.employee.findUnique({
@@ -267,13 +317,15 @@ export const updateEmployee = withTenant(async function updateEmployee(
             if (!before) {
                 throw new BusinessRuleError('Karyawan tidak ditemukan');
             }
-            const { personal: _p1, ...coreData } = data;
-            // Salary/BPJS-amount fields are handled separately below (gated by
-            // canEditSalary) so they must not leak in through the plain spread.
-            const salaryKeys = new Set<string>(SALARY_FIELDS);
-            const nonSalaryCore = Object.fromEntries(
-                Object.entries(coreData).filter(([k]) => !salaryKeys.has(k)),
-            );
+            // Hanya kolom yang memang boleh diubah dari form ini. Jangan spread
+            // `data`: klien bisa menyelipkan kolom lain seperti pinHash.
+            // Gaji/BPJS diproses terpisah di bawah (dijaga canEditSalary).
+            const coreUpdate = {
+                name: data.name,
+                code: data.code,
+                role: data.role,
+                status: data.status,
+            };
             // Actors without HRD/Finance/Admin access must not touch salary
             // fields at all — omit them so Prisma leaves existing DB values as-is
             // (setting them to a fallback here would silently wipe real data).
@@ -309,7 +361,7 @@ export const updateEmployee = withTenant(async function updateEmployee(
             const employee = await prisma.employee.update({
                 where: { id },
                 data: {
-                    ...nonSalaryCore,
+                    ...coreUpdate,
                     ...salaryUpdate,
                     ...(data.bpjsKesehatanNo !== undefined
                         ? { bpjsKesehatanNo: data.bpjsKesehatanNo || null }
@@ -320,7 +372,7 @@ export const updateEmployee = withTenant(async function updateEmployee(
                                   data.bpjsKetenagakerjaanNo || null,
                           }
                         : {}),
-                    ...toPersonalDb(_p1),
+                    ...toPersonalDb(data.personal),
                 },
             });
             // Capture changes only for salary-critical fields.
@@ -356,7 +408,7 @@ export const updateEmployee = withTenant(async function updateEmployee(
             }
             revalidatePath('/dashboard/employees');
             revalidatePath('/production/resources');
-            return employee;
+            return sanitizeEmployee(employee, session.user);
         } catch (error) {
             // Redirect ke /login (sesi habis) bukan kegagalan, lempar ulang.
             if (isNextControlFlowError(error)) throw error;
@@ -378,6 +430,11 @@ export const deleteEmployee = withTenant(async function deleteEmployee(
         try {
             const session = await requireAuth();
             assertNotReadOnlyFactoryManager(session.user);
+            assertHasAnyRole(
+                session.user,
+                EMPLOYEE_EDITOR_ROLES,
+                EMPLOYEE_EDITOR_MESSAGE,
+            );
             const before = await prisma.employee.findUnique({
                 where: { id },
                 select: {
@@ -422,6 +479,7 @@ export const deleteEmployee = withTenant(async function deleteEmployee(
 export const generateNextEmployeeCode = withTenant(
     async function generateNextEmployeeCode() {
         return safeAction(async () => {
+            await requireAuth();
             try {
                 const lastEmployee = await prisma.employee.findFirst({
                     orderBy: {

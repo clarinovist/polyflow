@@ -127,7 +127,10 @@ export const listCollectionActivitiesAction = withTenant(
                         };
                         const rows = await prisma.collectionActivity.findMany({
                             where,
-                            include: { invoice: true, user: true },
+                            include: {
+                                invoice: true,
+                                user: { select: { id: true, name: true } },
+                            },
                             orderBy: { activityDate: 'desc' },
                         });
                         return serializeData(rows);

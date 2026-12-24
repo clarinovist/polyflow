@@ -105,7 +105,7 @@ describe('inventory write actions — read-only FACTORY_MANAGER', () => {
         );
     });
 
-    it.each(['PRODUCTION', 'WAREHOUSE', 'HRD'])(
+    it.each(['PRODUCTION', 'WAREHOUSE'])(
         'updateThreshold is unaffected for %s',
         async (role) => {
             asMock(requireAuth).mockResolvedValue(sessionFor(role));
@@ -118,6 +118,18 @@ describe('inventory write actions — read-only FACTORY_MANAGER', () => {
             );
         },
     );
+
+    it('updateThreshold rejects HRD (bukan operator stok)', async () => {
+        asMock(requireAuth).mockResolvedValue(sessionFor('HRD'));
+
+        const result = await updateThreshold('pv-1', 5);
+
+        expect(result).toMatchObject({
+            success: false,
+            code: 'AUTHORIZATION_ERROR',
+        });
+        expectNoServiceCall();
+    });
 
     it.each(['adjustStock', 'adjustStockBulk', 'transferStockBulk'])(
         '%s passes the role guard for ADMIN (fails later on validation only)',

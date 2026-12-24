@@ -2,10 +2,11 @@ import { redirect } from 'next/navigation';
 import { getKioskOperatorSession } from '@/lib/auth/kiosk-operator-session';
 import { getProductionOrders } from '@/actions/production/production-orders';
 import { getMachines } from '@/actions/production/machines';
-import { getEmployees } from '@/actions/admin/employees';
 import { ProductionStatus } from '@prisma/client';
 import { serializeData } from '@/lib/utils/utils';
 import { withTenantPage } from '@/lib/core/tenant';
+import { prisma } from '@/lib/core/prisma';
+import { logger } from '@/lib/config/logger';
 import { readKioskFeatureSettings } from '@/services/settings/kiosk-feature-service';
 import HdProductionForm from './HdProductionForm';
 import Link from 'next/link';
@@ -39,10 +40,21 @@ const getData = withTenantPage(async function getData() {
     const machines =
         machinesRes.success && machinesRes.data ? machinesRes.data : [];
 
-    const employeesRes = await getEmployees();
-    const allEmployees =
-        employeesRes.success && employeesRes.data ? employeesRes.data : [];
-    const employees = allEmployees.filter((e) => e.status === 'ACTIVE');
+    // Kiosk tanpa login pengguna: query langsung setelah PIN operator lolos,
+    // hanya id dan nama.
+    const employees = await prisma.employee
+        .findMany({
+            where: { status: 'ACTIVE' },
+            select: { id: true, name: true },
+            orderBy: { createdAt: 'desc' },
+        })
+        .catch((error: unknown) => {
+            logger.error('Gagal mengambil daftar karyawan kiosk', {
+                error,
+                module: 'HdKioskPage',
+            });
+            return [];
+        });
 
     return {
         // Public client props: never serialize whole employee, machine or product records.

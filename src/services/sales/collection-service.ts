@@ -180,7 +180,7 @@ export class CollectionService {
             where,
             include: {
                 invoice: true,
-                user: true,
+                user: { select: { id: true, name: true } },
             },
             orderBy: { activityDate: 'desc' },
         });
@@ -452,7 +452,7 @@ export class CollectionService {
             },
             include: {
                 invoice: true,
-                user: true,
+                user: { select: { id: true, name: true } },
             },
             orderBy: { promisedDate: 'asc' },
         });

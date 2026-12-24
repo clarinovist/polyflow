@@ -10,7 +10,8 @@ vi.mock('@/lib/core/tenant', () => ({ withTenantPage: (fn: unknown) => fn }));
 vi.mock('@/services/settings/kiosk-feature-service', () => ({ readKioskFeatureSettings: mocks.enabled }));
 vi.mock('@/actions/production/production-orders', () => ({ getProductionOrders: mocks.orders }));
 vi.mock('@/actions/production/machines', () => ({ getMachines: mocks.machines }));
-vi.mock('@/actions/admin/employees', () => ({ getEmployees: mocks.employees }));
+vi.mock('@/lib/core/prisma', () => ({ prisma: { employee: { findMany: mocks.employees } } }));
+vi.mock('@/lib/config/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('../hd/HdProductionForm', () => ({ default: (props: unknown) => { mocks.form(props); return null; } }));
 vi.mock('next/navigation', () => ({ redirect: () => { throw new Error('redirect'); } }));
 
@@ -23,10 +24,9 @@ beforeEach(() => {
     } } };
     mocks.orders.mockResolvedValue([{ ...order, status: 'RELEASED' }, { ...order, id: 'closed', status: 'COMPLETED' }]);
     mocks.machines.mockResolvedValue({ success: true, data: [{ id: 'machine-1', name: 'Mesin Uji', costPerHour: 123 }] });
-    mocks.employees.mockResolvedValue({ success: true, data: [
+    mocks.employees.mockResolvedValue([
         { id: 'operator-1', name: 'Operator Uji', status: 'ACTIVE', pinHash: 'fake-secret', salary: 123, nik: 'fake-id', bankAccount: 'fake-account' },
-        { id: 'inactive', name: 'Inactive Uji', status: 'INACTIVE' },
-    ] });
+    ]);
 });
 afterEach(cleanup);
 
@@ -49,6 +49,12 @@ describe('HD public page DTO', () => {
             } } }],
             machines: [{ id: 'machine-1', name: 'Mesin Uji' }], employees: [{ id: 'operator-1', name: 'Operator Uji' }],
         });
+        // Karyawan nonaktif dan data sensitif disaring di query, bukan di klien.
+        expect(mocks.employees).toHaveBeenCalledWith({
+            where: { status: 'ACTIVE' },
+            select: { id: true, name: true },
+            orderBy: { createdAt: 'desc' },
+        });
         const back = screen.getByRole('link', { name: /Kembali ke hub/ });
         expect(back.getAttribute('href')).toBe('/kiosk');
         expect(back.className).toContain('min-h-12');
@@ -66,7 +72,7 @@ describe('HD public page DTO', () => {
     });
     it('keeps empty fallback lists when the existing read actions fail', async () => {
         mocks.machines.mockResolvedValue({ success: false });
-        mocks.employees.mockResolvedValue({ success: false });
+        mocks.employees.mockRejectedValue(new Error('DB unavailable'));
         render(await HdKioskPage());
         expect(mocks.form.mock.calls[0][0]).toMatchObject({ machines: [], employees: [] });
     });

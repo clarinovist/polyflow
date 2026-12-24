@@ -70,7 +70,7 @@ describe('requireApiAuth upload contract', () => {
     expect(await result.response?.json()).toEqual({ error: 'Unauthorized', code: 'UNAUTHORIZED' });
     expect(result.userId).toBe('');
     expect(mockResolveTenantContext).toHaveBeenCalledWith(request.headers);
-    expect(mockTenantDb.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { id: true } });
+    expect(mockTenantDb.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { id: true, isActive: true } });
     expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
   });
 
@@ -99,7 +99,7 @@ describe('requireApiAuth upload contract', () => {
   it('uses main DB only for a non-tenant request', async () => {
     mockResolveTenantContext.mockResolvedValue({ type: 'NONE' });
     expect(await requireApiAuth(request)).toEqual({ response: null, userId: 'u1' });
-    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { id: true } });
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { id: true, isActive: true } });
     expect(mockTenantDb.user.findUnique).not.toHaveBeenCalled();
   });
 

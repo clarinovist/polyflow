@@ -9,7 +9,8 @@ import {
     BusinessRuleError,
     NotFoundError,
 } from '@/lib/errors/errors';
-import { requireRole } from '@/lib/tools/auth-checks';
+import { requireAuth, requireRole } from '@/lib/tools/auth-checks';
+import { assertHasAnyRole, STOCK_OPERATOR_ROLES } from '@/lib/auth/role-guards';
 import { StockOpnameService } from '@/services/inventory/stock-opname-service';
 import { toDecimalNumber } from '@/lib/utils/utils';
 import { logActivity } from '@/lib/tools/audit';
@@ -20,6 +21,16 @@ const MAX_LABEL_LENGTH = 100;
 const MAX_ENTRIES_PER_ITEM = 500;
 const CLIENT_ENTRY_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+async function requireStockOperator() {
+    const session = await requireAuth();
+    assertHasAnyRole(
+        session.user,
+        STOCK_OPERATOR_ROLES,
+        'Hanya admin, gudang, produksi, atau PPIC yang dapat mengubah stok opname.',
+    );
+    return session;
+}
 
 function revalidateOpnamePaths(opnameId?: string) {
     revalidatePath('/warehouse/opname');
@@ -32,13 +43,14 @@ function revalidateOpnamePaths(opnameId?: string) {
 
 export const getOpnameSessions = withTenant(async function getOpnameSessions() {
     return safeAction(async () => {
+        await requireAuth();
         return await prisma.stockOpname.findMany({
             orderBy: {
                 createdAt: 'desc',
             },
             include: {
                 location: true,
-                createdBy: true,
+                createdBy: { select: { id: true, name: true } },
                 items: {
                     select: {
                         id: true,
@@ -54,11 +66,12 @@ export const getOpnameSession = withTenant(async function getOpnameSession(
     id: string,
 ) {
     return safeAction(async () => {
+        await requireAuth();
         const session = await prisma.stockOpname.findUnique({
             where: { id },
             include: {
                 location: true,
-                createdBy: true,
+                createdBy: { select: { id: true, name: true } },
                 items: {
                     include: {
                         productVariant: {
@@ -499,6 +512,7 @@ export const saveOpnameCount = withTenant(async function saveOpnameCount(
     items: { id: string; countedQuantity: number; notes?: string }[],
 ) {
     return safeAction(async () => {
+        await requireStockOperator();
         if (items.length === 0) {
             revalidateOpnamePaths(opnameId);
             return;
@@ -650,6 +664,7 @@ export const addItemToOpname = withTenant(async function addItemToOpname(
     productVariantId: string,
 ) {
     return safeAction(async () => {
+        await requireStockOperator();
         // Validasi sesi harus OPEN
         const opname = await prisma.stockOpname.findUnique({
             where: { id: opnameId },
@@ -703,6 +718,7 @@ export const addItemToOpname = withTenant(async function addItemToOpname(
 export const deleteOpnameSession = withTenant(
     async function deleteOpnameSession(id: string) {
         return safeAction(async () => {
+            await requireStockOperator();
             const session = await prisma.stockOpname.findUnique({
                 where: { id },
                 select: { status: true },

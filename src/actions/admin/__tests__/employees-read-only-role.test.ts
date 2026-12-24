@@ -126,7 +126,7 @@ describe('employee write actions — read-only FACTORY_MANAGER', () => {
         expect(prisma.employee.delete).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['PRODUCTION', 'WAREHOUSE', 'HRD'])(
+    it.each(['PRODUCTION', 'HRD'])(
         'deleteEmployee is unaffected for %s',
         async (role) => {
             asMock(requireAuth).mockResolvedValue(sessionFor(role));
@@ -137,6 +137,18 @@ describe('employee write actions — read-only FACTORY_MANAGER', () => {
             expect(prisma.employee.delete).toHaveBeenCalledTimes(1);
         },
     );
+
+    it('deleteEmployee rejects WAREHOUSE (bukan editor karyawan)', async () => {
+        asMock(requireAuth).mockResolvedValue(sessionFor('WAREHOUSE'));
+
+        const result = await deleteEmployee('e-1');
+
+        expect(result).toMatchObject({
+            success: false,
+            code: 'AUTHORIZATION_ERROR',
+        });
+        expectNoEmployeeWrite();
+    });
 
     it('updateEmployee and createEmployee still work for HRD', async () => {
         asMock(requireAuth).mockResolvedValue(sessionFor('HRD'));

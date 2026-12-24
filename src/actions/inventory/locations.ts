@@ -14,6 +14,18 @@ import {
     updateLocationSchema,
     UpdateLocationValues,
 } from '@/lib/schemas/inventory';
+import { requireAuth } from '@/lib/tools/auth-checks';
+import { assertHasAnyRole, STOCK_OPERATOR_ROLES } from '@/lib/auth/role-guards';
+
+async function requireStockOperator() {
+    const session = await requireAuth();
+    assertHasAnyRole(
+        session.user,
+        STOCK_OPERATOR_ROLES,
+        'Hanya admin, gudang, produksi, atau PPIC yang dapat mengubah lokasi.',
+    );
+    return session;
+}
 
 export const getLocations = withTenant(async function getLocations() {
     return safeAction(async () => {
@@ -62,6 +74,7 @@ export const createLocation = withTenant(async function createLocation(
     data: CreateLocationValues,
 ) {
     return safeAction(async () => {
+        await requireStockOperator();
         try {
             const parsed = createLocationSchema.safeParse(data);
             if (!parsed.success) {
@@ -122,6 +135,7 @@ export const updateLocation = withTenant(async function updateLocation(
     data: UpdateLocationValues,
 ) {
     return safeAction(async () => {
+        await requireStockOperator();
         try {
             const parsed = updateLocationSchema.safeParse(data);
             if (!parsed.success) {

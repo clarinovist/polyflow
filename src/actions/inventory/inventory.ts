@@ -19,7 +19,11 @@ import {
 import { revalidatePath } from 'next/cache';
 import { requireAuth } from '@/lib/tools/auth-checks';
 import { assertNotReadOnlyFactoryManager } from '@/lib/auth/read-only-role';
+import { assertHasAnyRole, STOCK_OPERATOR_ROLES } from '@/lib/auth/role-guards';
 import { safeAction, ValidationError } from '@/lib/errors/errors';
+
+const STOCK_OPERATOR_MESSAGE =
+    'Hanya admin, gudang, produksi, atau PPIC yang dapat mengubah stok.';
 
 export const getInventoryStats = withTenant(
     async function getInventoryStats(searchParams?: {
@@ -55,6 +59,11 @@ export const transferStockBulk = withTenant(async function transferStockBulk(
     return safeAction(async () => {
         const session = await requireAuth();
         assertNotReadOnlyFactoryManager(session.user);
+        assertHasAnyRole(
+            session.user,
+            STOCK_OPERATOR_ROLES,
+            STOCK_OPERATOR_MESSAGE,
+        );
         const currentUserId = session.user.id;
 
         const result = bulkTransferStockSchema.safeParse(data);
@@ -85,6 +94,11 @@ export const adjustStock = withTenant(async function adjustStock(
     return safeAction(async () => {
         const session = await requireAuth();
         assertNotReadOnlyFactoryManager(session.user);
+        assertHasAnyRole(
+            session.user,
+            STOCK_OPERATOR_ROLES,
+            STOCK_OPERATOR_MESSAGE,
+        );
         const currentUserId = session.user.id;
 
         const result = adjustStockWithBatchSchema.safeParse(data);
@@ -106,6 +120,11 @@ export const adjustStockBulk = withTenant(async function adjustStockBulk(
     return safeAction(async () => {
         const session = await requireAuth();
         assertNotReadOnlyFactoryManager(session.user);
+        assertHasAnyRole(
+            session.user,
+            STOCK_OPERATOR_ROLES,
+            STOCK_OPERATOR_MESSAGE,
+        );
         const currentUserId = session.user.id;
 
         const result = bulkAdjustStockSchema.safeParse(data);
@@ -130,6 +149,11 @@ export const updateThreshold = withTenant(async function updateThreshold(
     return safeAction(async () => {
         const session = await requireAuth();
         assertNotReadOnlyFactoryManager(session.user);
+        assertHasAnyRole(
+            session.user,
+            STOCK_OPERATOR_ROLES,
+            STOCK_OPERATOR_MESSAGE,
+        );
         await InventoryCoreService.updateThreshold(
             productVariantId,
             minStockAlert,

@@ -78,7 +78,7 @@ vi.mock('@/auth', () => ({
 }));
 
 vi.mock('@/lib/tools/auth-checks', () => ({
-    requireAuth: vi.fn(async () => ({ user: { id: 'user-1' } })),
+    requireAuth: vi.fn(async () => ({ user: { id: 'user-1', role: 'WAREHOUSE' } })),
     requireRole: vi.fn(async () => ({ user: { id: 'user-1', role: 'WAREHOUSE' } })),
 }));
 
@@ -280,7 +280,7 @@ describe('getOpnameSessions', () => {
             },
             include: {
                 location: true,
-                createdBy: true,
+                createdBy: { select: { id: true, name: true } },
                 items: {
                     select: {
                         id: true,

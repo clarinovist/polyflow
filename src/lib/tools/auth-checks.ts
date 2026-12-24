@@ -100,7 +100,7 @@ export async function requireAuth() {
     }
     let user = await (tenant?.tenantDb || prisma).user.findUnique({
         where: { id: session.user.id },
-        select: { id: true },
+        select: { id: true, isActive: true },
     });
 
     if (!user) {
@@ -120,7 +120,7 @@ export async function requireAuth() {
             : null;
         user = await (retryTenant?.tenantDb || prisma).user.findUnique({
             where: { id: session.user.id },
-            select: { id: true },
+            select: { id: true, isActive: true },
         });
     }
 
@@ -134,6 +134,11 @@ export async function requireAuth() {
                 subdomain: tenant?.subdomain ?? null,
             },
         );
+        redirect('/logout');
+    }
+
+    // Akun yang dinonaktifkan tidak boleh memakai sesi lamanya.
+    if (user.isActive === false) {
         redirect('/logout');
     }
 

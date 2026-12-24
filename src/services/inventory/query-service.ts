@@ -248,7 +248,7 @@ export class InventoryQueryService {
                 },
                 fromLocation: true,
                 toLocation: true,
-                createdBy: true,
+                createdBy: { select: { id: true, name: true } },
             },
         });
     }

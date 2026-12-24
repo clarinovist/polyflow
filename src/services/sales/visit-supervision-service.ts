@@ -50,7 +50,7 @@ export async function listTeamVisits(filters: ListTeamVisitsFilters) {
             where,
             include: {
                 customer: true,
-                user: true,
+                user: { select: { id: true, name: true } },
                 routePlanItem: true,
             },
             orderBy: { checkInTime: 'desc' },
