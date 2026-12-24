@@ -121,8 +121,8 @@ beforeEach(() => {
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     mocks.getJobRoles.mockResolvedValue({ success: true, data: [] });
     mocks.generateNextEmployeeCode.mockResolvedValue({ success: true, data: 'TEST-002' });
-    mocks.createEmployee.mockResolvedValue({ success: true, data: employee() });
-    mocks.updateEmployee.mockResolvedValue({ success: true, data: employee() });
+    mocks.createEmployee.mockResolvedValue({ success: true, data: { ...employee(), hasPin: false } });
+    mocks.updateEmployee.mockResolvedValue({ success: true, data: { ...employee(), hasPin: false } });
     mocks.listEmployeeAllowances.mockResolvedValue({ success: true, data: [] });
     mocks.replaceEmployeeAllowances.mockResolvedValue({ success: true, data: [] });
     mocks.setEmployeePin.mockResolvedValue({ success: true });
