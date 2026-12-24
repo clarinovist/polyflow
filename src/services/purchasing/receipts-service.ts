@@ -672,9 +672,20 @@ export async function reverseGoodsReceipt(
             select: { id: true, assetCode: true, lastDepreciationDate: true },
         });
         if (linkedAssets.length > 0) {
-            // Block if any asset already depreciated
+            // Block if any asset already depreciated. Susulan penyusutan tidak
+            // mengisi lastDepreciationDate, jadi jurnalnya ikut diperiksa.
+            const depreciationJournal = await db.journalEntry.findFirst({
+                where: {
+                    referenceId: { in: linkedAssets.map((a) => a.id) },
+                    referenceType: 'MANUAL_ENTRY',
+                    status: { in: ['POSTED', 'DRAFT'] },
+                },
+                select: { referenceId: true },
+            });
             const depreciated = linkedAssets.find(
-                (a) => a.lastDepreciationDate != null,
+                (a) =>
+                    a.lastDepreciationDate != null ||
+                    a.id === depreciationJournal?.referenceId,
             );
             if (depreciated) {
                 throw new BusinessRuleError(

@@ -187,6 +187,38 @@ describe('AssetListClient', () => {
         expect(formProps.suggestedAssetCode).toBe('FA-0090');
     });
 
+    it('shows the missed depreciation warning above the KPI cards', () => {
+        // Arrange
+        const missedMonths = [
+            {
+                year: 2026,
+                month: 11,
+                assetCount: 1,
+                total: 16667,
+                isPeriodOpen: true,
+            },
+        ];
+
+        // Act
+        render(
+            <AssetListClient
+                initialAssets={[ASSET_A]}
+                accounts={[]}
+                missedMonths={missedMonths}
+            />,
+        );
+
+        // Assert
+        const alert = screen.getByRole('alert');
+        expect(alert.textContent).toContain(
+            '1 bulan penyusutan belum dibukukan',
+        );
+        expect(
+            alert.compareDocumentPosition(screen.getByText('Total Aset')) &
+                Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+    });
+
     describe('book value summary', () => {
         beforeEach(() => {
             vi.useFakeTimers({ toFake: ['Date'] });

@@ -26,6 +26,8 @@ import { Badge } from '@/components/ui/badge';
 import { deleteAsset, runDepreciation } from '@/actions/finance/asset-actions';
 import { toast } from 'sonner';
 import { AssetForm, type LocationOption } from './AssetForm';
+import { MissedDepreciationAlert } from './MissedDepreciationAlert';
+import type { MissedMonthSummary } from '@/services/finance/depreciation-catch-up-service';
 import { suggestNextAssetCode } from '@/lib/finance/fixed-asset-form';
 import { depreciationAsOf } from '@/lib/finance/depreciation-schedule';
 import {
@@ -76,12 +78,16 @@ interface AssetListClientProps {
     initialAssets: AssetWithAccounts[];
     accounts: Account[];
     locations?: LocationOption[];
+    missedMonths?: MissedMonthSummary[];
+    missedMonthsError?: string | null;
 }
 
 export function AssetListClient({
     initialAssets,
     accounts,
     locations = [],
+    missedMonths = [],
+    missedMonthsError = null,
 }: AssetListClientProps) {
     const [data, setData] = useState(initialAssets);
     // revalidatePath in the asset actions sends fresh server data after a
@@ -337,6 +343,11 @@ export function AssetListClient({
                     </Button>
                 </div>
             </div>
+
+            <MissedDepreciationAlert
+                months={missedMonths}
+                loadError={missedMonthsError}
+            />
 
             {/* KPI Cards */}
             <div className="grid gap-4 md:grid-cols-4">

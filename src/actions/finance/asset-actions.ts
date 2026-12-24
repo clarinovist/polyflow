@@ -6,6 +6,8 @@ import {
     AssetFormValues,
     CreateAssetValues,
     createAssetSchema,
+    DepreciationCatchUpValues,
+    depreciationCatchUpSchema,
 } from '@/lib/schemas/finance';
 import { expandAssetCodes } from '@/lib/finance/fixed-asset-form';
 import { revalidatePath } from 'next/cache';
@@ -22,6 +24,10 @@ import {
     requireFinanceMutation,
 } from '@/lib/auth/finance-access';
 import { FixedAssetService } from '@/services/finance/fixed-asset-service';
+import {
+    catchUpDepreciation,
+    getMissedDepreciation,
+} from '@/services/finance/depreciation-catch-up-service';
 import { toBusinessDateString } from '@/lib/utils/timezone';
 
 const ASSET_HAS_JOURNAL_MESSAGE =
@@ -269,3 +275,30 @@ export const runDepreciation = withTenant(async function runDepreciation() {
         };
     });
 });
+
+export const getMissedDepreciationMonths = withTenant(
+    async function getMissedDepreciationMonths() {
+        return safeAction(async () => {
+            await requireFinanceAccess();
+            return getMissedDepreciation();
+        });
+    },
+);
+
+export const runDepreciationCatchUp = withTenant(
+    async function runDepreciationCatchUp(input: DepreciationCatchUpValues) {
+        return safeAction(async () => {
+            const session = await requireFinanceMutation();
+            const parsed = depreciationCatchUpSchema.safeParse(input);
+            if (!parsed.success) {
+                throw new ValidationError('Bulan mulai susulan tidak valid.');
+            }
+            try {
+                return await catchUpDepreciation(parsed.data, session.user.id);
+            } finally {
+                // Juga saat gagal: bulan yang sudah tersimpan harus terlihat.
+                revalidatePath('/finance/assets');
+            }
+        });
+    },
+);

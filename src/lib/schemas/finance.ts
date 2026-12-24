@@ -49,6 +49,16 @@ export const createAssetSchema = assetSchema.extend({
 
 export type CreateAssetValues = AssetFormValues & { quantity?: number };
 
+/** Bulan awal susulan penyusutan. */
+export const depreciationCatchUpSchema = z.object({
+    year: z.number().int().min(2000).max(2100),
+    month: z.number().int().min(1).max(12),
+});
+
+export type DepreciationCatchUpValues = z.infer<
+    typeof depreciationCatchUpSchema
+>;
+
 export const budgetSchema = z.object({
     accountId: z.string().min(1, 'Account is required'),
     year: z.coerce.number().int().min(2000).max(2100),

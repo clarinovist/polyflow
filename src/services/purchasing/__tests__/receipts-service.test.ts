@@ -2144,6 +2144,27 @@ describe("receipts-service", () => {
         return { tx, balance: () => balance };
     }
 
+    it('menolak bila aset GR punya jurnal penyusutan susulan', async () => {
+        const { tx } = reversalFixture('12.3456');
+        tx.fixedAsset.findMany.mockResolvedValue([
+            { id: 'asset-1', assetCode: 'AST-1', lastDepreciationDate: null },
+        ]);
+        tx.journalEntry.findFirst.mockResolvedValue({ referenceId: 'asset-1' } as never);
+
+        await expect(reverseGoodsReceipt(grId, userId, tx as never)).rejects.toThrow('AST-1 sudah pernah didepresiasi');
+
+        expect(tx.journalEntry.findFirst).toHaveBeenCalledWith({
+            where: {
+                referenceId: { in: ['asset-1'] },
+                referenceType: 'MANUAL_ENTRY',
+                status: { in: ['POSTED', 'DRAFT'] },
+            },
+            select: { referenceId: true },
+        });
+        expect(tx.journalEntry.delete).not.toHaveBeenCalled();
+        expect(tx.inventory.updateMany).not.toHaveBeenCalled();
+    });
+
     it('rejects corrected PO before any asset, stock, or journal mutation', async () => {
         const { tx } = reversalFixture('12.3456');
         tx.purchasePriceCorrection.findFirst.mockResolvedValue({ id: 'correction' });

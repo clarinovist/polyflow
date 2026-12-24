@@ -1,5 +1,8 @@
 import type { ComponentProps } from 'react';
-import { getAssets } from '@/actions/finance/asset-actions';
+import {
+    getAssets,
+    getMissedDepreciationMonths,
+} from '@/actions/finance/asset-actions';
 import { getAccounts } from '@/actions/finance/account-actions';
 import { getLocations } from '@/actions/inventory/locations';
 import { AssetListClient } from '@/components/finance/assets/AssetListClient';
@@ -10,6 +13,7 @@ export default async function AssetsPage() {
     const assetsRes = await getAssets();
     const accountsRes = await getAccounts();
     const locationsRes = await getLocations();
+    const missedRes = await getMissedDepreciationMonths();
 
     const assets = (
         assetsRes.success && assetsRes.data ? assetsRes.data : []
@@ -27,6 +31,8 @@ export default async function AssetsPage() {
             initialAssets={assets}
             accounts={accounts}
             locations={locations}
+            missedMonths={missedRes.success ? missedRes.data : []}
+            missedMonthsError={missedRes.success ? null : missedRes.error}
         />
     );
 }
