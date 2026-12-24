@@ -12,6 +12,7 @@ vi.mock('@/lib/core/prisma', () => ({ getTenantDbFromContext: () => prisma,
       findUniqueOrThrow: vi.fn(),
       update: vi.fn(),
     },
+    salesOrderItem: { count: vi.fn() },
     deliveryOrder: {
       findMany: vi.fn(),
     },
@@ -266,5 +267,44 @@ describe('syncSalesOrderShippingFromDeliveries', () => {
 
     await syncSalesOrderShippingFromDeliveries('so-1');
     expect(vi.mocked(logActivity)).not.toHaveBeenCalled();
+  });
+
+  describe('pengiriman parsial', () => {
+    beforeEach(() => {
+      vi.mocked(prisma.salesOrder.findUniqueOrThrow).mockResolvedValue({
+        id: 'so-1', status: 'READY_TO_SHIP',
+        totalAmount: 1050000, shippingCost: 50000, orderNumber: 'SO-001',
+      } as never);
+      vi.mocked(prisma.salesOrderItem.count).mockResolvedValueOnce(1);
+      vi.mocked(prisma.deliveryOrder.findMany).mockResolvedValue([
+        { status: 'SHIPPED', totalCharge: 80000 },
+      ] as never);
+      vi.mocked(prisma.invoice.findMany).mockResolvedValue([
+        { id: 'inv-draft', status: 'DRAFT' },
+      ] as never);
+    });
+
+    it('mempertahankan nilai pesanan pada total SO', async () => {
+      const result = await syncSalesOrderShippingFromDeliveries('so-1');
+
+      expect(result.goodsBasis).toBe('DELIVERED');
+      expect(prisma.salesOrder.update).toHaveBeenCalledWith({
+        where: { id: 'so-1' },
+        data: { shippingCost: 80000, totalAmount: 1080000 },
+      });
+    });
+
+    it.each([['tanpa transaksi', false], ['di dalam transaksi', true]])(
+      'tidak menimpa invoice DRAFT yang berbasis qty terkirim (%s)',
+      async (_label, isInTx) => {
+        const result = await syncSalesOrderShippingFromDeliveries(
+          'so-1',
+          isInTx ? { tx: prisma as never } : undefined,
+        );
+
+        expect(result.invoiceUpdated).toBe(false);
+        expect(prisma.invoice.update).not.toHaveBeenCalled();
+      },
+    );
   });
 });
