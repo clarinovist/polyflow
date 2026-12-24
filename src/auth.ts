@@ -14,6 +14,7 @@ import {
     shouldSuppressExpectedAuthError,
 } from '@/lib/auth/auth-log-filter';
 import { checkMainLoginRateLimit } from '@/lib/auth/login-rate-limit';
+import { clientIpFromHeaders } from '@/lib/api/client-ip-from-headers';
 import { verifyImpersonationSignature } from '@/lib/auth/impersonation-signature';
 import {
     buildCentralOidcProvider,
@@ -31,14 +32,6 @@ import {
     logCentralLoginFailure,
     type CentralLoginDiagnosticContext,
 } from '@/lib/auth/central-login-diagnostics';
-
-function getRequestIp(request: Request | undefined): string {
-    return (
-        request?.headers?.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-        request?.headers?.get('x-real-ip') ||
-        '127.0.0.1'
-    );
-}
 
 const centralOidcProvider = buildCentralOidcProvider();
 
@@ -246,7 +239,7 @@ export const { auth, signIn, signOut, handlers } = NextAuth({
                         }
                     } else {
                         const rateLimitResult = checkMainLoginRateLimit({
-                            ip: getRequestIp(request),
+                            ip: clientIpFromHeaders(request?.headers, '127.0.0.1'),
                             email,
                             subdomain: subdomain ?? 'main',
                         });

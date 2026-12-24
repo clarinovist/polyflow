@@ -2,6 +2,7 @@
 
 import { MaklonCostService } from '@/services/maklon/maklon-cost-service';
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuth } from '@/lib/tools/auth-checks';
 import { revalidatePath } from 'next/cache';
 
 export const addMaklonCostAction = withTenant(
@@ -18,6 +19,7 @@ export const addMaklonCostAction = withTenant(
         amount: number;
         description?: string;
     }) {
+        await requireAuth();
         try {
             await MaklonCostService.addCostItem(data);
             await MaklonCostService.updateEstimatedConversionCost(
@@ -37,6 +39,7 @@ export const removeMaklonCostAction = withTenant(
         id: string,
         productionOrderId: string,
     ) {
+        await requireAuth();
         try {
             await MaklonCostService.removeCostItem(id);
             await MaklonCostService.updateEstimatedConversionCost(

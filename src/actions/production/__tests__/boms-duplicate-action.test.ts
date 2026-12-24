@@ -41,7 +41,7 @@ vi.mock('@/services/production/bom-cost-cascade-service', () => ({
     },
 }));
 
-vi.mock('@/actions/finance/cost-history', () => ({
+vi.mock('@/services/accounting/standard-cost-service', () => ({
     updateStandardCostInternal: vi.fn().mockResolvedValue({ success: true }),
 }));
 

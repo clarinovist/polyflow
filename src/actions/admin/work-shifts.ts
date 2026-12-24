@@ -45,6 +45,7 @@ function shiftFailureMessage(
 }
 
 export const getWorkShifts = withTenant(async function getWorkShifts() {
+    await requireAuth();
     try {
         const shifts = await db.workShift.findMany({
             orderBy: {

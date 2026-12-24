@@ -66,7 +66,7 @@ describe('startKioskOperatorSession', () => {
 
         const result = await startKioskOperatorSession('emp-1', '1234');
 
-        expect(mocks.rateLimit).toHaveBeenCalledWith('kiosk_pin:10.0.0.7:emp-1', 5, 5 * 60 * 1000);
+        expect(mocks.rateLimit).toHaveBeenCalledWith('kiosk_pin:10.0.0.1:emp-1', 5, 5 * 60 * 1000);
         expect(result).toMatchObject({ success: false, error: expect.stringMatching(/Terlalu banyak percobaan/) });
         expect(mocks.findEmployee).not.toHaveBeenCalled();
     });

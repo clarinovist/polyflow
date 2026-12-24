@@ -55,7 +55,7 @@ vi.mock("@/services/accounting/journals-service", () => ({
   createJournalEntry: (...args: unknown[]) => mockCreateJournalEntry(...args),
 }));
 
-vi.mock("@/actions/finance/cost-history", () => ({
+vi.mock("@/services/accounting/standard-cost-service", () => ({
   updateStandardCostInternal: (...args: unknown[]) =>
     mockUpdateStandardCost(...args),
 }));

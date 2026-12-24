@@ -29,6 +29,7 @@ async function requireStockOperator() {
 
 export const getLocations = withTenant(async function getLocations() {
     return safeAction(async () => {
+        await requireAuth();
         try {
             const locations = await prisma.location.findMany({
                 orderBy: { name: 'asc' },
@@ -50,6 +51,7 @@ export const getLocations = withTenant(async function getLocations() {
 export const getCustomerOwnedLocations = withTenant(
     async function getCustomerOwnedLocations() {
         return safeAction(async () => {
+            await requireAuth();
             try {
                 const locations = await prisma.location.findMany({
                     where: { locationType: 'CUSTOMER_OWNED' },

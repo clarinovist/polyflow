@@ -28,7 +28,7 @@ describe('checkKioskRateLimit', () => {
         await checkKioskRateLimit('EMP-001');
 
         expect(rateLimit).toHaveBeenCalledWith(
-            'kiosk:10.1.1.1:EMP-001',
+            'kiosk:10.2.2.2:EMP-001',
             KIOSK_RATE_LIMIT,
             KIOSK_RATE_WINDOW_MS,
         );
@@ -43,7 +43,7 @@ describe('checkKioskRateLimit', () => {
         expect(await checkKioskRateLimit('EMP-001')).toBe(false);
     });
 
-    it('falls back to x-real-ip then 127.0.0.1', async () => {
+    it('prefers x-real-ip and falls back to 127.0.0.1', async () => {
         mockHeaders({ 'x-real-ip': '10.9.9.9' });
         await checkKioskRateLimit('EMP-001');
         expect(vi.mocked(rateLimit).mock.calls[0][0]).toBe(

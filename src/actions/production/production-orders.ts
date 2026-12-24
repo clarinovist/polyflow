@@ -1,6 +1,7 @@
 'use server';
 
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuthOrKioskOperator } from '@/lib/auth/session-or-kiosk';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/core/prisma';
 import { logger } from '@/lib/config/logger';
@@ -38,6 +39,7 @@ import {
 
 export const getInitData = withTenant(async function getInitData() {
     return safeAction(async () => {
+        await requireAuth();
         try {
             const data = await ProductionService.getInitData();
             return serializeData(data);
@@ -361,6 +363,7 @@ function buildProductionOrdersWhere(
 
 export const getProductionOrders = withTenant(
     async function getProductionOrders(filters?: ProductionOrdersFilter) {
+        await requireAuthOrKioskOperator();
         const where = buildProductionOrdersWhere(filters);
 
         const orders = await prisma.productionOrder.findMany({
@@ -535,6 +538,7 @@ export const getProductionOrdersList = withTenant(
             pageSize?: number;
         },
     ) {
+        await requireAuth();
         const where = buildProductionOrdersWhere(filters);
         const page =
             filters?.page && filters.page > 0 ? Math.floor(filters.page) : 1;

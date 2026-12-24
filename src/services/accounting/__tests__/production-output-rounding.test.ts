@@ -8,7 +8,7 @@ import type { ProductionExecutionOrder } from '../../production/execution-types'
 const journal = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/core/prisma', () => ({ prisma: {} }));
 vi.mock('../journals-service', () => ({ createJournalEntry: journal }));
-vi.mock('@/actions/finance/cost-history', () => ({ updateStandardCostInternal: vi.fn() }));
+vi.mock('@/services/accounting/standard-cost-service', () => ({ updateStandardCostInternal: vi.fn() }));
 vi.mock('../accounting-service', async () => ({ AccountingService: {
     recordInventoryMovement: (await import('../inventory-link-service')).recordInventoryMovement,
 } }));

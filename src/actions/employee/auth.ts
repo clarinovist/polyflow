@@ -10,16 +10,7 @@ import {
     clearEmployeeSessionCookie,
 } from '@/lib/auth/employee-session';
 import { rateLimit } from '@/lib/api/rate-limit';
-import { headers } from 'next/headers';
-
-async function getClientIp(): Promise<string> {
-    const h = await headers();
-    return (
-        h.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-        h.get('x-real-ip') ||
-        '127.0.0.1'
-    );
-}
+import { getClientIp } from '@/lib/api/client-ip';
 
 const RATE_LIMIT = 5;
 const RATE_WINDOW_MS = 5 * 60 * 1000;

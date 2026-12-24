@@ -1,4 +1,4 @@
-import { headers } from 'next/headers';
+import { getClientIp } from '@/lib/api/client-ip';
 import { rateLimit } from '@/lib/api/rate-limit';
 
 /**
@@ -8,16 +8,7 @@ import { rateLimit } from '@/lib/api/rate-limit';
 export const KIOSK_RATE_LIMIT = 5;
 export const KIOSK_RATE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 
-const FALLBACK_IP = '127.0.0.1';
-
-export async function getClientIp(): Promise<string> {
-    const h = await headers();
-    return (
-        h.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-        h.get('x-real-ip') ||
-        FALLBACK_IP
-    );
-}
+export { getClientIp };
 
 /** true bila percobaan masih diizinkan. */
 export async function checkKioskRateLimit(

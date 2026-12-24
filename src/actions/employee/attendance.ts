@@ -20,19 +20,11 @@ import { describeFaceError } from '@/services/hrd/server-face-reference-service'
 import { logger } from '@/lib/config/logger';
 import { rateLimit } from '@/lib/api/rate-limit';
 import { revalidatePath } from 'next/cache';
-import { headers } from 'next/headers';
+import { getClientIp } from '@/lib/api/client-ip';
 
 const SELF_SERVICE_RATE_LIMIT = 10;
 const SELF_SERVICE_RATE_WINDOW_MS = 5 * 60 * 1000;
-
-async function getClientIp(): Promise<string> {
-    const h = await headers();
-    return (
-        h.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-        h.get('x-real-ip') ||
-        'unknown'
-    );
-}
+const UNKNOWN_IP = 'unknown';
 
 /**
  * Cek wajah selfie dikerjakan server SETELAH absen sah, sebagai job lepas
@@ -97,7 +89,7 @@ export const selfServiceClockIn = withTenant(async function selfServiceClockIn(
         const session = await requireEmployeeSession();
         if (!session) return { success: false, error: 'Unauthorized' };
 
-        const ip = await getClientIp();
+        const ip = await getClientIp(UNKNOWN_IP);
         const { success: rateOk } = rateLimit(
             `self-attendance:${ip}:${session.employeeId}`,
             SELF_SERVICE_RATE_LIMIT,
@@ -163,7 +155,7 @@ export const selfServiceClockOut = withTenant(
             const session = await requireEmployeeSession();
             if (!session) return { success: false, error: 'Unauthorized' };
 
-            const ip = await getClientIp();
+            const ip = await getClientIp(UNKNOWN_IP);
             const { success: rateOk } = rateLimit(
                 `self-attendance:${ip}:${session.employeeId}`,
                 SELF_SERVICE_RATE_LIMIT,

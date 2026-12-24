@@ -12,6 +12,7 @@ import NextAuth from 'next-auth';
 import { authConfig } from './auth.config';
 import { NextResponse } from 'next/server';
 import { rateLimit } from '@/lib/api/rate-limit';
+import { clientIpFromHeaders } from '@/lib/api/client-ip-from-headers';
 import { extractSubdomain } from '@/lib/core/subdomain';
 import { isBlockedScannerProbe } from '@/lib/security/scanner-probes';
 import { retiredFeatureResponse } from '@/lib/navigation/retired-features';
@@ -91,11 +92,7 @@ const handler = auth((req) => {
 
     // Rate Limiting for API routes only (not navigation)
     if (req.nextUrl.pathname.startsWith('/api/')) {
-        const forwardedFor =
-            req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip');
-        const ip = forwardedFor
-            ? forwardedFor.split(',')[0].trim()
-            : '127.0.0.1';
+        const ip = clientIpFromHeaders(req.headers, '127.0.0.1');
         const { success } = rateLimit(ip);
 
         if (!success) {

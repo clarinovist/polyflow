@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/core/prisma';
 import { Prisma, StockMovement, JournalStatus } from '@prisma/client';
 import { createJournalEntry } from './journals-service';
-import { updateStandardCostInternal } from '@/actions/finance/cost-history';
+import { updateStandardCostInternal } from '@/services/accounting/standard-cost-service';
 import { NotFoundError, BusinessRuleError } from '@/lib/errors/errors';
 import { resolveAccountCode } from './account-mapping-policy';
 import { allocateProductionWip } from './production-wip-provenance';

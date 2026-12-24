@@ -1,6 +1,7 @@
 'use server';
 
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuth } from '@/lib/tools/auth-checks';
 import { AnalyticsService } from '@/services/analytics/analytics-service';
 import { DateRange } from '@/types/analytics';
 import { format } from 'date-fns';
@@ -8,6 +9,7 @@ import { safeAction, BusinessRuleError } from '@/lib/errors/errors';
 export const getProductionAnalytics = withTenant(
     async function getProductionAnalytics(dateRange?: DateRange) {
         return safeAction(async () => {
+            await requireAuth();
             return await AnalyticsService.getProductionAnalytics(dateRange);
         });
     },
@@ -16,6 +18,7 @@ export const getProductionAnalytics = withTenant(
 export const exportSalesAnalytics = withTenant(
     async function exportSalesAnalytics(dateRange: DateRange) {
         return safeAction(async () => {
+            await requireAuth();
             try {
                 const metrics =
                     await AnalyticsService.getSalesMetrics(dateRange);
@@ -69,6 +72,7 @@ export const exportSalesAnalytics = withTenant(
 export const exportProductionAnalytics = withTenant(
     async function exportProductionAnalytics(dateRange: DateRange) {
         return safeAction(async () => {
+            await requireAuth();
             try {
                 const data =
                     await AnalyticsService.getProductionAnalytics(dateRange);

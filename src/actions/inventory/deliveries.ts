@@ -50,6 +50,7 @@ export const getDeliveryOrders = withTenant(
         endDate?: Date;
     }) {
         return safeAction(async () => {
+            await requireAuth();
             // Always include open (PENDING/LOADING) DOs so drafts don't "disappear"
             // when outside the selected deliveryDate month filter.
             const where: Prisma.DeliveryOrderWhereInput = {};
@@ -146,6 +147,7 @@ export const getClosedDeliveryOrders = withTenant(
         endDate: Date;
     }) {
         return safeAction(async () => {
+            await requireAuth();
             return prisma.deliveryOrder.findMany({
                 where: {
                     status: {
@@ -184,6 +186,7 @@ export const getClosedDeliveryOrders = withTenant(
 export const getOpenDeliveryOrders = withTenant(
     async function getOpenDeliveryOrders() {
         return safeAction(async () => {
+            await requireAuth();
             const deliveryOrders = await prisma.deliveryOrder.findMany({
                 where: {
                     status: {
@@ -251,6 +254,7 @@ export const getOpenDeliveryOrders = withTenant(
 export const getOpenDeliveryOrderCount = withTenant(
     async function getOpenDeliveryOrderCount() {
         return safeAction(async () => {
+            await requireAuth();
             const count = await prisma.deliveryOrder.count({
                 where: {
                     status: {
@@ -266,6 +270,7 @@ export const getOpenDeliveryOrderCount = withTenant(
 export const getDeliveryOrderById = withTenant(
     async function getDeliveryOrderById(id: string) {
         return safeAction(async () => {
+            await requireAuth();
             const deliveryOrder = await prisma.deliveryOrder.findUnique({
                 where: { id },
                 include: {

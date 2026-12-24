@@ -1,6 +1,7 @@
 'use server';
 
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuthOrKioskOperator } from '@/lib/auth/session-or-kiosk';
 import { prisma } from '@/lib/core/prisma';
 import { MachineType, MachineStatus } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
@@ -20,6 +21,7 @@ async function requireMachineWriteAccess() {
 
 export const getMachines = withTenant(async function getMachines() {
     return safeAction(async () => {
+        await requireAuthOrKioskOperator();
         try {
             const machines = await prisma.machine.findMany({
                 include: {
@@ -62,6 +64,7 @@ export const getMachineById = withTenant(async function getMachineById(
     id: string,
 ) {
     return safeAction(async () => {
+        await requireAuth();
         try {
             const machine = await prisma.machine.findUnique({
                 where: { id },
@@ -210,6 +213,7 @@ export const getMachineHistory = withTenant(async function getMachineHistory(
     machineId: string,
 ) {
     return safeAction(async () => {
+        await requireAuth();
         try {
             const machine = await prisma.machine.findUnique({
                 where: { id: machineId },

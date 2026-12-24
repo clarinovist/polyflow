@@ -3,6 +3,7 @@
 import { auth } from '@/auth';
 import { prisma } from '@/lib/core/prisma';
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuth } from '@/lib/tools/auth-checks';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import {
@@ -100,6 +101,7 @@ export const saveMachineStageSettings = withTenant(
 export const getMachineStageMap = withTenant(
     async function getMachineStageMap() {
         return safeAction(async () => {
+            await requireAuth();
             const row = await prisma.appSetting.findUnique({
                 where: { key: MACHINE_STAGE_MAP_SETTING_KEY },
                 select: { value: true },

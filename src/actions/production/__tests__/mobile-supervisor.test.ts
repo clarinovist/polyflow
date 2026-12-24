@@ -104,6 +104,10 @@ describe('production mobile canonical overview and tasks', () => {
         vi.mocked(auth).mockResolvedValue({
             user: { id: 'u1', role: 'PRODUCTION' },
         } as any);
+        vi.mocked(prisma.user.findUnique).mockResolvedValue({
+            id: 'u1',
+            isActive: true,
+        } as never);
         access.mockResolvedValue({ permissions: 'ALL' } as never);
         vi.mocked(prisma.productionExecution.findMany).mockResolvedValue([]);
         vi.mocked(prisma.productionOrder.count).mockResolvedValue(0);

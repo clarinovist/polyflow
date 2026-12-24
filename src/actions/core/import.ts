@@ -1,6 +1,7 @@
 'use server';
 
 import { withTenant } from '@/lib/core/tenant';
+import { requireAuth } from '@/lib/tools/auth-checks';
 import { prisma } from '@/lib/core/prisma';
 import { revalidatePath } from 'next/cache';
 import { ProductType, Unit, Prisma } from '@prisma/client';
@@ -28,6 +29,7 @@ export interface ImportProduct {
 
 export const getExistingSKUs = withTenant(async function getExistingSKUs() {
     return safeAction(async () => {
+        await requireAuth();
         const variants = await prisma.productVariant.findMany({
             select: {
                 skuCode: true,
@@ -42,6 +44,7 @@ export const importProducts = withTenant(async function importProducts(
     products: ImportProduct[],
 ) {
     return safeAction(async () => {
+        await requireAuth();
         try {
             let productCount = 0;
             let variantCount = 0;

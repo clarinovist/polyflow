@@ -20,6 +20,7 @@ export const getBomWithInventory = withTenant(
         plannedQuantity: number,
     ) {
         return safeAction(async () => {
+            await requireAuth();
             try {
                 const result = await ProductionService.getBomWithInventory(
                     bomId,

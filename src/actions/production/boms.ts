@@ -13,7 +13,7 @@ import {
 import { revalidatePath } from 'next/cache';
 import { serializeData } from '@/lib/utils/utils';
 import { calculateBomCost } from '@/lib/utils/production-utils';
-import { updateStandardCostInternal } from '@/actions/finance/cost-history';
+import { updateStandardCostInternal } from '@/services/accounting/standard-cost-service';
 import { logger } from '@/lib/config/logger';
 import { requireAuth } from '@/lib/tools/auth-checks';
 import { logActivity } from '@/lib/tools/audit';
@@ -102,6 +102,7 @@ export const getBoms = withTenant(async function getBoms(
     status?: 'ACTIVE' | 'ARCHIVED' | 'ALL',
 ) {
     return safeAction(async () => {
+        await requireAuth();
         const where: Prisma.BomWhereInput = {};
         if (category && category !== 'ALL') {
             where.category = category as Prisma.BomWhereInput['category'];
@@ -157,6 +158,7 @@ export const getBoms = withTenant(async function getBoms(
 export const getProductVariants = withTenant(
     async function getProductVariants() {
         return safeAction(async () => {
+            await requireAuth();
             const variants = await prisma.productVariant.findMany({
                 where: { archivedAt: null },
                 include: {
@@ -284,6 +286,7 @@ export const createBom = withTenant(async function createBom(
 
 export const getBom = withTenant(async function getBom(id: string) {
     return safeAction(async () => {
+        await requireAuth();
         const bom = await prisma.bom.findUnique({
             where: { id },
             include: {

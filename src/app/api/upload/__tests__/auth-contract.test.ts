@@ -193,7 +193,7 @@ for (const route of routes) {
             request.headers.delete('x-tenant-subdomain');
             const response = await route.post(request);
             expect(response.status).toBe(200);
-            expect(mocks.mainUser).toHaveBeenCalledWith({ where: { id: 'tenant-user' }, select: { id: true } });
+            expect(mocks.mainUser).toHaveBeenCalledWith({ where: { id: 'tenant-user' }, select: { id: true, isActive: true } });
             expect(mocks.tenantUser).not.toHaveBeenCalled();
             expect(formData).toHaveBeenCalledOnce();
             expect(mocks.upload).toHaveBeenCalledOnce();
