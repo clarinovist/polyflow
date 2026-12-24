@@ -4,7 +4,6 @@ import {
   NotFoundError,
   ProductionRuleViolationError,
 } from '@/lib/errors/errors';
-import { InventoryCoreService } from '@/services/inventory/core-service';
 import { reverseProductionMovementJournal } from '@/services/accounting/production-movement-reversal';
 import { readCostPeriod, periodFailure } from '@/services/accounting/production-cost-period';
 import { getActorUserId } from '@/lib/core/actor-context';
@@ -16,6 +15,12 @@ import {
 import { reversePackagedExecution } from './packaging-reversal-service';
 import { removeZeroCostScrapReceipt } from './zero-cost-scrap-removal';
 import { assertVoidOutputAvailable } from './execution-void-availability';
+import {
+  isExecutionWindowMovement,
+  removeVoidedOutput,
+  restoreVoidedMaterialIssues,
+  returnVoidedMaterial,
+} from './execution-void-inventory';
 import { VOID_PIECE_SNAPSHOT } from '@/services/hrd/piece-rate-helpers';
 import { lockPieceDays, recomputePieceDays } from '@/services/hrd/piece-day-recompute';
 import { syncProductionRunStatusFromOrders } from './routing-execution-guard';
@@ -112,10 +117,10 @@ export async function voidProductionExecutionInTransaction(
   const isPackaged = execution.productionOrder.actualPackagingEnabled;
   const movements = isPackaged
     ? await reversePackagedExecution(tx, executionId, productionOrderId)
-    : await tx.stockMovement.findMany({ where: { productionOrderId, OR: [
+    : (await tx.stockMovement.findMany({ where: { productionOrderId, OR: [
         { createdAt: range, productionExecutionId: null },
         { productionExecutionId: executionId, reversalOfId: null },
-      ] } });
+      ] } })).filter(isExecutionWindowMovement);
 
   if (costPeriod && movements.some(m => costPeriod.movementIds.includes(m.id))) {
     periodFailure('jendela pembatalan menyentuh mutasi sebelum batas biaya');
@@ -126,6 +131,7 @@ export async function voidProductionExecutionInTransaction(
   const orderedMovements = [...movements].sort((a, b) =>
     (a.type === 'IN' ? 0 : 1) - (b.type === 'IN' ? 0 : 1) || a.id.localeCompare(b.id),
   );
+  const returnedMaterials: typeof orderedMovements = [];
   for (const move of isPackaged ? [] : orderedMovements) {
     if (move.reference?.startsWith('VOID:') || move.reversalOfId) continue;
 
@@ -149,7 +155,7 @@ export async function voidProductionExecutionInTransaction(
         await removeZeroCostScrapReceipt(tx, move, executionId);
       } else {
         await assertVoidOutputAvailable(tx, move);
-        await InventoryCoreService.deductStock(tx, move.toLocationId!, move.productVariantId, Number(move.quantity));
+        await removeVoidedOutput(tx, move);
       }
       const reversal = await tx.stockMovement.create({
         data: {
@@ -171,7 +177,8 @@ export async function voidProductionExecutionInTransaction(
         if (reservationId) await cancelSpecificReservation(reservationId, tx);
       }
     } else if (move.type === MovementType.OUT) {
-      await InventoryCoreService.incrementStock(tx, move.fromLocationId!, move.productVariantId, Number(move.quantity));
+      await returnVoidedMaterial(tx, move);
+      returnedMaterials.push(move);
       const reversal = await tx.stockMovement.create({
         data: {
           type: MovementType.IN,
@@ -187,9 +194,11 @@ export async function voidProductionExecutionInTransaction(
     }
   }
 
-  if (!isPackaged) await tx.materialIssue.updateMany({
-    where: { productionOrderId, issuedAt: range, productionExecutionId: null },
-    data: { status: 'VOIDED' },
+  await restoreVoidedMaterialIssues(tx, {
+    productionOrderId,
+    issuedAt: nextExecution ? { lt: endTime } : { lte: endTime },
+    returned: returnedMaterials,
+    frozenIssueIds: costPeriod?.version === 2 ? costPeriod.materialIssueIds : undefined,
   });
   // ScrapRecord has no VOIDED status. Delete only this execution's
   // attribution; its stock IN movement is already included in the movement
@@ -201,11 +210,14 @@ export async function voidProductionExecutionInTransaction(
   const activeExecutionsCount = await tx.productionExecution.count({
     where: { productionOrderId, id: { not: executionId }, status: 'COMPLETED' },
   });
-  const newStatus: ProductionStatus = activeExecutionsCount === 0
-    ? ProductionStatus.DRAFT
-    : newTotal < Number(currentOrder.plannedQuantity)
-      ? ProductionStatus.IN_PROGRESS
-      : currentOrder.status;
+  // SPK yang sudah dibatalkan tidak boleh hidup lagi karena hasilnya di-void.
+  const newStatus: ProductionStatus = currentOrder.status === ProductionStatus.CANCELLED
+    ? ProductionStatus.CANCELLED
+    : activeExecutionsCount === 0
+      ? ProductionStatus.DRAFT
+      : newTotal < Number(currentOrder.plannedQuantity)
+        ? ProductionStatus.IN_PROGRESS
+        : currentOrder.status;
   const previousEndDate = currentOrder.actualEndDate ?? null;
   const nextEndDate =
     currentOrder.status !== ProductionStatus.COMPLETED || !previousEndDate

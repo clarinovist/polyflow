@@ -395,6 +395,8 @@ export async function backflushMaterials(params: {
                         productVariantId: item.productVariantId,
                         quantity: remainingToConvert,
                         locationId: consumptionLocationId,
+                        // Penanda asal, supaya pembatalan mengembalikannya ke STAGED.
+                        stagedSourceId: staged.id,
                         status: 'ISSUED',
                         createdById: userId,
                     },

@@ -34,7 +34,12 @@ vi.mock('@/lib/core/prisma', () => {
             create: vi.fn(),
         },
         materialIssue: {
+            findMany: vi.fn().mockResolvedValue([]),
             updateMany: vi.fn(),
+        },
+        inventory: {
+            findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'stock', quantity: { minus: () => ({ lte: () => true }) }, averageCost: null }),
+            update: vi.fn(),
         },
         scrapRecord: {
             deleteMany: vi.fn(),
@@ -293,7 +298,6 @@ describe('ProductionExecutionService.voidExecution', () => {
             productionOrder: { id: 'po-1' },
         } as never);
         vi.mocked(tx.stockMovement.findMany).mockResolvedValue([] as never);
-        vi.mocked(tx.materialIssue.updateMany).mockResolvedValue({ count: 0 } as never);
         vi.mocked(tx.productionOrder.findUniqueOrThrow).mockResolvedValue({
             id: 'po-1',
             actualQuantity: 10,
@@ -352,7 +356,6 @@ describe('ProductionExecutionService.voidExecution', () => {
         vi.mocked(tx.productionExecution.findMany)
             .mockResolvedValueOnce([{ createdAt: nextCreatedAt }] as never);
         vi.mocked(tx.stockMovement.findMany).mockResolvedValue([] as never);
-        vi.mocked(tx.materialIssue.updateMany).mockResolvedValue({ count: 0 } as never);
         vi.mocked(tx.productionOrder.findUniqueOrThrow).mockResolvedValue({
             id: 'po-1',
             actualQuantity: 10,
@@ -379,17 +382,8 @@ describe('ProductionExecutionService.voidExecution', () => {
                 ],
             }
         });
-        expect(tx.materialIssue.updateMany).toHaveBeenCalledWith({
-            where: {
-                productionOrderId: 'po-1',
-                productionExecutionId: null,
-                issuedAt: {
-                    gte: new Date(executionCreatedAt.getTime() - 30000),
-                    lt: midpoint,
-                }
-            },
-            data: { status: 'VOIDED' }
-        });
+        // Tanpa mutasi bahan yang dibalik, catatan bahan di jendela itu tidak disentuh.
+        expect(tx.materialIssue.updateMany).not.toHaveBeenCalled();
     });
 
     it('rejects the void with a clear message before deducting when the output was already consumed', async () => {
@@ -465,7 +459,6 @@ describe('ProductionExecutionService.voidExecution', () => {
             productionOrderId: 'po-1',
         } as any);
 
-        vi.mocked(tx.materialIssue.updateMany).mockResolvedValue({ count: 0 } as never);
         vi.mocked(tx.productionOrder.findUniqueOrThrow).mockResolvedValue({
             id: 'po-1',
             actualQuantity: 10,
@@ -522,7 +515,6 @@ describe('ProductionExecutionService.voidExecution', () => {
             productionOrderId: 'po-1',
         } as any);
 
-        vi.mocked(tx.materialIssue.updateMany).mockResolvedValue({ count: 0 } as never);
         vi.mocked(tx.productionOrder.findUniqueOrThrow).mockResolvedValue({
             id: 'po-1',
             actualQuantity: 10,
