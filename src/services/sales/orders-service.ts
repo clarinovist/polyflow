@@ -15,6 +15,7 @@ import {
     UpdateSalesOrderValues,
 } from '@/lib/schemas/sales';
 import { logActivity } from '@/lib/tools/audit';
+import { updateInvoiceStatus } from '@/services/finance/invoice-lifecycle-service';
 import { createStockReservation } from '@/services/inventory/reservation-service';
 import { isSalesStockReservationEnabled } from '@/lib/config/stock-reservation-flag';
 import { ProductionService } from '@/services/production/production-service';
@@ -1315,10 +1316,22 @@ export async function confirmOrder(
     };
 }
 
-export async function cancelOrder(id: string, userId: string) {
-    const order = await prisma.salesOrder.findUnique({ where: { id } });
-    if (!order) throw new NotFoundError('Sales Order', id);
+// ── Pembatalan SO ─────────────────────────────────────────────────────
+// Semua pemeriksaan dijalankan di dalam transaksi setelah baris terkunci,
+// dengan urutan kunci SO → Surat Jalan → Invoice.
 
+function assertStatusCancellable(order: {
+    id: string;
+    status: SalesOrderStatus;
+}) {
+    const { id } = order;
+    if (order.status === SalesOrderStatus.CANCELLED) {
+        throw new BusinessRuleError(
+            'Sales Order ini sudah dibatalkan.',
+            { status: order.status, orderId: id },
+            'INVALID_ORDER_STATUS',
+        );
+    }
     if (
         order.status === SalesOrderStatus.SHIPPED ||
         order.status === SalesOrderStatus.DELIVERED
@@ -1329,9 +1342,11 @@ export async function cancelOrder(id: string, userId: string) {
             'INVALID_ORDER_STATUS',
         );
     }
+}
 
+async function assertNoStockMoved(tx: Prisma.TransactionClient, id: string) {
     // Block cancel if material issues have been issued (physical stock already moved)
-    const issuedMaterialIssues = await prisma.materialIssue.count({
+    const issuedMaterialIssues = await tx.materialIssue.count({
         where: {
             productionOrder: { salesOrderId: id },
             status: 'ISSUED',
@@ -1353,7 +1368,7 @@ export async function cancelOrder(id: string, userId: string) {
     // cancel forever even after a successful reverse. stockCommittedAt is the
     // canonical "did this DO's stock actually move and stay moved" marker —
     // reverseDeliveryShipment nulls it out on reversal.
-    const uncommittedReversalCount = await prisma.deliveryOrder.count({
+    const uncommittedReversalCount = await tx.deliveryOrder.count({
         where: {
             salesOrderId: id,
             stockCommittedAt: { not: null },
@@ -1366,42 +1381,157 @@ export async function cancelOrder(id: string, userId: string) {
             'DELIVERY_MOVEMENTS_EXIST',
         );
     }
+}
 
-    await salesTransactionClient().$transaction(async (tx) => {
-        await tx.stockReservation.updateMany({
-            where: {
-                referenceId: order.id,
-                reservedFor: ReservationType.SALES_ORDER,
-                status: ReservationStatus.ACTIVE,
-            },
-            data: { status: ReservationStatus.CANCELLED },
-        });
-
-        // Cascade: cancel PLANNED stops that reference this SO (delivery schedule)
-        await tx.deliveryScheduleOrder.updateMany({
-            where: {
-                salesOrderId: id,
-                status: 'PLANNED',
-            },
-            data: { status: 'CANCELLED' },
-        });
-
-        await tx.salesOrder.update({
-            where: { id },
-            data: { status: SalesOrderStatus.CANCELLED },
-        });
-
-        await logActivity({
-            userId,
-            action: 'SALES_ORDER_CANCELLED',
-            entityType: 'SalesOrder',
-            entityId: id,
-            details: `Sales Order ${order.orderNumber} cancelled`,
-            fromStatus: order.status,
-            toStatus: SalesOrderStatus.CANCELLED,
-            tx,
-        });
+/** Mengunci SJ milik SO; hasilnya id SJ PENDING yang ikut dibatalkan. */
+async function lockPendingDeliveries(
+    tx: Prisma.TransactionClient,
+    salesOrderId: string,
+): Promise<string[]> {
+    await tx.$queryRaw`SELECT id FROM "DeliveryOrder" WHERE "salesOrderId" = ${salesOrderId} ORDER BY id FOR UPDATE`;
+    const openDeliveries = await tx.deliveryOrder.findMany({
+        where: { salesOrderId, status: { in: ['PENDING', 'LOADING'] } },
+        select: { id: true, orderNumber: true, status: true },
     });
+    const loading = openDeliveries.find((d) => d.status === 'LOADING');
+    if (loading) {
+        throw new BusinessRuleError(
+            `Surat Jalan ${loading.orderNumber} sedang dimuat. Selesaikan atau batalkan Surat Jalan itu dulu.`,
+            { orderId: salesOrderId, deliveryOrderId: loading.id },
+            'DELIVERY_LOADING',
+        );
+    }
+    return openDeliveries.map((d) => d.id);
+}
+
+/** Mengunci invoice aktif; yang dibayar, berkredit retur, atau masuk setoran ditolak. */
+async function lockCancellableInvoices(
+    tx: Prisma.TransactionClient,
+    salesOrderId: string,
+) {
+    await tx.$queryRaw`SELECT id FROM "Invoice" WHERE "salesOrderId" = ${salesOrderId} ORDER BY id FOR UPDATE`;
+    const invoices = await tx.invoice.findMany({
+        where: { salesOrderId, status: { not: InvoiceStatus.CANCELLED } },
+        select: {
+            id: true,
+            invoiceNumber: true,
+            paidAmount: true,
+            creditedAmount: true,
+            remittanceItems: {
+                where: { remittance: { status: { not: 'REJECTED' } } },
+                select: { remittance: { select: { remittanceNumber: true } } },
+                take: 1,
+            },
+        },
+    });
+    for (const invoice of invoices) {
+        const details = { orderId: salesOrderId, invoiceId: invoice.id };
+        if (Number(invoice.paidAmount) > 0) {
+            throw new BusinessRuleError(
+                `Invoice ${invoice.invoiceNumber} sudah ada pembayaran. Koreksi pembayarannya di Finance sebelum membatalkan SO.`,
+                details,
+                'INVOICE_ALREADY_PAID',
+            );
+        }
+        if (Number(invoice.creditedAmount) > 0) {
+            throw new BusinessRuleError(
+                `Invoice ${invoice.invoiceNumber} memiliki kredit retur. SO tidak bisa dibatalkan.`,
+                details,
+                'INVOICE_HAS_RETURN_CREDIT',
+            );
+        }
+        const [remittanceItem] = invoice.remittanceItems;
+        if (remittanceItem) {
+            throw new BusinessRuleError(
+                `Invoice ${invoice.invoiceNumber} sudah masuk setoran ${remittanceItem.remittance.remittanceNumber}. Selesaikan atau tolak setoran itu dulu.`,
+                details,
+                'INVOICE_IN_REMITTANCE',
+            );
+        }
+    }
+    return invoices;
+}
+
+/** Melepas reservasi stok dan stop jadwal yang masih PLANNED milik SO. */
+async function releaseOrderPlans(
+    tx: Prisma.TransactionClient,
+    salesOrderId: string,
+) {
+    await tx.stockReservation.updateMany({
+        where: {
+            referenceId: salesOrderId,
+            reservedFor: ReservationType.SALES_ORDER,
+            status: ReservationStatus.ACTIVE,
+        },
+        data: { status: ReservationStatus.CANCELLED },
+    });
+
+    // Cascade: cancel PLANNED stops that reference this SO (delivery schedule)
+    await tx.deliveryScheduleOrder.updateMany({
+        where: { salesOrderId, status: 'PLANNED' },
+        data: { status: 'CANCELLED' },
+    });
+}
+
+async function cancelPendingDeliveries(
+    tx: Prisma.TransactionClient,
+    deliveryOrderIds: string[],
+) {
+    if (deliveryOrderIds.length === 0) return;
+    await tx.deliveryOrder.updateMany({
+        where: { id: { in: deliveryOrderIds }, status: 'PENDING' },
+        data: { status: 'CANCELLED' },
+    });
+    await tx.deliveryScheduleOrder.updateMany({
+        where: {
+            deliveryOrderId: { in: deliveryOrderIds },
+            status: { not: 'CANCELLED' },
+        },
+        data: { status: 'CANCELLED' },
+    });
+}
+
+export async function cancelOrder(id: string, userId: string) {
+    await salesTransactionClient().$transaction(
+        async (tx) => {
+            await tx.$queryRaw`SELECT id FROM "SalesOrder" WHERE id = ${id} FOR UPDATE`;
+            const order = await tx.salesOrder.findUnique({ where: { id } });
+            if (!order) throw new NotFoundError('Sales Order', id);
+
+            assertStatusCancellable(order);
+            await assertNoStockMoved(tx, id);
+            const deliveryOrderIds = await lockPendingDeliveries(tx, id);
+            const invoices = await lockCancellableInvoices(tx, id);
+
+            await releaseOrderPlans(tx, id);
+            await cancelPendingDeliveries(tx, deliveryOrderIds);
+
+            for (const invoice of invoices) {
+                await updateInvoiceStatus(
+                    { id: invoice.id, status: 'CANCELLED' },
+                    userId,
+                    tx,
+                );
+            }
+
+            await tx.salesOrder.update({
+                where: { id },
+                data: { status: SalesOrderStatus.CANCELLED },
+            });
+
+            await logActivity({
+                userId,
+                action: 'SALES_ORDER_CANCELLED',
+                entityType: 'SalesOrder',
+                entityId: id,
+                details: `Sales Order ${order.orderNumber} cancelled (ikut dibatalkan: ${invoices.length} invoice, ${deliveryOrderIds.length} surat jalan)`,
+                fromStatus: order.status,
+                toStatus: SalesOrderStatus.CANCELLED,
+                tx,
+            });
+        },
+        { timeout: 30_000, maxWait: 10_000 },
+    );
 }
 
 export async function deleteOrder(id: string) {

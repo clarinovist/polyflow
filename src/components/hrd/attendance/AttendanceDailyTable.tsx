@@ -149,10 +149,13 @@ function AttendanceDailyRow({
                 <AttendanceSourceCell record={r} />
             </TableCell>
             <TableCell>
-                <RowActions
-                    disabled={actionsDisabled}
-                    onCorrect={() => onCorrect(r)}
-                />
+                {/* Cuti/izin tidak bisa dikoreksi jamnya. */}
+                {r.status !== 'ON_LEAVE' && (
+                    <RowActions
+                        disabled={actionsDisabled}
+                        onCorrect={() => onCorrect(r)}
+                    />
+                )}
             </TableCell>
         </TableRow>
     );

@@ -9,6 +9,7 @@ import {
     selectRatesOnDate,
     type SalaryHistoryRow,
 } from '../attendance-entry-rules';
+import { resolveWorkDate } from '../shift-window';
 
 const DAY_SHIFT = { startTime: '07:00', endTime: '15:00' };
 const NIGHT_SHIFT = { startTime: '22:00', endTime: '06:00' };
@@ -102,6 +103,43 @@ describe('resolveEntryTimes', () => {
             clockInAt: at('2026-12-21T01:00'),
             clockOutAt: at('2026-12-21T06:00'),
         });
+    });
+
+    const MIDNIGHT_SHIFT = { startTime: '00:00', endTime: '08:00' };
+
+    it('shift mulai 00:00: datang sebelum tengah malam ada di hari sebelumnya', () => {
+        expect(
+            resolveEntryTimes(times('23:30', '08:00'), MIDNIGHT_SHIFT),
+        ).toEqual({
+            clockInAt: at('2026-12-19T23:30'),
+            clockOutAt: at('2026-12-20T08:00'),
+        });
+    });
+
+    it.each([
+        [DAY_SHIFT, '07:00'],
+        [DAY_SHIFT, '23:30'],
+        [NIGHT_SHIFT, '22:00'],
+        [NIGHT_SHIFT, '21:00'],
+        [NIGHT_SHIFT, '01:00'],
+        [{ startTime: '16:00', endTime: '00:00' }, '23:50'],
+        [MIDNIGHT_SHIFT, '00:05'],
+        [MIDNIGHT_SHIFT, '22:00'],
+        [MIDNIGHT_SHIFT, '21:59'],
+        [MIDNIGHT_SHIFT, '23:30'],
+        [{ startTime: '01:00', endTime: '09:00' }, '23:00'],
+        [{ startTime: '01:00', endTime: '09:00' }, '22:59'],
+        [{ startTime: '02:00', endTime: '10:00' }, '23:59'],
+    ])('bolak-balik dengan resolveWorkDate: %j masuk %s', (shift, clockIn) => {
+        const { clockInAt } = resolveEntryTimes(times(clockIn, '12:34'), shift);
+
+        const workDate = resolveWorkDate(
+            clockInAt,
+            shift.startTime,
+            shift.endTime,
+        );
+
+        expect(workDate.toISOString().slice(0, 10)).toBe('2026-12-20');
     });
 
     it('menolak jam masuk sama dengan jam pulang', () => {

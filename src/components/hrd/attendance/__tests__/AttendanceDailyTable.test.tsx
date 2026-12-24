@@ -90,6 +90,13 @@ describe('AttendanceDailyTable', () => {
         expect(onCorrect).toHaveBeenCalledWith(RECORD);
     });
 
+    it('hides the correction menu for a leave record', () => {
+        setup({ records: [{ ...RECORD, status: 'ON_LEAVE' }] });
+        const row = screen.getByText('Budi Contoh').closest('tr') as HTMLElement;
+        expect(within(row).queryByRole('button', { name: '' })).toBeNull();
+        expect(within(row).getAllByRole('cell')).toHaveLength(12);
+    });
+
     it('disables the row menu while actions are disabled', () => {
         setup({ actionsDisabled: true });
         const row = screen.getByText('Budi Contoh').closest('tr') as HTMLElement;

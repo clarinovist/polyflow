@@ -361,6 +361,16 @@ describe('PayrollService incomplete days (clock-in without clock-out, wage 0)', 
     expect(result.incompleteDates).toEqual(['2026-07-14']);
   });
 
+  it('DAILY: daysWorked counts distinct work dates, not shift records', async () => {
+    const result = await run('DAILY', [
+      record('2026-07-14', { shift: 'Pagi' }),
+      record('2026-07-14', { shift: 'Malam' }),
+      record('2026-07-15'),
+    ]);
+
+    expect(result.daysWorked).toBe(2);
+  });
+
   it('DAILY: a day with clock-out is not counted', async () => {
     const result = await run('DAILY', [
       record('2026-07-14', { clockOut: '2026-07-14T09:00:00.000Z' }),

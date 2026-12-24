@@ -327,6 +327,100 @@ describe('AttendanceService', () => {
     });
   });
 
+  describe('correct - record tidak hadir / cuti', () => {
+    const clockIn = new Date('2026-07-14T23:00:00.000Z'); // 06:00 WIB
+    const clockOut = new Date('2026-07-15T07:00:00.000Z'); // 14:00 WIB
+    const absent = (overrides: Record<string, unknown> = {}) => ({
+      id: 'rec-a', employeeId: 'emp-1', workDate: new Date('2026-07-15T00:00:00.000Z'),
+      workShiftId: 'shift-1', clockInAt: null, clockOutAt: null,
+      isOvertimeShift: false, status: 'ABSENT', source: 'MANUAL',
+      plannedHours: dec(8), actualHours: null, regularHours: dec(0), overtimeHours: dec(0),
+      standardDayHours: dec(8), dailyRateSnapshot: dec(100000), overtimeRateSnapshot: dec(18750),
+      dailyEarnings: dec(0), overtimeEarnings: dec(0), totalEarnings: dec(0),
+      employee: { name: 'Budi', code: 'EMP-001' }, workShift: activeShift,
+      ...overrides,
+    });
+    const stubRecord = (record: Record<string, unknown>) => {
+      vi.mocked(mockDb.attendanceRecord.findUnique).mockResolvedValue(record as any);
+      let stored = record;
+      vi.mocked(mockDb.attendanceRecord.update).mockImplementation(
+        (async ({ data }: any) => (stored = { ...stored, ...data })) as any,
+      );
+    };
+
+    it('ABSENT dengan jam masuk dan pulang menjadi PRESENT dan upah dihitung', async () => {
+      stubRecord(absent());
+
+      const result = await AttendanceService.correct(mockDb as any, 'rec-a', {
+        clockInAt: clockIn, clockOutAt: clockOut,
+      });
+
+      expect((mockDb.attendanceRecord.update as any).mock.calls[0][0].data).toEqual({
+        clockInAt: clockIn, clockOutAt: clockOut, status: 'PRESENT',
+      });
+      const computed = (mockDb.attendanceRecord.update as any).mock.calls[1][0].data;
+      expect(Number(computed.totalEarnings)).toBe(100000);
+      expect(result.status).toBe('PRESENT');
+    });
+
+    it.each([
+      ['hanya jam masuk', { clockInAt: clockIn }],
+      ['hanya jam pulang', { clockOutAt: clockOut }],
+    ])('menolak ABSENT dengan %s sebelum menulis apa pun', async (_label, data) => {
+      stubRecord(absent());
+
+      await expect(AttendanceService.correct(mockDb as any, 'rec-a', data)).rejects.toThrow(
+        'jam masuk dan jam pulang',
+      );
+      expect(mockDb.attendanceRecord.update).not.toHaveBeenCalled();
+    });
+
+    it('koreksi catatan saja pada ABSENT tidak mengubah status', async () => {
+      stubRecord(absent());
+
+      const result = await AttendanceService.correct(mockDb as any, 'rec-a', { notes: 'sakit' });
+
+      expect((mockDb.attendanceRecord.update as any).mock.calls[0][0].data).toEqual({ notes: 'sakit' });
+      expect(result.status).toBe('ABSENT');
+    });
+
+    it.each([
+      ['jam', { clockInAt: clockIn, clockOutAt: clockOut }],
+      ['catatan', { notes: 'cek' }],
+    ])('menolak koreksi %s pada ON_LEAVE', async (_label, data) => {
+      stubRecord(absent({ status: 'ON_LEAVE' }));
+
+      await expect(AttendanceService.correct(mockDb as any, 'rec-a', data)).rejects.toThrow('cuti');
+      expect(mockDb.attendanceRecord.update).not.toHaveBeenCalled();
+    });
+
+    it('tidak menampilkan jam atau upah untuk record yang bukan PRESENT', async () => {
+      // Data lama: jam terisi pada record ABSENT.
+      stubRecord(absent({ clockInAt: clockIn, clockOutAt: clockOut }));
+
+      const result = await AttendanceService.correct(mockDb as any, 'rec-a', { notes: 'cek' });
+
+      expect(result).toMatchObject({
+        actualHours: null, regularHours: 0, overtimeHours: 0,
+        dailyEarnings: 0, overtimeEarnings: 0, totalEarnings: 0,
+      });
+    });
+  });
+
+  describe('clockOut - sesi bertanggal kerja besok (shift dini hari)', () => {
+    it('menemukan sesi yang baru dibuka walau workDate-nya besok', async () => {
+      const tomorrow = new Date(todayWorkDate().getTime() + 24 * 3600_000);
+      vi.mocked(mockDb.attendanceRecord.findMany).mockResolvedValue([
+        { id: 'rec-b', workDate: tomorrow, clockInAt: nowMinusHours(0.5) },
+      ] as any);
+
+      const open = await AttendanceService._resolveOpenRecordForClockOut(mockDb as any, 'emp-1');
+
+      expect(open?.id).toBe('rec-b');
+      expect(open?.isStale).toBeUndefined();
+    });
+  });
+
   describe('clockOut', () => {
     it('clocks out successfully', async () => {
       vi.mocked(mockDb.employee.findUnique).mockResolvedValue(activeEmployee as any);

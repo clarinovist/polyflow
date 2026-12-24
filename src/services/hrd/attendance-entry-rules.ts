@@ -10,6 +10,7 @@ import { BusinessRuleError, ValidationError } from '@/lib/errors/errors';
 import {
     defaultOvertimeHourlyRate,
     isOvernightShift,
+    isPreviousDayArrival,
     shiftStartAt,
 } from './shift-window';
 import {
@@ -91,10 +92,22 @@ function wibInstant(date: string, time: string): Date {
     return instant;
 }
 
+/** Selisih hari tanggal kalender jam masuk terhadap tanggal kerja. */
+function clockInDayOffset(clockIn: string, shift: ShiftHours): number {
+    const isAfterMidnight =
+        isOvernightShift(shift.startTime, shift.endTime) &&
+        clockIn < shift.endTime;
+    if (isAfterMidnight) return 1;
+    return isPreviousDayArrival(clockIn, shift.startTime, shift.endTime)
+        ? -1
+        : 0;
+}
+
 /**
- * Jam `HH:MM` menjadi waktu WIB. Shift malam yang masuk sebelum jam selesai
- * shift = masuk lewat tengah malam (cermin resolveWorkDate). Jam pulang yang
- * tidak sesudah jam masuk berarti pulang hari berikutnya.
+ * Jam `HH:MM` menjadi waktu WIB, kebalikan resolveWorkDate: shift malam yang
+ * masuk sebelum jam selesai = lewat tengah malam; shift dini hari yang masuk
+ * menjelang tengah malam = hari sebelumnya. Jam pulang yang tidak sesudah jam
+ * masuk berarti pulang hari berikutnya.
  */
 export function resolveEntryTimes(
     entry: { workDate: string; clockIn: string; clockOut: string },
@@ -106,10 +119,7 @@ export function resolveEntryTimes(
             'Jam masuk dan jam pulang tidak boleh sama',
         );
     }
-    const isAfterMidnight =
-        isOvernightShift(shift.startTime, shift.endTime) &&
-        clockIn < shift.endTime;
-    const clockInDate = isAfterMidnight ? shiftDate(workDate, 1) : workDate;
+    const clockInDate = shiftDate(workDate, clockInDayOffset(clockIn, shift));
     const clockOutDate =
         clockOut < clockIn ? shiftDate(clockInDate, 1) : clockInDate;
     return {

@@ -6,6 +6,8 @@ const WIB_OFFSET_HOURS = 7;
 const WIB_OFFSET_MS = WIB_OFFSET_HOURS * 60 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const OVERTIME_MULTIPLIER = 1.5;
+/** Datang paling awal sekian menit sebelum shift dini hari = shift besok. */
+const EARLY_ARRIVAL_WINDOW_MINUTES = 120;
 
 /**
  * Shift window utilities for attendance.
@@ -21,6 +23,24 @@ function parseTime(time: string): number {
 /** Check if a shift crosses midnight (e.g. 22:00 → 06:00). */
 export function isOvernightShift(startTime: string, endTime: string): boolean {
     return parseTime(startTime) > parseTime(endTime);
+}
+
+/**
+ * Jam masuk `HH:MM` sebelum tengah malam untuk shift dini hari yang tidak
+ * lintas malam (hanya mungkin bila mulai < 02:00): tanggal kalendernya sehari
+ * sebelum tanggal kerja.
+ */
+export function isPreviousDayArrival(
+    clockInTime: string,
+    shiftStartTime: string,
+    shiftEndTime: string,
+): boolean {
+    if (isOvernightShift(shiftStartTime, shiftEndTime)) return false;
+    const earliest =
+        MINUTES_PER_DAY +
+        parseTime(shiftStartTime) -
+        EARLY_ARRIVAL_WINDOW_MINUTES;
+    return parseTime(clockInTime) >= earliest;
 }
 
 /** Tarif lembur per jam bawaan: upah per jam standar × pengali lembur. */
@@ -89,6 +109,8 @@ export function calcPlannedHours(
  * day. Earlier arrivals (midday, or just before the start) belong to today's
  * shift. A shift ending exactly at 00:00 (e.g. 16:00→00:00) can never match
  * (no time is before 00:00), so its workDate is always the clock-in calendar day.
+ * Shift mulai 00:00-01:59 (tidak lintas malam): datang ≤ 120 menit sebelum
+ * mulai = workDate besok (lihat isPreviousDayArrival).
  * Normal: workDate = calendar date of clock-in in WIB.
  */
 export function resolveWorkDate(
@@ -106,6 +128,12 @@ export function resolveWorkDate(
     ) {
         const prevDay = new Date(wib.getTime() - MS_PER_DAY);
         return new Date(prevDay.toISOString().slice(0, 10) + 'T00:00:00.000Z');
+    }
+
+    const clockInTime = wib.toISOString().slice(11, 16);
+    if (isPreviousDayArrival(clockInTime, shiftStartTime, shiftEndTime)) {
+        const nextDay = new Date(wib.getTime() + MS_PER_DAY);
+        return new Date(nextDay.toISOString().slice(0, 10) + 'T00:00:00.000Z');
     }
 
     return new Date(wib.toISOString().slice(0, 10) + 'T00:00:00.000Z');

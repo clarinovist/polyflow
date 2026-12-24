@@ -324,10 +324,14 @@ function buildRecordResult(
         shift.startTime,
         shift.endTime,
     );
+    // Record ABSENT / ON_LEAVE tidak pernah punya jam atau upah.
+    const isPresent = record.status === 'PRESENT';
     const actual =
-        record.clockInAt && record.clockOutAt
+        isPresent && record.clockInAt && record.clockOutAt
             ? calcActualHours(record.clockInAt, record.clockOutAt)
             : null;
+    const stored = (value: Prisma.Decimal | null | undefined) =>
+        isPresent ? toNum(value) : 0;
     const standardDayHours =
         toNum(record.standardDayHours) > 0 ? toNum(record.standardDayHours) : 8;
     const dailyRate = toNum(record.dailyRateSnapshot);
@@ -336,10 +340,10 @@ function buildRecordResult(
             ? toNum(record.overtimeRateSnapshot)
             : defaultOvertimeHourlyRate(dailyRate, standardDayHours);
 
-    let regular = toNum(record.regularHours);
-    let overtime = toNum(record.overtimeHours);
-    let dailyEarnings = toNum(record.dailyEarnings);
-    let overtimeEarnings = toNum(record.overtimeEarnings);
+    let regular = stored(record.regularHours);
+    let overtime = stored(record.overtimeHours);
+    let dailyEarnings = stored(record.dailyEarnings);
+    let overtimeEarnings = stored(record.overtimeEarnings);
 
     if (actual !== null) {
         const computed = computeEarnings(
@@ -511,6 +515,31 @@ function buildComputedData(
         overtimeEarnings: new Prisma.Decimal(computed.overtimeEarnings),
         totalEarnings: new Prisma.Decimal(computed.totalEarnings),
     };
+}
+
+/**
+ * Status baru akibat koreksi jam: ABSENT menjadi PRESENT bila jam masuk dan
+ * pulang lengkap; undefined = status tetap. Dipanggil sebelum menulis apa pun.
+ */
+function correctedStatus(
+    record: RecordWithRelations,
+    data: { clockInAt?: Date; clockOutAt?: Date },
+): AttendanceStatus | undefined {
+    if (record.status === 'ON_LEAVE') {
+        throw new BusinessRuleError(
+            'Karyawan tercatat cuti/izin pada tanggal ini, record tidak bisa dikoreksi.',
+        );
+    }
+    const changesTime = Boolean(data.clockInAt || data.clockOutAt);
+    if (record.status !== 'ABSENT' || !changesTime) return undefined;
+    const hasClockIn = Boolean(data.clockInAt ?? record.clockInAt);
+    const hasClockOut = Boolean(data.clockOutAt ?? record.clockOutAt);
+    if (!hasClockIn || !hasClockOut) {
+        throw new BusinessRuleError(
+            'Record tidak hadir: isi jam masuk dan jam pulang sekaligus.',
+        );
+    }
+    return 'PRESENT';
 }
 
 export type AttendanceRecordWithRelations = RecordWithRelations;
@@ -1182,6 +1211,10 @@ export const AttendanceService = {
             include: includeRelations,
         });
         if (!record) throw new NotFoundError('Record tidak ditemukan');
+        const status = correctedStatus(
+            record as unknown as RecordWithRelations,
+            data,
+        );
 
         // Validasi semantik jam final: field koreksi menimpa nilai lama.
         // Tanpa ini, jam inverted / durasi raksasa (warisan data korup TZ
@@ -1208,7 +1241,7 @@ export const AttendanceService = {
 
         const updated = await db.attendanceRecord.update({
             where: { id: recordId },
-            data,
+            data: status ? { ...data, status } : data,
             include: includeRelations,
         });
         const computed = buildComputedData(

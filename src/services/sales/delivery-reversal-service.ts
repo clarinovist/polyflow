@@ -3,7 +3,7 @@ import { salesTransactionClient } from './transaction-client';
  * Delivery Reversal Service
  *
  * Reverses a SHIPPED Delivery Order back to CANCELLED: undoes the stock OUT
- * movements, decrements deliveredQty, voids the draft/unpaid invoice(s),
+ * movements, decrements deliveredQty, voids the draft/unpaid/overdue invoice(s),
  * restores consumed reservations, and reopens the Sales Order.
  *
  * Mirrors the void pattern already proven on the production side —
@@ -165,6 +165,7 @@ export async function reverseDeliveryShipment(
                                     id: true,
                                     invoiceNumber: true,
                                     status: true,
+                                    paidAmount: true,
                                     priceAdjustments: {
                                         select: { id: true },
                                         take: 1,
@@ -236,25 +237,28 @@ export async function reverseDeliveryShipment(
             await requireOpenJournalPeriod(tx, doRecord.stockCommittedAt);
 
             // Invoice guards: never reverse behind money already collected.
-            const paidInvoice = doRecord.salesOrder.invoices.find((inv) =>
-                ['PAID', 'PARTIAL'].includes(inv.status),
+            // Invoice OVERDUE bisa sudah dibayar sebagian, jadi nominalnya dicek.
+            const paidInvoice = doRecord.salesOrder.invoices.find(
+                (inv) =>
+                    ['PAID', 'PARTIAL'].includes(inv.status) ||
+                    Number(inv.paidAmount) > 0,
             );
             if (paidInvoice) {
                 throw new BusinessRuleError(
-                    `Invoice ${paidInvoice.invoiceNumber} sudah berstatus ${paidInvoice.status} — pakai Retur Penjualan, bukan Batalkan Pengiriman.`,
+                    `Invoice ${paidInvoice.invoiceNumber} sudah ada pembayaran (status ${paidInvoice.status}) — pakai Retur Penjualan, bukan Batalkan Pengiriman.`,
                     { deliveryOrderId, invoiceId: paidInvoice.id },
                     'INVOICE_ALREADY_PAID',
                 );
             }
 
-            // Note: voids every DRAFT/UNPAID invoice on the SO, not just the
+            // Note: voids every DRAFT/UNPAID/OVERDUE invoice on the SO, not just the
             // portion attributable to this DO. Safe for the common case (one
             // open DO per SO at a time — see delivery-fulfillment-service.ts
             // D6), but a SO with multiple SHIPPED DOs over time (supplementary
             // invoices) would lose the other DO's invoice too. Out of scope
             // for this MVP reversal; flagged in the plan's residual gaps.
             const voidableInvoices = doRecord.salesOrder.invoices.filter(
-                (inv) => inv.status === 'DRAFT' || inv.status === 'UNPAID',
+                (inv) => ['DRAFT', 'UNPAID', 'OVERDUE'].includes(inv.status),
             );
             const adjustedInvoice = voidableInvoices.find(
                 (inv) => inv.priceAdjustments.length > 0,

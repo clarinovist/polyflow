@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { logger } from "@/lib/config/logger";
 import { logActivity } from "@/lib/tools/audit";
+import { updateInvoiceStatus } from "@/services/finance/invoice-lifecycle-service";
 
 const createMockPrisma = () => ({
   $queryRaw: vi.fn(),
@@ -46,6 +47,11 @@ const createMockPrisma = () => ({
   },
   deliveryOrder: {
     count: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
+    updateMany: vi.fn(),
+  },
+  invoice: {
+    findMany: vi.fn().mockResolvedValue([]),
   },
   deliveryScheduleOrder: {
     updateMany: vi.fn(),
@@ -110,6 +116,10 @@ vi.mock("@/services/production/production-service", () => ({
 
 vi.mock("@/services/inventory/reservation-service", () => ({
   createStockReservation: vi.fn(),
+}));
+
+vi.mock("@/services/finance/invoice-lifecycle-service", () => ({
+  updateInvoiceStatus: vi.fn(),
 }));
 
 vi.mock("../credit-service", () => ({
@@ -1186,6 +1196,104 @@ describe("cancelOrder", () => {
     await expect(cancelOrder("nonexistent", "user-1")).rejects.toThrow(
       "Sales Order",
     );
+  });
+
+  describe("SJ dan invoice", () => {
+    const invoice = (overrides: Record<string, unknown> = {}) => ({
+      id: "inv-1",
+      invoiceNumber: "INV-001",
+      paidAmount: 0,
+      creditedAmount: 0,
+      remittanceItems: [],
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      vi.mocked(prisma.salesOrder.findUnique).mockResolvedValue(mockOrder as any);
+      vi.mocked(prisma.materialIssue.count).mockResolvedValue(0);
+      vi.mocked(prisma.deliveryOrder.count).mockResolvedValue(0);
+      vi.mocked(prisma.deliveryOrder.findMany).mockResolvedValue([] as never);
+      vi.mocked(prisma.invoice.findMany).mockResolvedValue([] as never);
+    });
+
+    const expectNoMutation = () => {
+      expect(updateInvoiceStatus).not.toHaveBeenCalled();
+      expect(prisma.deliveryOrder.updateMany).not.toHaveBeenCalled();
+      expect(prisma.stockReservation.updateMany).not.toHaveBeenCalled();
+      expect(prisma.salesOrder.update).not.toHaveBeenCalled();
+    };
+
+    it("mengunci SO sebelum membaca statusnya", async () => {
+      await cancelOrder("so-1", "user-1");
+
+      const lock = vi.mocked(prisma.$queryRaw).mock;
+      expect(String(lock.calls[0][0])).toContain('"SalesOrder"');
+      expect(lock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(prisma.salesOrder.findUnique).mock.invocationCallOrder[0],
+      );
+    });
+
+    it("menolak SO yang sudah CANCELLED", async () => {
+      vi.mocked(prisma.salesOrder.findUnique).mockResolvedValue({
+        ...mockOrder,
+        status: SalesOrderStatus.CANCELLED,
+      } as any);
+
+      await expect(cancelOrder("so-1", "user-1")).rejects.toThrow("sudah dibatalkan");
+      expectNoMutation();
+    });
+
+    it("menolak bila ada SJ yang sedang dimuat", async () => {
+      vi.mocked(prisma.deliveryOrder.findMany).mockResolvedValue([
+        { id: "do-1", orderNumber: "DO-001", status: "LOADING" },
+      ] as never);
+
+      await expect(cancelOrder("so-1", "user-1")).rejects.toThrow("DO-001");
+      expectNoMutation();
+    });
+
+    it("membatalkan SJ PENDING beserta stop jadwalnya dan invoice aktif", async () => {
+      vi.mocked(prisma.deliveryOrder.findMany).mockResolvedValue([
+        { id: "do-1", orderNumber: "DO-001", status: "PENDING" },
+      ] as never);
+      vi.mocked(prisma.invoice.findMany).mockResolvedValue([invoice()] as never);
+
+      await cancelOrder("so-1", "user-1");
+
+      expect(prisma.deliveryOrder.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ["do-1"] }, status: "PENDING" },
+        data: { status: "CANCELLED" },
+      });
+      expect(prisma.deliveryScheduleOrder.updateMany).toHaveBeenCalledWith({
+        where: { deliveryOrderId: { in: ["do-1"] }, status: { not: "CANCELLED" } },
+        data: { status: "CANCELLED" },
+      });
+      expect(updateInvoiceStatus).toHaveBeenCalledWith(
+        { id: "inv-1", status: "CANCELLED" },
+        "user-1",
+        expect.anything(),
+      );
+      expect(logActivity).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "SALES_ORDER_CANCELLED",
+          details: expect.stringContaining("1 invoice, 1 surat jalan"),
+        }),
+      );
+    });
+
+    it.each([
+      ["pembayaran", { paidAmount: 5000 }],
+      ["kredit retur", { creditedAmount: 5000 }],
+      ["setoran berjalan", { remittanceItems: [{ remittance: { remittanceNumber: "SET-1" } }] }],
+    ])("menolak invoice dengan %s dan menyebut nomornya", async (_label, change) => {
+      vi.mocked(prisma.invoice.findMany).mockResolvedValue([
+        invoice({ id: "inv-0", invoiceNumber: "INV-000" }),
+        invoice(change),
+      ] as never);
+
+      await expect(cancelOrder("so-1", "user-1")).rejects.toThrow("INV-001");
+      expectNoMutation();
+    });
   });
 });
 

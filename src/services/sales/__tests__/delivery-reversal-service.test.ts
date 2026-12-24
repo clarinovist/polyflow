@@ -422,6 +422,46 @@ describe('reverseDeliveryShipment', () => {
         ).rejects.toThrow(/PAID/);
     });
 
+    const withInvoice = (invoice: Record<string, unknown>) => {
+        const base = makeDoRecord();
+        return makeDoRecord({
+            salesOrder: {
+                ...base.salesOrder,
+                invoices: [{ ...base.salesOrder.invoices[0], ...invoice }],
+            },
+        });
+    };
+
+    it('menolak invoice OVERDUE yang sudah dibayar sebagian', async () => {
+        vi.mocked(prisma.deliveryOrder.findUnique).mockResolvedValue(
+            withInvoice({ status: 'OVERDUE', paidAmount: 1000 }) as never,
+        );
+
+        await expect(
+            reverseDeliveryShipment('do-1', 'user-1', 'alasan cukup panjang'),
+        ).rejects.toMatchObject({ code: 'INVOICE_ALREADY_PAID' });
+        expect(InventoryCoreService.incrementStock).not.toHaveBeenCalled();
+        expect(updateInvoiceStatus).not.toHaveBeenCalled();
+        const query = vi.mocked(prisma.deliveryOrder.findUnique).mock.calls[0][0];
+        expect(query).toMatchObject({
+            include: { salesOrder: { include: { invoices: { select: { paidAmount: true } } } } },
+        });
+    });
+
+    it('ikut membatalkan invoice OVERDUE yang belum dibayar', async () => {
+        vi.mocked(prisma.deliveryOrder.findUnique).mockResolvedValue(
+            withInvoice({ status: 'OVERDUE', paidAmount: 0 }) as never,
+        );
+
+        await reverseDeliveryShipment('do-1', 'user-1', 'alasan cukup panjang');
+
+        expect(updateInvoiceStatus).toHaveBeenCalledWith(
+            { id: 'inv-1', status: 'CANCELLED' },
+            'user-1',
+            prisma,
+        );
+    });
+
     it('rejects when the fiscal period is CLOSED', async () => {
         vi.mocked(prisma.deliveryOrder.findUnique).mockResolvedValue(
             makeDoRecord() as never,

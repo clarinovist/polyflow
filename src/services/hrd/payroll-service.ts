@@ -410,7 +410,6 @@ export const PayrollService = {
             orderBy: { workDate: 'asc' },
         });
 
-        let daysWorked = 0;
         let totalActualHours = 0;
         let totalOvertimeHours = 0;
         let totalDailyEarnings = 0;
@@ -442,7 +441,6 @@ export const PayrollService = {
             const { record } = resolved;
 
             if (r.status === 'PRESENT') {
-                daysWorked += 1;
                 attendedDates.add(dateKeyFromWorkDate(r.workDate));
             }
             if (record.actualHours != null)
@@ -607,7 +605,8 @@ export const PayrollService = {
             payType: employee.payType,
             weekStart,
             weekEnd,
-            daysWorked,
+            // Dua shift di tanggal yang sama tetap satu hari kerja.
+            daysWorked: attendedDates.size,
             daysAbsent,
             totalActualHours: Math.round(totalActualHours * 100) / 100,
             totalOvertimeHours: Math.round(totalOvertimeHours * 100) / 100,
