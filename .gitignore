@@ -38,6 +38,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# kredensial Google OAuth (simpan di luar repo)
+client_secret*.json
+
 # vercel
 .vercel
 .agent
