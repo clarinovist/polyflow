@@ -245,6 +245,39 @@ describe('PayrollPage weekly rules', () => {
         expect(screen.getByText(/Periode 11 Jul 2026 – 17 Jul 2026/)).toBeTruthy();
     });
 
+    it('explains a period changed by a special cut-off, and only that one', async () => {
+        const policy: WeeklyPayrollPolicy = {
+            ...DEFAULT_WEEKLY_PAYROLL_POLICY,
+            weekStartDay: 5,
+            attendanceBonus: {
+                ...DEFAULT_WEEKLY_PAYROLL_POLICY.attendanceBonus,
+                enabled: true,
+            },
+            cutoffs: [
+                {
+                    cutoffDate: '2026-12-29',
+                    minDaysPresent: 5,
+                    nextMinDaysPresent: null,
+                    bpjs: 'THIS_PERIOD',
+                },
+            ],
+        };
+        await renderPage([row()], policy, {
+            weekStart: new Date('2026-12-25T00:00:00.000Z'),
+            weekEnd: new Date('2026-12-29T23:59:59.999Z'),
+        });
+        const note = screen.getByRole('note').textContent;
+        expect(note).toContain('Cut off khusus 29 Des 2026');
+        expect(note).toContain('minimal 5 hari');
+        cleanup();
+
+        await renderPage([row()], policy, {
+            weekStart: new Date('2027-01-08T00:00:00.000Z'),
+            weekEnd: new Date('2027-01-14T23:59:59.999Z'),
+        });
+        expect(screen.queryByRole('note')).toBeNull();
+    });
+
     it('links to the printable slips of the shown week', async () => {
         await renderPage([
             row(),

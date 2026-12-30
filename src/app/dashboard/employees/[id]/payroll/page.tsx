@@ -26,6 +26,7 @@ import {
     formatWeekDate,
 } from '@/components/hrd/payslipFormat';
 import { formatQuantity } from '@/lib/utils/utils';
+import { addUtcDays, dateKeyOf } from '@/services/hrd/pay-period';
 import { parseIsoDateParam } from '@/services/hrd/week-range';
 
 interface EmployeePayrollPageProps {
@@ -33,21 +34,12 @@ interface EmployeePayrollPageProps {
     searchParams: Promise<{ week?: string }>;
 }
 
-const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
-
 function formatDate(d: Date): string {
     return new Intl.DateTimeFormat('id-ID', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
     }).format(d);
-}
-
-/** Parameter `?week=` untuk minggu gajian sebelum (-1) atau sesudahnya (+1). */
-function shiftedWeekParam(weekStart: Date, weeks: number): string {
-    return new Date(weekStart.getTime() + weeks * MS_PER_WEEK)
-        .toISOString()
-        .slice(0, 10);
 }
 
 function formatHours(n: number): string {
@@ -96,8 +88,8 @@ export default async function EmployeePayrollPage({
     const isPiece = payroll.payType === 'PIECE';
 
     const payrollHref = `/dashboard/employees/${id}/payroll`;
-    const prevWeekHref = `${payrollHref}?week=${shiftedWeekParam(payroll.weekStart, -1)}`;
-    const nextWeekHref = `${payrollHref}?week=${shiftedWeekParam(payroll.weekStart, 1)}`;
+    const prevWeekHref = `${payrollHref}?week=${dateKeyOf(addUtcDays(payroll.weekStart, -1))}`;
+    const nextWeekHref = `${payrollHref}?week=${dateKeyOf(addUtcDays(payroll.weekEnd, 1))}`;
 
     return (
         <div className="space-y-6">

@@ -12,6 +12,7 @@ import {
     describeWeeklyPayrollPolicy,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
+import { CutoffSection } from './CutoffSection';
 import {
     RetroactiveConfirmDialog,
     type RetroactivePrompt,
@@ -144,6 +145,11 @@ export function WeeklyPayrollRulesForm({
                 onChange={(value) => setSection('weekStartDay', value)}
                 disabled={disabled}
             />
+            <CutoffSection
+                policy={draft.policy}
+                onChange={(cutoffs) => setSection('cutoffs', cutoffs)}
+                disabled={disabled}
+            />
             <DailyWageSection
                 value={draft.policy.dailyWage}
                 onChange={(value) => setSection('dailyWage', value)}
@@ -166,9 +172,7 @@ export function WeeklyPayrollRulesForm({
                 value={draft.policy.sundayWork}
                 onChange={(value) => setSection('sundayWork', value)}
                 disabled={disabled}
-                defaultStartDate={currentPayWeekStart(
-                    draft.policy.weekStartDay,
-                )}
+                defaultStartDate={currentPayWeekStart(draft.policy)}
             />
             <PieceWorkSection
                 value={draft.policy.pieceWork}

@@ -120,7 +120,7 @@ describe('EmployeePayrollPage weekly rules', () => {
         await renderPage(weekly());
 
         expect(weekLinks()).toEqual([
-            '/dashboard/employees/e-1/payroll?week=2026-12-05',
+            '/dashboard/employees/e-1/payroll?week=2026-12-11',
             '/dashboard/employees/e-1/payroll?week=2026-12-19',
         ]);
     });

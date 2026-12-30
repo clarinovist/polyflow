@@ -621,3 +621,75 @@ describe('WeeklyPayrollRulesForm — Minggu 2x dan libur', () => {
         ).toBe(true);
     });
 });
+
+describe('WeeklyPayrollRulesForm — cut off khusus', () => {
+    const policy: WeeklyPayrollPolicy = {
+        ...base,
+        weekStartDay: 5,
+        attendanceBonus: { ...base.attendanceBonus, enabled: true },
+    };
+    const cutoff = {
+        cutoffDate: '2026-12-29',
+        minDaysPresent: 5,
+        nextMinDaysPresent: null,
+        bpjs: 'THIS_PERIOD' as const,
+    };
+    const type = (label: string, value: string) =>
+        fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const add = () =>
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Tambahkan cut off' }),
+        );
+
+    it('previews both periods, warns about the bonus and saves after confirming', async () => {
+        renderForm(policy);
+        type('Tanggal cut off', '2026-12-29');
+
+        expect(
+            screen.getByText('25 Des 2026 – 29 Des 2026').tagName,
+        ).toBe('STRONG');
+        expect(screen.getByText('30 Des 2026 – 7 Jan 2027')).toBeTruthy();
+        expect(screen.getByText(/tidak ada yang menerima premi/)).toBeTruthy();
+
+        type('Minimal hadir premi, periode ini', '5');
+        expect(screen.queryByText(/tidak ada yang menerima premi/)).toBeNull();
+        add();
+        fireEvent.click(saveButton());
+        expect(dialogText()).toContain('Cut off khusus berubah (29 Des 2026)');
+        fireEvent.click(await confirmButton());
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({
+                ...policy,
+                cutoffs: [cutoff],
+            }),
+        );
+    });
+
+    it('explains why a date cannot be used and adds nothing', () => {
+        renderForm(policy);
+        add();
+        expect(screen.getByRole('alert').textContent).toBe(
+            'Isi tanggal cut off',
+        );
+        type('Tanggal cut off', '2026-12-31');
+        add();
+
+        expect(screen.getByRole('alert').textContent).toContain(
+            'cut off biasa',
+        );
+        expect(saveButton().disabled).toBe(true);
+    });
+
+    it('removes a saved cut-off', async () => {
+        renderForm({ ...policy, cutoffs: [cutoff] });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Hapus cut off 29 Des 2026' }),
+        );
+        await saveAndConfirm();
+
+        await waitFor(() =>
+            expect(mocks.save).toHaveBeenCalledWith({ ...policy, cutoffs: [] }),
+        );
+    });
+});

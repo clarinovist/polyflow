@@ -11,6 +11,7 @@ import { logActivity } from '@/lib/tools/audit';
 import { reverseLoanPayment, settleLoanIfPaidOff } from './payroll-loan-tx';
 import { round2 } from './payroll-monthly-math';
 import { wibDateFrom } from './shift-window';
+import { payWeekFor, type PayPeriodRules } from './pay-period';
 import { parseIsoDateParam } from './week-range';
 import {
     describePayWeekPeriod,
@@ -18,7 +19,6 @@ import {
     type PayWeek,
 } from './weekly-loan-deduction';
 import { WEEKLY_PAID_TYPES } from './weekly-loan-deduction-reader';
-import { payWeekFor } from './weekly-payroll-policy';
 import { readWeeklyPayrollSettings } from './weekly-payroll-policy-reader';
 
 export const WEEKLY_LOAN_DEDUCTION_AUDIT_ACTION = 'WEEKLY_LOAN_DEDUCTION_SAVED';
@@ -83,10 +83,10 @@ function parseInput(input: unknown): DeductionInput {
 /** Minggu dihitung ulang dari aturan tenant, tidak dipercaya dari layar. */
 function resolveStartedWeek(
     weekStart: string,
-    weekStartDay: number,
+    rules: PayPeriodRules,
     today: Date,
 ): PayWeek {
-    const week = payWeekFor(new Date(weekStart), { weekStartDay });
+    const week = payWeekFor(new Date(weekStart), rules);
     if (week.weekStart.toISOString().slice(0, 10) !== weekStart) {
         throw new BusinessRuleError(
             'Tanggal ini bukan awal minggu gajian menurut aturan sekarang. Muat ulang halaman.',
@@ -230,7 +230,7 @@ export async function saveWeeklyLoanDeductions(
     const { weekStart, items } = parseInput(input);
     const { policy } = await readWeeklyPayrollSettings(db);
     const today = wibDateFrom(now);
-    const week = resolveStartedWeek(weekStart, policy.weekStartDay, today);
+    const week = resolveStartedWeek(weekStart, policy, today);
     // Urutan kunci tetap supaya dua penyimpanan bersamaan tidak saling menunggu.
     const ordered = [...items].sort((a, b) => (a.loanId < b.loanId ? -1 : 1));
 

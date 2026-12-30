@@ -25,15 +25,25 @@ import {
 import {
     describeAttendanceBonusShortfall,
     describeBpjsTiming,
+    describePeriodCutoff,
     describeWeeklyPayrollPolicy,
+    type BpjsTiming,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 import { hasWeeklyPayslip } from '@/services/hrd/weekly-payslip-view';
 
 const RULES_HREF = '/hrd/payroll/rules';
+const CUTOFF_HREF = `${RULES_HREF}#cutoff-khusus`;
 const SLIPS_HREF = '/hrd/payroll/slips';
 /** Kolom tetap; premi hadir, pembulatan, dan kasbon ditambahkan bila dipakai. */
 const BASE_COLUMN_COUNT = 14;
+
+/** Keterangan kolom BPJS di minggu yang tidak dipotong. */
+const BPJS_OFF_WEEK_LABELS: Record<BpjsTiming, string> = {
+    MONTH_END_WEEK: 'bukan minggu akhir',
+    SECOND_WEEK: 'bukan minggu kedua',
+    EVERY_WEEK: 'minggu kelima',
+};
 
 const qtyFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
 
@@ -280,6 +290,23 @@ function TotalsRow({
     );
 }
 
+/** Penanda periode yang lebih pendek atau panjang karena cut off khusus. */
+function PeriodCutoffNotice({ lines }: { lines: readonly string[] }) {
+    if (lines.length === 0) return null;
+    return (
+        <div
+            role="note"
+            className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
+        >
+            <ul className="space-y-1">
+                {lines.map((line) => (
+                    <li key={line}>{line}.</li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
 function RulesSummary({ policy }: { policy: WeeklyPayrollPolicy }) {
     return (
         <details className="rounded-lg border bg-background/40 px-4 py-3 text-sm">
@@ -338,9 +365,7 @@ export default async function PayrollPage({
         (flags.hasLoan ? 1 : 0);
     const bpjsRule = policy ? `${describeBpjsTiming(policy.bpjs.timing)}.` : '';
     const offWeekLabel =
-        policy?.bpjs.timing === 'EVERY_WEEK'
-            ? 'minggu kelima'
-            : 'bukan minggu akhir';
+        BPJS_OFF_WEEK_LABELS[policy?.bpjs.timing ?? 'MONTH_END_WEEK'];
     const incompleteEmployeeCount = rows.filter(
         (r) => (r.incompleteDays ?? 0) > 0,
     ).length;
@@ -357,6 +382,7 @@ export default async function PayrollPage({
                             weekStartDay={
                                 policy?.weekStartDay ?? DEFAULT_WEEK_START_DAY
                             }
+                            cutoffs={policy?.cutoffs}
                             today={today}
                         />
                         {rows.length > 0 && (
@@ -390,6 +416,12 @@ export default async function PayrollPage({
                             </>
                         )}
                         <Link
+                            href={CUTOFF_HREF}
+                            className="text-sm font-medium text-primary hover:underline"
+                        >
+                            Atur cut off khusus
+                        </Link>
+                        <Link
                             href="/hrd/payroll-monthly"
                             className="text-sm font-medium text-primary hover:underline"
                         >
@@ -403,6 +435,12 @@ export default async function PayrollPage({
                 <p role="alert" className="text-sm text-destructive">
                     Gagal memuat gaji mingguan. Muat ulang halaman.
                 </p>
+            )}
+
+            {policy && (
+                <PeriodCutoffNotice
+                    lines={describePeriodCutoff(policy, weekEnd)}
+                />
             )}
 
             {policy && <RulesSummary policy={policy} />}

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BusinessRuleError, ValidationError } from '@/lib/errors/errors';
 import { logActivity } from '@/lib/tools/audit';
 import { WEEKLY_PAYROLL_POLICY_KEY } from '../weekly-payroll-policy';
@@ -36,6 +36,7 @@ interface FakeState {
 
 let state: FakeState;
 let weekStartDay: number;
+let cutoffs: unknown[] = [];
 let nextPaymentId: number;
 
 const prismaError = (code: string) => Object.assign(new Error(code), { code });
@@ -128,7 +129,7 @@ const db = {
         findMany: vi.fn(async () => [
             {
                 key: WEEKLY_PAYROLL_POLICY_KEY,
-                value: JSON.stringify({ weekStartDay }),
+                value: JSON.stringify({ weekStartDay, cutoffs }),
             },
         ]),
     },
@@ -445,6 +446,42 @@ describe('saveWeeklyLoanDeductions: penolakan', () => {
     it('pesan penolakan memakai BusinessRuleError supaya sampai ke layar', async () => {
         await expect(
             save([item('a', 600000)]),
+        ).rejects.toBeInstanceOf(BusinessRuleError);
+    });
+});
+
+describe('cut off khusus', () => {
+    const CUTOFF = {
+        cutoffDate: '2026-12-17',
+        minDaysPresent: null,
+        nextMinDaysPresent: null,
+        bpjs: 'THIS_PERIOD',
+    };
+    afterEach(() => {
+        cutoffs = [];
+    });
+
+    it('keeps one deduction per period and accepts the new period start', async () => {
+        state = { loans: [loan('a')], payments: [] };
+        await save([item('a', 100000)]);
+        cutoffs = [CUTOFF];
+
+        // Periode 14–17 Des: potongan yang sudah tercatat tetap dikenali.
+        await expect(save([item('a', 100000, 100000)])).resolves.toEqual({
+            changed: 0,
+        });
+        // Periode berikutnya mulai 18 Des, sudah berjalan pada 19 Des.
+        await save([item('a', 50000)], '2026-12-18');
+
+        expect(paymentsOf('a').map((p) => p.amount)).toEqual([100000, 50000]);
+        expectBalanced();
+    });
+
+    it('rejects the regular week start that is no longer a period start', async () => {
+        state = { loans: [loan('a')], payments: [] };
+        cutoffs = [CUTOFF];
+        await expect(
+            save([item('a', 50000)], '2026-12-21', new Date('2026-12-22T03:00:00Z')),
         ).rejects.toBeInstanceOf(BusinessRuleError);
     });
 });

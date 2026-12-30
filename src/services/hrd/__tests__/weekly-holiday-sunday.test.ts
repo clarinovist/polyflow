@@ -159,6 +159,7 @@ describe('aturan tersimpan sebelum ada libur dan Minggu 2x', () => {
         expect(parsed.invalidSections).toEqual([]);
         expect(parsed.policy).toEqual({
             ...stored,
+            cutoffs: [],
             attendanceBonus: {
                 ...stored.attendanceBonus,
                 holidayCountsAsPresent: false,

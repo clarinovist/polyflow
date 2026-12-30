@@ -351,6 +351,24 @@ describe('WeeklyPayslipPrintView', () => {
         ).toBe('/hrd/payroll?date=2026-12-14');
     });
 
+    it('gives a longer pay period more room: six slips per sheet', () => {
+        const rows = Array.from({ length: 8 }, (_, index) =>
+            dayRow('2027-01-0' + (index + 1)),
+        );
+        renderSlips(
+            Array.from({ length: 7 }, (_, index) =>
+                slip({ employeeId: 'e-' + index, rows }),
+            ),
+        );
+
+        const pages = document.querySelectorAll('.weekly-slip-page-long');
+        expect(
+            Array.from(pages).map(
+                (page) => page.querySelectorAll('article').length,
+            ),
+        ).toEqual([6, 1]);
+    });
+
     it('groups nine slips per F4 sheet without dropping any', () => {
         renderSlips(
             Array.from({ length: 10 }, (_, index) =>

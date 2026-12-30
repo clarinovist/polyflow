@@ -9,10 +9,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils/utils';
 import {
-    DEFAULT_WEEK_START_DAY,
-    endOfWeek,
-    startOfWeek,
-} from '@/services/hrd/week-range';
+    addUtcDays,
+    payWeekFor,
+    type PayCutoff,
+} from '@/services/hrd/pay-period';
+import { DEFAULT_WEEK_START_DAY } from '@/services/hrd/week-range';
+
+const NO_CUTOFFS: readonly PayCutoff[] = [];
 
 /** Batas minggu disimpan sebagai tanggal UTC; label ikut UTC agar tidak bergeser di zona WIB. */
 const dayMonthFormat = new Intl.DateTimeFormat('id-ID', {
@@ -33,6 +36,8 @@ interface WeekPickerProps {
     className?: string;
     /** Hari pertama minggu (0 = Minggu … 6 = Sabtu); bawaan Senin. */
     weekStartDay?: number;
+    /** Cut off khusus gaji mingguan; periodenya bisa lebih pendek atau panjang. */
+    cutoffs?: readonly PayCutoff[];
     /** Tanggal hari ini menurut server (WIB); bawaan jam perangkat. */
     today?: Date;
 }
@@ -42,24 +47,21 @@ export function WeekPicker({
     onDateChange,
     className,
     weekStartDay = DEFAULT_WEEK_START_DAY,
+    cutoffs = NO_CUTOFFS,
     today,
 }: WeekPickerProps) {
-    const weekOf = (date: Date) => ({
-        from: startOfWeek(date, weekStartDay),
-        to: endOfWeek(date, weekStartDay),
-    });
-
-    const handlePrev = () => {
-        const d = new Date(currentDate);
-        d.setUTCDate(d.getUTCDate() - 7);
-        onDateChange(weekOf(d));
+    const weekOf = (date: Date) => {
+        const { weekStart, weekEnd } = payWeekFor(date, {
+            weekStartDay,
+            cutoffs,
+        });
+        return { from: weekStart, to: weekEnd };
     };
+    const { from: ws, to: we } = weekOf(currentDate);
 
-    const handleNext = () => {
-        const d = new Date(currentDate);
-        d.setUTCDate(d.getUTCDate() + 7);
-        onDateChange(weekOf(d));
-    };
+    // Lewat tepi periode, bukan 7 hari: periode dengan cut off khusus bisa terlewat.
+    const handlePrev = () => onDateChange(weekOf(addUtcDays(ws, -1)));
+    const handleNext = () => onDateChange(weekOf(addUtcDays(we, 1)));
 
     const thisWeek = () => weekOf(today ?? new Date());
 
@@ -67,7 +69,6 @@ export function WeekPicker({
         onDateChange(thisWeek());
     };
 
-    const { from: ws, to: we } = weekOf(currentDate);
     const isThisWeek = ws.getTime() === thisWeek().from.getTime();
 
     return (

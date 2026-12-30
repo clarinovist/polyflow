@@ -8,10 +8,12 @@ import type { EmployeePayType, Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { BusinessRuleError, ValidationError } from '@/lib/errors/errors';
 import { logActivity } from '@/lib/tools/audit';
+import { cutoffProblem } from './pay-period';
 import {
     MAX_ATTENDANCE_BONUS_AMOUNT,
     WEEKLY_PAYROLL_POLICY_KEY,
     describeWeeklyPayrollPolicy,
+    formatPolicyDate,
     parseWeeklyPayrollPolicy,
     weeklyPayrollPolicySchema,
     type WeeklyPayrollPolicy,
@@ -39,6 +41,26 @@ function validationDetails(error: z.ZodError): Record<string, unknown> {
     };
 }
 
+/**
+ * Cut off khusus yang baru ditambahkan harus sesuai minggu gajian. Yang sudah
+ * tersimpan tidak diperiksa ulang, supaya mengganti hari awal minggu tetap bisa.
+ */
+function assertNewCutoffs(
+    before: WeeklyPayrollPolicy,
+    next: WeeklyPayrollPolicy,
+): void {
+    const known = new Set(before.cutoffs.map((c) => c.cutoffDate));
+    for (const { cutoffDate } of next.cutoffs) {
+        if (known.has(cutoffDate)) continue;
+        const problem = cutoffProblem(cutoffDate, next);
+        if (problem) {
+            throw new BusinessRuleError(
+                `Cut off khusus ${formatPolicyDate(cutoffDate)}: ${problem}`,
+            );
+        }
+    }
+}
+
 /** Validasi lalu simpan seluruh aturan (satu baris AppSetting) + audit. */
 export async function saveWeeklyPayrollPolicy(
     db: PrismaClient,
@@ -60,6 +82,8 @@ export async function saveWeeklyPayrollPolicy(
             where: { key: WEEKLY_PAYROLL_POLICY_KEY },
             select: { value: true },
         });
+        const before = parseWeeklyPayrollPolicy(existing?.value);
+        assertNewCutoffs(before, next);
         await tx.appSetting.upsert({
             where: { key: WEEKLY_PAYROLL_POLICY_KEY },
             create: {
@@ -76,7 +100,7 @@ export async function saveWeeklyPayrollPolicy(
             entityId: WEEKLY_PAYROLL_POLICY_KEY,
             details: describeWeeklyPayrollPolicy(next).join('; '),
             changes: {
-                before: parseWeeklyPayrollPolicy(existing?.value),
+                before,
                 after: next,
             },
             tx,

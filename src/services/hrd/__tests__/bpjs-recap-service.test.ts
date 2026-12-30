@@ -59,6 +59,44 @@ describe('BpjsRecapService.getRecap', () => {
     expect(res.rows[0].actualDeducted).toBe(150_000);
   });
 
+  it('shows the second pay week when BPJS is deducted there', async () => {
+    mockDb.appSetting.findUnique.mockResolvedValue({
+      value: JSON.stringify({ weekStartDay: 5, bpjs: { timing: 'SECOND_WEEK' } }),
+    });
+    mockDb.employee.findMany.mockResolvedValue([shopfloor]);
+    mockDb.payrollPeriod.findFirst.mockResolvedValue(null);
+
+    const res = await BpjsRecapService.getRecap(mockDb as never, 2027, 1);
+
+    expect(res.bpjsWeekStart).toBe('2027-01-08T00:00:00.000Z');
+    expect(res.bpjsWeekEnd).toBe('2027-01-14T23:59:59.999Z');
+    expect(res.rows[0].source).toBe('WEEKLY_SECOND');
+    expect(res.rows[0].actualDeducted).toBe(150_000);
+  });
+
+  it('shows the period that carries BPJS moved by a special cut-off', async () => {
+    mockDb.appSetting.findUnique.mockResolvedValue({
+      value: JSON.stringify({
+        weekStartDay: 5,
+        cutoffs: [
+          {
+            cutoffDate: '2026-12-29',
+            minDaysPresent: null,
+            nextMinDaysPresent: null,
+            bpjs: 'NEXT_PERIOD',
+          },
+        ],
+      }),
+    });
+    mockDb.employee.findMany.mockResolvedValue([shopfloor]);
+    mockDb.payrollPeriod.findFirst.mockResolvedValue(null);
+
+    const res = await BpjsRecapService.getRecap(mockDb as never, 2026, 12);
+
+    expect(res.bpjsWeekStart).toBe('2026-12-30T00:00:00.000Z');
+    expect(res.bpjsWeekEnd).toBe('2027-01-07T23:59:59.999Z');
+  });
+
   it('shopfloor participant uses master deduction as actual (WEEKLY_LAST)', async () => {
     mockDb.employee.findMany.mockResolvedValue([
       {

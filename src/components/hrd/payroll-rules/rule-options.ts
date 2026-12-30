@@ -131,6 +131,12 @@ export const BPJS_TIMING_OPTIONS: readonly RuleOption<BpjsTiming>[] = [
             'Iuran sebulan dipotong sekaligus di minggu gajian yang memuat hari terakhir bulan. Pilihan bawaan.',
     },
     {
+        value: 'SECOND_WEEK',
+        label: 'Sebulan sekali di minggu kedua',
+        description:
+            'Iuran sebulan dipotong sekaligus di minggu gajian kedua, yaitu yang berakhir tanggal 8–14.',
+    },
+    {
         value: 'EVERY_WEEK',
         label: 'Dicicil empat kali',
         description:

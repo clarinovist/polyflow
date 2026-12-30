@@ -1195,3 +1195,86 @@ describe('PayrollService by date — overtime tolerance and early arrival', () =
         expect(result.records[0].overtimeHours).toBe(0.17);
     });
 });
+
+describe('PayrollService by date — cut off khusus (Jumat–Kamis, 25–29 Des 2026)', () => {
+    const cutoff = {
+        cutoffDate: '2026-12-29',
+        minDaysPresent: 5,
+        nextMinDaysPresent: null,
+        bpjs: 'THIS_PERIOD' as const,
+    };
+    const DATES = [
+        '2026-12-25',
+        '2026-12-26',
+        '2026-12-27',
+        '2026-12-28',
+        '2026-12-29',
+        '2026-12-30',
+        '2026-12-31',
+        '2027-01-01',
+        '2027-01-07',
+    ];
+    const forDate = (iso: string) =>
+        PayrollService.getWeeklyPayrollByDate(db, 'emp-1', utc(iso));
+
+    beforeEach(() => {
+        vi.setSystemTime(new Date('2027-01-08T03:00:00.000Z'));
+        mockDb.employee.findUnique.mockResolvedValue(
+            employee({
+                bpjsParticipant: true,
+                bpjsEmployeeDeduction: dec(80_000),
+            }),
+        );
+        mockDb.employeeAttendanceBonus.findMany.mockResolvedValue([
+            { employeeId: 'emp-1', amount: null },
+        ]);
+        mockDb.attendanceRecord.findMany.mockImplementation(
+            async ({ where }) =>
+                DATES.filter((d) => {
+                    const day = utc(d);
+                    return (
+                        day >= where.workDate.gte && day <= where.workDate.lte
+                    );
+                }).map((d) => attendance(d)),
+        );
+    });
+
+    const store = (overrides: StoredRules = {}) =>
+        storeRules({
+            weekStartDay: 5,
+            attendanceBonus: bonusRule(),
+            cutoffs: [cutoff],
+            ...overrides,
+        });
+
+    it('pays only up to the cut-off with the special bonus requirement', async () => {
+        store();
+        const result = await forDate('2026-12-28');
+
+        expect(result.days.map((d) => d.date)).toEqual(DATES.slice(0, 5));
+        expect(result.totalDailyEarnings).toBe(5 * 88000);
+        expect(result.attendanceBonus).toBe(50000);
+        // Minggu biasanya (25–31 Des) memuat akhir bulan: BPJS tidak terlewat.
+        expect(result.bpjsDeduction).toBe(80_000);
+    });
+
+    it('pays the remaining days once, in the next period, with the regular requirement', async () => {
+        store();
+        const result = await forDate('2026-12-30');
+
+        expect(result.weekStart.toISOString()).toBe('2026-12-30T00:00:00.000Z');
+        expect(result.weekEnd.toISOString()).toBe('2027-01-07T23:59:59.999Z');
+        expect(result.days).toHaveLength(9);
+        expect(result.totalDailyEarnings).toBe(4 * 88000);
+        expect(result.attendanceBonusStatus).toBe('NOT_MET');
+        expect(result.bpjsDeduction).toBe(0);
+    });
+
+    it('moves BPJS to 8–14 January with the second-week timing', async () => {
+        store({ bpjs: { timing: 'SECOND_WEEK' } });
+
+        expect((await forDate('2026-12-29')).bpjsDeduction).toBe(0);
+        expect((await forDate('2027-01-07')).bpjsDeduction).toBe(0);
+        expect((await forDate('2027-01-08')).bpjsDeduction).toBe(80_000);
+    });
+});

@@ -343,3 +343,59 @@ describe('replaceAttendanceBonusRecipients', () => {
         });
     });
 });
+
+describe('saveWeeklyPayrollPolicy — cut off khusus', () => {
+    const cutoff = (cutoffDate: string) => ({
+        cutoffDate,
+        minDaysPresent: 5,
+        nextMinDaysPresent: null,
+        bpjs: 'THIS_PERIOD' as const,
+    });
+    const save = (policy: unknown) =>
+        saveWeeklyPayrollPolicy(client, policy, 'user-1');
+
+    it('saves a valid cut-off and audits it', async () => {
+        const policy = { ...nextPolicy, cutoffs: [cutoff('2026-12-29')] };
+
+        await expect(save(policy)).resolves.toEqual(policy);
+        expect(logActivity).toHaveBeenCalledWith(
+            expect.objectContaining({
+                details: expect.stringContaining('Cut off khusus: 29 Des 2026'),
+                changes: expect.objectContaining({ after: policy }),
+            }),
+        );
+    });
+
+    it.each([
+        ['the regular cut-off day', ['2026-12-31']],
+        ['two cut-offs in one week', ['2026-12-28', '2026-12-29']],
+    ])('rejects %s', async (_name, dates) => {
+        await expect(
+            save({ ...nextPolicy, cutoffs: dates.map(cutoff) }),
+        ).rejects.toBeInstanceOf(BusinessRuleError);
+        expect(tx.appSetting.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a duplicate date and a form without the cut-off list', async () => {
+        const { cutoffs: _omitted, ...stale } = nextPolicy;
+        await expect(
+            save({
+                ...nextPolicy,
+                cutoffs: [cutoff('2026-12-29'), cutoff('2026-12-29')],
+            }),
+        ).rejects.toBeInstanceOf(ValidationError);
+        await expect(save(stale)).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it('keeps saved cut-offs when the first day of the week changes', async () => {
+        const cutoffs = [cutoff('2026-12-29')];
+        tx.appSetting.findUnique.mockResolvedValue({
+            value: JSON.stringify({ ...nextPolicy, cutoffs }),
+        });
+
+        // Rabu–Selasa: 29 Des (Selasa) menjadi cut off biasa.
+        await expect(
+            save({ ...nextPolicy, weekStartDay: 3, cutoffs }),
+        ).resolves.toMatchObject({ weekStartDay: 3, cutoffs });
+    });
+});

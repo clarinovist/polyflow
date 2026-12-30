@@ -75,4 +75,38 @@ describe('WeekPicker', () => {
 
         expect(isoDay(onDateChange.mock.calls[0][0].from)).toBe('2026-12-14');
     });
+
+    it('steps through a special cut-off without skipping a period', () => {
+        const onDateChange = vi.fn();
+        const cutoffs = [
+            {
+                cutoffDate: '2026-12-29',
+                minDaysPresent: 5,
+                nextMinDaysPresent: null,
+                bpjs: 'THIS_PERIOD' as const,
+            },
+        ];
+        const picker = (currentDate: Date) => (
+            <WeekPicker
+                currentDate={currentDate}
+                onDateChange={onDateChange}
+                weekStartDay={5}
+                cutoffs={cutoffs}
+            />
+        );
+        const { rerender } = render(picker(utc('2026-12-25')));
+        expect(screen.getByText('25 Des — 29 Des 2026')).toBeTruthy();
+        fireEvent.click(screen.getAllByRole('button')[1]);
+
+        rerender(picker(utc('2027-01-08')));
+        fireEvent.click(screen.getAllByRole('button')[0]);
+
+        for (const [week] of onDateChange.mock.calls) {
+            expect([isoDay(week.from), isoDay(week.to)]).toEqual([
+                '2026-12-30',
+                '2027-01-07',
+            ]);
+        }
+        expect(onDateChange).toHaveBeenCalledTimes(2);
+    });
 });

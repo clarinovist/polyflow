@@ -20,6 +20,7 @@ import {
     defaultOvertimeHourlyRate,
     wibDateStringFrom,
 } from '@/services/hrd/shift-window';
+import { payWeekFor } from '@/services/hrd/pay-period';
 import { weekQueryRange } from '@/services/hrd/week-range';
 import {
     buildWeeklyDays,
@@ -29,7 +30,6 @@ import {
 import { applySundayWork } from '@/services/hrd/weekly-sunday-work';
 import {
     DEFAULT_WEEKLY_PAYROLL_POLICY,
-    payWeekFor,
     resolveDailyWage,
     resolveOvertimePay,
     type AttendanceBonusStatus,

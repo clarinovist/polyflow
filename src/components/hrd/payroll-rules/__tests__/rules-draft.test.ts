@@ -423,8 +423,8 @@ const sunday = (effectiveFrom: string): WeeklyPayrollPolicy => ({
 
 describe('Minggu 2x', () => {
     it('isi awal tanggal mulai = hari pertama minggu gajian berjalan', () => {
-        expect(currentPayWeekStart(1, '2026-12-23')).toBe('2026-12-21');
-        expect(currentPayWeekStart(5, '2026-12-23')).toBe('2026-12-18');
+        expect(currentPayWeekStart({ weekStartDay: 1, cutoffs: [] }, '2026-12-23')).toBe('2026-12-21');
+        expect(currentPayWeekStart({ weekStartDay: 5, cutoffs: [] }, '2026-12-23')).toBe('2026-12-18');
     });
 
     it('menolak 2x tanpa tanggal mulai', () => {

@@ -7,17 +7,19 @@ import {
     describeWeeklyPayrollPolicy,
     WEEKLY_PAYROLL_SECTION_LABELS,
     evaluateAttendanceBonus,
+    BPJS_TIMINGS,
     parseWeeklyPayrollPolicy,
     parseWeeklyPayrollPolicyDetailed,
-    payWeekFor,
     resolveDailyWage,
     resolveOvertimePay,
+    resolvePeriodBpjs,
     resolveWeeklyBpjs,
     weeklyPayrollPolicySchema,
     type AttendanceBonusDayInput,
     type DailyWageRecordInput,
     type WeeklyPayrollPolicy,
 } from '../weekly-payroll-policy';
+import { payWeekFor } from '../pay-period';
 
 const utc = (iso: string) => new Date(iso + 'T00:00:00.000Z');
 const endOfDay = (iso: string) => new Date(iso + 'T23:59:59.999Z');
@@ -32,6 +34,7 @@ describe('DEFAULT_WEEKLY_PAYROLL_POLICY', () => {
     it('mirrors the behaviour that existed before rules became selectable', () => {
         expect(DEFAULT_WEEKLY_PAYROLL_POLICY).toEqual({
             weekStartDay: 1,
+            cutoffs: [],
             dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
             overtime: {
                 source: 'AUTO',
@@ -82,6 +85,14 @@ describe('parseWeeklyPayrollPolicy', () => {
     it('round-trips a fully customised policy', () => {
         const custom: WeeklyPayrollPolicy = {
             weekStartDay: 5,
+            cutoffs: [
+                {
+                    cutoffDate: '2026-12-29',
+                    minDaysPresent: 5,
+                    nextMinDaysPresent: null,
+                    bpjs: 'NEXT_PERIOD',
+                },
+            ],
             dailyWage: { mode: 'TOLERANCE', toleranceMinutes: 30 },
             overtime: {
                 source: 'NONE',
@@ -254,7 +265,7 @@ describe('parseWeeklyPayrollPolicy', () => {
 
     it('flags every section when the stored value is not an object', () => {
         expect(parseWeeklyPayrollPolicyDetailed('[1,2]').invalidSections).toHaveLength(
-            8,
+            9,
         );
     });
 });
@@ -359,18 +370,18 @@ describe('payWeekFor', () => {
     });
 
     it('starts on the chosen day (Jumat–Kamis)', () => {
-        const week = payWeekFor(utc('2026-12-15'), { weekStartDay: 5 });
+        const week = payWeekFor(utc('2026-12-15'), { weekStartDay: 5, cutoffs: [] });
         expect(week.weekStart.toISOString()).toBe('2026-12-11T00:00:00.000Z');
         expect(week.weekEnd.toISOString()).toBe('2026-12-17T23:59:59.999Z');
     });
 
     it('treats the start day itself as the first day of its week', () => {
-        const week = payWeekFor(utc('2026-12-11'), { weekStartDay: 5 });
+        const week = payWeekFor(utc('2026-12-11'), { weekStartDay: 5, cutoffs: [] });
         expect(week.weekStart.toISOString()).toBe('2026-12-11T00:00:00.000Z');
     });
 
     it('supports a Sunday start across a year boundary', () => {
-        const week = payWeekFor(utc('2027-01-01'), { weekStartDay: 0 });
+        const week = payWeekFor(utc('2027-01-01'), { weekStartDay: 0, cutoffs: [] });
         expect(week.weekStart.toISOString()).toBe('2026-12-27T00:00:00.000Z');
         expect(week.weekEnd.toISOString()).toBe('2027-01-02T23:59:59.999Z');
     });
@@ -906,5 +917,65 @@ describe('WEEKLY_PAYROLL_SECTION_LABELS', () => {
         expect(Object.keys(WEEKLY_PAYROLL_SECTION_LABELS).sort()).toEqual(
             Object.keys(DEFAULT_WEEKLY_PAYROLL_POLICY).sort(),
         );
+    });
+});
+
+describe('BPJS timing SECOND_WEEK', () => {
+    const FRIDAY_WEEK = { weekStartDay: 5, cutoffs: [] };
+    const deducted = (iso: string) =>
+        resolveWeeklyBpjs({
+            timing: 'SECOND_WEEK',
+            monthlyAmount: 80_000,
+            ...payWeekFor(utc(iso), FRIDAY_WEEK),
+        });
+
+    it('deducts the full amount only in the week ending on day 8–14', () => {
+        expect(deducted('2026-12-31')).toEqual({ amount: 0, isBpjsWeek: false });
+        expect(deducted('2027-01-07')).toEqual({ amount: 0, isBpjsWeek: false });
+        expect(deducted('2027-01-14')).toEqual({
+            amount: 80_000,
+            isBpjsWeek: true,
+        });
+        expect(deducted('2027-01-21').amount).toBe(0);
+    });
+});
+
+describe('resolvePeriodBpjs with cut-offs', () => {
+    const cut = (cutoffDate: string, bpjs: 'THIS_PERIOD' | 'NEXT_PERIOD') => ({
+        cutoffDate,
+        minDaysPresent: null,
+        nextMinDaysPresent: null,
+        bpjs,
+    });
+    const total = (policy: WeeklyPayrollPolicy) => {
+        let sum = 0;
+        let day = utc('2026-11-06');
+        while (day < utc('2027-03-05')) {
+            const period = payWeekFor(day, policy);
+            sum += resolvePeriodBpjs({
+                policy,
+                monthlyAmount: 100_001,
+                ...period,
+            }).amount;
+            day = new Date(period.weekEnd.getTime() + 1);
+        }
+        return Math.round(sum * 100) / 100;
+    };
+
+    it.each(BPJS_TIMINGS)('never skips or doubles a deduction (%s)', (timing) => {
+        const base = {
+            ...DEFAULT_WEEKLY_PAYROLL_POLICY,
+            weekStartDay: 5,
+            bpjs: { timing },
+        };
+        const expected = total(base);
+        for (const bpjs of ['THIS_PERIOD', 'NEXT_PERIOD'] as const) {
+            const cutoffs = [
+                cut('2026-12-29', bpjs),
+                cut('2027-01-05', bpjs),
+                cut('2027-01-26', bpjs),
+            ];
+            expect(total({ ...base, cutoffs })).toBe(expected);
+        }
     });
 });

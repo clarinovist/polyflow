@@ -4,12 +4,12 @@
  */
 
 import { todayWibDateString } from '@/services/hrd/shift-window';
+import { payWeekFor, type PayPeriodRules } from '@/services/hrd/pay-period';
 import {
     MAX_OVERTIME_TOLERANCE_MINUTES,
     MAX_TOLERANCE_MINUTES,
     describePayWeek,
     formatPolicyDate,
-    payWeekFor,
     type WeeklyPayrollPolicy,
 } from '@/services/hrd/weekly-payroll-policy';
 
@@ -40,10 +40,10 @@ export function toDraft(policy: WeeklyPayrollPolicy): RulesDraft {
 
 /** Hari pertama minggu gajian yang sedang berjalan (YYYY-MM-DD, WIB). */
 export function currentPayWeekStart(
-    weekStartDay: number,
+    rules: PayPeriodRules,
     today: string = todayWibDateString(),
 ): string {
-    return payWeekFor(new Date(today + 'T00:00:00.000Z'), { weekStartDay })
+    return payWeekFor(new Date(today + 'T00:00:00.000Z'), rules)
         .weekStart.toISOString()
         .slice(0, 10);
 }
@@ -224,6 +224,25 @@ function sundayWorkChangeLines(saved: Policy, next: Policy): string[] {
     ];
 }
 
+/** Tanggal cut off khusus yang ditambah, dihapus, atau diubah isinya. */
+function changedCutoffDates(saved: Policy, next: Policy): string[] {
+    const asText = (policy: Policy) =>
+        new Map(policy.cutoffs.map((c) => [c.cutoffDate, JSON.stringify(c)]));
+    const before = asText(saved);
+    const after = asText(next);
+    return [...new Set([...before.keys(), ...after.keys()])]
+        .filter((date) => before.get(date) !== after.get(date))
+        .sort();
+}
+
+function cutoffChangeLines(saved: Policy, next: Policy): string[] {
+    const dates = changedCutoffDates(saved, next).map(formatPolicyDate);
+    if (dates.length === 0) return [];
+    return [
+        `Cut off khusus berubah (${dates.join(', ')}). Gaji di periode itu dan periode sesudahnya dihitung ulang, ${RECALCULATED_NOTE}.`,
+    ];
+}
+
 function lineWhen(isChanged: boolean, line: string): string[] {
     return isChanged ? [line] : [];
 }
@@ -243,6 +262,7 @@ export function describeRetroactiveChanges(
             next.weekStartDay !== saved.weekStartDay,
             `Minggu gajian berubah dari ${describePayWeek(saved.weekStartDay)} menjadi ${describePayWeek(next.weekStartDay)}. Hari yang sudah dibayar di minggu lama bisa terhitung lagi di minggu baru.`,
         ),
+        ...cutoffChangeLines(saved, next),
         ...lineWhen(
             next.bpjs.timing !== saved.bpjs.timing,
             'Waktu potong BPJS berubah. Potongan bulan berjalan dihitung ulang dengan cara baru, termasuk di minggu yang sudah dibayar.',

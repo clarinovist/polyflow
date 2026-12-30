@@ -21,9 +21,12 @@ interface WeeklyPayslipPrintViewProps {
 
 /** Satu lembar F4 (215 × 330 mm) memuat 3 × 3 slip. */
 const SLIPS_PER_PAGE = 9;
+/** Periode lebih dari seminggu (setelah cut off khusus): 3 × 2, supaya baris tidak terpotong. */
+const LONG_SLIPS_PER_PAGE = 6;
+const MAX_ROWS_IN_SMALL_SLIP = 7;
 
 /**
- * Saat dicetak hanya area slip yang tampil. Tiap kelompok 9 slip menjadi satu
+ * Saat dicetak hanya area slip yang tampil. Tiap kelompok 9 slip (6 bila periodenya panjang) menjadi satu
  * lembar F4 berisi grid 3 × 3 dengan sel sama besar (garis potong lurus), lalu
  * pindah halaman. Aturan di sini tidak ber-layer sehingga mengalahkan utilitas
  * Tailwind; ukuran huruf dan jarak diperkecil hanya untuk cetak.
@@ -41,6 +44,7 @@ const PRINT_STYLES = [
     '    grid-template-rows: repeat(3, minmax(0, 1fr));',
     '    break-after: page; page-break-after: always;',
     '  }',
+    '  .weekly-slip-page-long { grid-template-rows: repeat(2, minmax(0, 1fr)); }',
     '  .weekly-slip-page:last-child { break-after: auto; page-break-after: auto; }',
     '  .weekly-slip { padding: 2mm; font-size: 8.5px; line-height: 1.2; border-radius: 0; }',
     '  .weekly-slip h2 { font-size: 10px; }',
@@ -52,10 +56,13 @@ const PRINT_STYLES = [
     '.weekly-slip { break-inside: avoid; page-break-inside: avoid; }',
 ].join('\n');
 
-function toPages(slips: WeeklyPayslipView[]): WeeklyPayslipView[][] {
-    const pageCount = Math.ceil(slips.length / SLIPS_PER_PAGE);
+function toPages(
+    slips: WeeklyPayslipView[],
+    slipsPerPage: number,
+): WeeklyPayslipView[][] {
+    const pageCount = Math.ceil(slips.length / slipsPerPage);
     return Array.from({ length: pageCount }, (_, index) =>
-        slips.slice(index * SLIPS_PER_PAGE, (index + 1) * SLIPS_PER_PAGE),
+        slips.slice(index * slipsPerPage, (index + 1) * slipsPerPage),
     );
 }
 
@@ -340,6 +347,10 @@ export function WeeklyPayslipPrintView({
     const pendingNames = slips
         .filter((slip) => slip.isLoanDeductionPending)
         .map((slip) => slip.employeeName);
+    const isLongPeriod = slips.some(
+        (slip) => slip.rows.length > MAX_ROWS_IN_SMALL_SLIP,
+    );
+    const slipsPerPage = isLongPeriod ? LONG_SLIPS_PER_PAGE : SLIPS_PER_PAGE;
     return (
         <>
             <style>{PRINT_STYLES}</style>
@@ -378,10 +389,13 @@ export function WeeklyPayslipPrintView({
                 </p>
             ) : (
                 <div className="weekly-slip-area space-y-6">
-                    {toPages(slips).map((pageSlips) => (
+                    {toPages(slips, slipsPerPage).map((pageSlips) => (
                         <section
                             key={pageSlips[0].employeeId}
-                            className="weekly-slip-page grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+                            className={
+                                'weekly-slip-page grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3' +
+                                (isLongPeriod ? ' weekly-slip-page-long' : '')
+                            }
                         >
                             {pageSlips.map((slip) => (
                                 <PayslipCard

@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Wallet, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getEmployeeWeeklyPayroll } from '@/actions/hrd/payroll';
+import { addUtcDays } from '@/services/hrd/pay-period';
 import { attendanceStatusLabel } from '@/lib/hrd/attendance-status-label';
 import { formatQuantity } from '@/lib/utils/utils';
 import { IncompleteDaysEmployeeNotice } from '@/components/hrd/IncompleteDaysNotice';
@@ -126,15 +127,12 @@ export function Employee360PayrollWeeklyTab({
         load(baseDate);
     }, [baseDate, load]);
 
+    // Lewat tepi periode, bukan 7 hari: periode dengan cut off khusus bisa terlewat.
     const prevWeek = () => {
-        const d = new Date(baseDate);
-        d.setDate(d.getDate() - 7);
-        setBaseDate(d);
+        if (payroll) setBaseDate(addUtcDays(new Date(payroll.weekStart), -1));
     };
     const nextWeek = () => {
-        const d = new Date(baseDate);
-        d.setDate(d.getDate() + 7);
-        setBaseDate(d);
+        if (payroll) setBaseDate(addUtcDays(new Date(payroll.weekEnd), 1));
     };
 
     if (loading)

@@ -11,8 +11,13 @@
 
 import { z } from 'zod';
 import { round2 } from './payroll-monthly-math';
+import {
+    cutoffsOfPeriod,
+    payCutoffsSchema,
+    type PayCutoff,
+} from './pay-period';
 import { isSundayDateKey } from './weekly-sunday-work';
-import { endOfWeek, isLastWeekOfMonth, startOfWeek } from './week-range';
+import { isLastWeekOfMonth } from './week-range';
 
 export const WEEKLY_PAYROLL_POLICY_KEY = 'payroll.weeklyRules';
 
@@ -32,7 +37,11 @@ export const BONUS_LEAVE_RULES = [
     'PAID_LEAVE_COUNTS',
     'APPROVED_LEAVE_COUNTS',
 ] as const;
-export const BPJS_TIMINGS = ['MONTH_END_WEEK', 'EVERY_WEEK'] as const;
+export const BPJS_TIMINGS = [
+    'MONTH_END_WEEK',
+    'SECOND_WEEK',
+    'EVERY_WEEK',
+] as const;
 export const ROUNDING_DIRECTIONS = ['NEAREST', 'UP', 'DOWN'] as const;
 export const SUNDAY_WORK_MODES = ['NORMAL', 'DOUBLE'] as const;
 
@@ -46,6 +55,7 @@ const MINUTES_PER_HOUR = 60;
 /** Sama dengan batas jam wajar di attendance-service (MAX_ATTENDANCE_SHIFT_HOURS). */
 const MAX_PAID_SHIFT_HOURS = 24;
 const BPJS_WEEKLY_PARTS = 4;
+const BPJS_SECOND_WEEK = 2;
 const CENTS = 100;
 
 const DAY_NAMES = [
@@ -74,6 +84,11 @@ const sundayWorkSchema = z
 export const weeklyPayrollPolicySchema = z.object({
     /** Hari pertama minggu gajian, mengikuti Date#getUTCDay (0 = Minggu … 6 = Sabtu). */
     weekStartDay: z.number().int().min(0).max(6),
+    /**
+     * Cut off khusus per minggu. Wajib dikirim saat menyimpan, supaya formulir lama
+     * yang masih terbuka tidak menghapusnya diam-diam.
+     */
+    cutoffs: payCutoffsSchema,
     dailyWage: z.object({
         mode: z.enum(DAILY_WAGE_MODES),
         /** Dipakai hanya pada mode TOLERANCE. */
@@ -156,6 +171,7 @@ function deepFreeze<T>(value: T): T {
 /** Perilaku sebelum aturan bisa dipilih. Jangan diubah tanpa migrasi data aturan. */
 export const DEFAULT_WEEKLY_PAYROLL_POLICY: WeeklyPayrollPolicy = deepFreeze({
     weekStartDay: 1,
+    cutoffs: [],
     dailyWage: { mode: 'PRORATA', toleranceMinutes: 15 },
     overtime: {
         source: 'AUTO',
@@ -255,15 +271,17 @@ export interface WeeklyPayrollContext {
     today: Date;
 }
 
-/** Minggu gajian yang memuat `dateInWeek`, menurut hari awal yang dipilih. */
-export function payWeekFor(
-    dateInWeek: Date,
-    policy: Pick<WeeklyPayrollPolicy, 'weekStartDay'>,
-): { weekStart: Date; weekEnd: Date } {
-    return {
-        weekStart: startOfWeek(dateInWeek, policy.weekStartDay),
-        weekEnd: endOfWeek(dateInWeek, policy.weekStartDay),
-    };
+/** Aturan premi hadir satu periode: syarat hari bisa khusus karena cut off khusus. */
+export function attendanceBonusRuleFor(
+    policy: WeeklyPayrollPolicy,
+    weekEnd: Date,
+): WeeklyPayrollPolicy['attendanceBonus'] {
+    const { own, previous } = cutoffsOfPeriod(weekEnd, policy);
+    const minDaysPresent =
+        own?.minDaysPresent ??
+        previous?.nextMinDaysPresent ??
+        policy.attendanceBonus.minDaysPresent;
+    return { ...policy.attendanceBonus, minDaysPresent };
 }
 
 // ── Upah harian & lembur per record absensi ──
@@ -445,6 +463,7 @@ export interface WeeklyBpjsInput {
 /**
  * Bagian BPJS untuk satu minggu gajian.
  * - MONTH_END_WEEK: penuh di minggu yang memuat hari terakhir bulan.
+ * - SECOND_WEEK: penuh di minggu kedua yang berakhir di bulan itu (tanggal 8–14).
  * - EVERY_WEEK: seperempat di empat minggu pertama yang berakhir di bulan itu;
  *   bagian keempat menutup selisih pembulatan, minggu kelima tidak dipotong.
  */
@@ -463,6 +482,10 @@ export function resolveWeeklyBpjs(input: WeeklyBpjsInput): {
         return { amount: isBpjsWeek ? monthly : 0, isBpjsWeek };
     }
     const occurrence = Math.ceil(input.weekEnd.getUTCDate() / DAYS_PER_WEEK);
+    if (input.timing === 'SECOND_WEEK') {
+        const isBpjsWeek = occurrence === BPJS_SECOND_WEEK;
+        return { amount: isBpjsWeek ? monthly : 0, isBpjsWeek };
+    }
     if (occurrence > BPJS_WEEKLY_PARTS) return { amount: 0, isBpjsWeek: false };
     const part = round2(monthly / BPJS_WEEKLY_PARTS);
     const amount =
@@ -470,6 +493,45 @@ export function resolveWeeklyBpjs(input: WeeklyBpjsInput): {
             ? part
             : round2(monthly - part * (BPJS_WEEKLY_PARTS - 1));
     return { amount, isBpjsWeek: true };
+}
+
+export interface PeriodBpjsInput {
+    policy: WeeklyPayrollPolicy;
+    monthlyAmount: number;
+    weekStart: Date;
+    weekEnd: Date;
+}
+
+/**
+ * BPJS satu periode gaji. Bagiannya ditentukan minggu biasanya, bukan periode yang
+ * dipendekkan, supaya cut off khusus tidak membuat iuran terlewat atau dobel. HRD
+ * bisa memindahkannya ke periode berikutnya.
+ */
+export function resolvePeriodBpjs({
+    policy,
+    monthlyAmount,
+    weekStart,
+    weekEnd,
+}: PeriodBpjsInput): { amount: number; isBpjsWeek: boolean } {
+    const { timing } = policy.bpjs;
+    if (policy.cutoffs.length === 0) {
+        return resolveWeeklyBpjs({ timing, monthlyAmount, weekStart, weekEnd });
+    }
+    const { own, previous, regularWeek, previousRegularWeek } = cutoffsOfPeriod(
+        weekEnd,
+        policy,
+    );
+    const weeks = [
+        ...(previous?.bpjs === 'NEXT_PERIOD' ? [previousRegularWeek] : []),
+        ...(own?.bpjs === 'NEXT_PERIOD' ? [] : [regularWeek]),
+    ];
+    const shares = weeks.map((week) =>
+        resolveWeeklyBpjs({ timing, monthlyAmount, ...week }),
+    );
+    return {
+        amount: round2(shares.reduce((total, s) => total + s.amount, 0)),
+        isBpjsWeek: shares.some((s) => s.isBpjsWeek),
+    };
 }
 
 // ── Pembulatan ──
@@ -600,6 +662,7 @@ export const WEEKLY_PAYROLL_SECTION_LABELS: Record<
     string
 > = {
     weekStartDay: 'Minggu gajian',
+    cutoffs: 'Cut off khusus',
     dailyWage: 'Upah harian',
     overtime: 'Lembur',
     sundayWork: 'Kerja hari Minggu',
@@ -618,11 +681,59 @@ export function describeAttendanceBonusShortfall(
     return null;
 }
 
+const BPJS_TIMING_TEXT: Record<BpjsTiming, string> = {
+    MONTH_END_WEEK:
+        'BPJS dipotong sebulan sekali di minggu yang memuat akhir bulan',
+    SECOND_WEEK:
+        'BPJS dipotong sebulan sekali di minggu gajian kedua (berakhir tanggal 8–14)',
+    EVERY_WEEK: 'BPJS dipotong seperempat tiap minggu, empat kali sebulan',
+};
+
 /** Kalimat aturan waktu potong BPJS untuk ringkasan aturan dan layar gaji mingguan. */
 export function describeBpjsTiming(timing: BpjsTiming): string {
-    return timing === 'EVERY_WEEK'
-        ? 'BPJS dipotong seperempat tiap minggu, empat kali sebulan'
-        : 'BPJS dipotong sebulan sekali di minggu yang memuat akhir bulan';
+    return BPJS_TIMING_TEXT[timing];
+}
+
+function describeCutoffs(cutoffs: readonly PayCutoff[]): string[] {
+    if (cutoffs.length === 0) return [];
+    const dates = [...cutoffs]
+        .sort((a, b) => (a.cutoffDate < b.cutoffDate ? 1 : -1))
+        .map((c) => formatPolicyDate(c.cutoffDate));
+    return [`Cut off khusus: ${dates.join(', ')}`];
+}
+
+/**
+ * Hal yang berbeda di satu periode karena cut off khusus (periode itu sendiri atau
+ * periode sesudahnya); kosong untuk periode biasa.
+ */
+export function describePeriodCutoff(
+    policy: WeeklyPayrollPolicy,
+    weekEnd: Date,
+): string[] {
+    const { own, previous } = cutoffsOfPeriod(weekEnd, policy);
+    if (!own && !previous) return [];
+    const minDays = attendanceBonusRuleFor(policy, weekEnd).minDaysPresent;
+    return [
+        ...(own
+            ? [
+                  `Cut off khusus ${formatPolicyDate(own.cutoffDate)}; hari sesudahnya ikut periode berikutnya`,
+              ]
+            : []),
+        ...(previous
+            ? [
+                  `Memuat sisa hari setelah cut off khusus ${formatPolicyDate(previous.cutoffDate)}`,
+              ]
+            : []),
+        ...(policy.attendanceBonus.enabled
+            ? [`Premi hadir periode ini bila hadir minimal ${minDays} hari`]
+            : []),
+        ...(own?.bpjs === 'NEXT_PERIOD'
+            ? ['Potongan BPJS minggu ini dipindah ke periode berikutnya']
+            : []),
+        ...(previous?.bpjs === 'NEXT_PERIOD'
+            ? ['Termasuk potongan BPJS yang dipindah dari periode sebelumnya']
+            : []),
+    ];
 }
 
 /** Satu kalimat per aturan, urutannya tetap. */
@@ -631,6 +742,7 @@ export function describeWeeklyPayrollPolicy(
 ): string[] {
     return [
         `Minggu gajian ${describePayWeek(policy.weekStartDay)}`,
+        ...describeCutoffs(policy.cutoffs),
         describeDailyWage(policy.dailyWage),
         describeOvertime(policy.overtime),
         ...describeSundayWork(policy.sundayWork),

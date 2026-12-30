@@ -10,8 +10,9 @@
 import { round2 } from './payroll-monthly-math';
 import {
     applyGrossRounding,
+    attendanceBonusRuleFor,
     evaluateAttendanceBonus,
-    resolveWeeklyBpjs,
+    resolvePeriodBpjs,
     type AttendanceBonusDayInput,
     type AttendanceBonusStatus,
     type WeeklyPayrollPolicy,
@@ -55,13 +56,13 @@ export function settleWeeklyPay(
     const isWeeklyPaid = input.payType !== 'MONTHLY';
     const loanDeduction = isWeeklyPaid ? input.loanDeduction : 0;
     const bonus = evaluateAttendanceBonus({
-        rule: input.policy.attendanceBonus,
+        rule: attendanceBonusRuleFor(input.policy, input.weekEnd),
         payType: input.payType,
         recipient: input.bonusRecipient,
         days: input.days,
     });
-    const bpjs = resolveWeeklyBpjs({
-        timing: input.policy.bpjs.timing,
+    const bpjs = resolvePeriodBpjs({
+        policy: input.policy,
         monthlyAmount:
             isWeeklyPaid && input.isBpjsParticipant
                 ? input.monthlyBpjsDeduction

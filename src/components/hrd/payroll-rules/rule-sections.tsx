@@ -43,13 +43,13 @@ const CARD_CLASS =
     'bg-background/40 backdrop-blur-xl border-white/10 shadow-xl border-0';
 const NUMBER_INPUT_CLASS = 'max-w-[140px]';
 
-interface SectionProps<K extends keyof WeeklyPayrollPolicy> {
+export interface SectionProps<K extends keyof WeeklyPayrollPolicy> {
     value: WeeklyPayrollPolicy[K];
     onChange: (value: WeeklyPayrollPolicy[K]) => void;
     disabled: boolean;
 }
 
-function RuleSection({
+export function RuleSection({
     title,
     description,
     children,

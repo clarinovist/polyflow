@@ -1,26 +1,26 @@
 /**
  * HRD BPJS company remittance recap (read-only compose).
  * Shopfloor (DAILY/PIECE): mengikuti aturan gaji mingguan tenant — sekali di minggu
- * yang memuat akhir bulan (bawaan), atau dibagi empat minggu. Totalnya per bulan
+ * yang memuat akhir bulan (bawaan) atau di minggu kedua, atau dibagi empat minggu. Totalnya per bulan
  * tetap sebesar iuran karyawan di master.
  * MONTHLY: potongan dari payslip periode.
  */
 
 import type { PrismaClient } from '@prisma/client';
-import {
-    payWeekFor,
-    type BpjsTiming,
-} from '@/services/hrd/weekly-payroll-policy';
+import { bpjsPeriodFor } from '@/services/hrd/pay-period';
+import type { BpjsTiming } from '@/services/hrd/weekly-payroll-policy';
 import { readWeeklyPayrollPolicy } from '@/services/hrd/weekly-payroll-policy-reader';
 
 export type BpjsSource =
     | 'WEEKLY_LAST'
+    | 'WEEKLY_SECOND'
     | 'WEEKLY_SPLIT'
     | 'MONTHLY_SLIP'
     | 'NONE';
 
 const WEEKLY_SOURCE_BY_TIMING: Record<BpjsTiming, BpjsSource> = {
     MONTH_END_WEEK: 'WEEKLY_LAST',
+    SECOND_WEEK: 'WEEKLY_SECOND',
     EVERY_WEEK: 'WEEKLY_SPLIT',
 };
 
@@ -43,7 +43,7 @@ export interface BpjsRecapResult {
     month: number;
     /** Aturan waktu potong BPJS gaji mingguan milik tenant. */
     bpjsTiming: BpjsTiming;
-    /** Minggu gajian yang memuat akhir bulan (minggu potong bila MONTH_END_WEEK). */
+    /** Periode gaji yang menanggung potongan bulan ini (EVERY_WEEK: yang memuat akhir bulan). */
     bpjsWeekStart: string;
     bpjsWeekEnd: string;
     rows: BpjsRecapRow[];
@@ -62,15 +62,27 @@ function monthEndUtc(year: number, month: number): Date {
     return new Date(Date.UTC(year, month, 0));
 }
 
+/** Minggu yang berakhir tanggal 8–14 selalu memuat tanggal 8. */
+const SECOND_WEEK_DAY = 8;
+
+/** Tanggal di minggu gajian yang menanggung potongan BPJS bulan itu. */
+function bpjsWeekAnchor(year: number, month: number, timing: BpjsTiming): Date {
+    return timing === 'SECOND_WEEK'
+        ? new Date(Date.UTC(year, month - 1, SECOND_WEEK_DAY))
+        : monthEndUtc(year, month);
+}
+
 export const BpjsRecapService = {
     async getRecap(
         db: PrismaClient,
         year: number,
         month: number,
     ): Promise<BpjsRecapResult> {
-        const monthEnd = monthEndUtc(year, month);
         const { policy } = await readWeeklyPayrollPolicy(db);
-        const { weekStart, weekEnd } = payWeekFor(monthEnd, policy);
+        const { weekStart, weekEnd } = bpjsPeriodFor(
+            bpjsWeekAnchor(year, month, policy.bpjs.timing),
+            policy,
+        );
         const bpjsTiming = policy.bpjs.timing;
 
         const [employees, period] = await Promise.all([

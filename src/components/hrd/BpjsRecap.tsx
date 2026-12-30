@@ -36,6 +36,7 @@ const MONTH_NAMES = [
 
 const SOURCE_LABELS: Record<BpjsSource, string> = {
     WEEKLY_LAST: 'Minggu akhir',
+    WEEKLY_SECOND: 'Minggu kedua',
     WEEKLY_SPLIT: 'Dicicil mingguan',
     MONTHLY_SLIP: 'Slip bulanan',
     NONE: '—',
@@ -45,6 +46,8 @@ const SOURCE_LABELS: Record<BpjsSource, string> = {
 const WEEKLY_DEDUCTION_TEXT: Record<BpjsTiming, string> = {
     MONTH_END_WEEK:
         'dipotong sebesar iuran karyawan di minggu yang memuat akhir bulan',
+    SECOND_WEEK:
+        'dipotong sebesar iuran karyawan di minggu gajian kedua bulan itu',
     EVERY_WEEK:
         'dipotong seperempat iuran karyawan tiap minggu gajian, empat kali sebulan',
 };

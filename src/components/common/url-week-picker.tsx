@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { WeekPicker } from '@/components/ui/week-picker';
+import type { PayCutoff } from '@/services/hrd/pay-period';
 
 interface Props {
     currentDate: Date;
@@ -9,6 +10,8 @@ interface Props {
     basePath?: string;
     /** Hari pertama minggu (0 = Minggu … 6 = Sabtu); bawaan Senin. */
     weekStartDay?: number;
+    /** Cut off khusus gaji mingguan. */
+    cutoffs?: readonly PayCutoff[];
     /** Tanggal hari ini menurut server (WIB); bawaan jam perangkat. */
     today?: Date;
 }
@@ -19,6 +22,7 @@ export function UrlWeekPicker({
     paramName = 'date',
     basePath,
     weekStartDay,
+    cutoffs,
     today,
 }: Props) {
     const router = useRouter();
@@ -36,6 +40,7 @@ export function UrlWeekPicker({
             currentDate={currentDate}
             onDateChange={onDateChange}
             weekStartDay={weekStartDay}
+            cutoffs={cutoffs}
             today={today}
         />
     );
